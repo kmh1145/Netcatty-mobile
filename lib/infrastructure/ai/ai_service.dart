@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../domain/models/settings.dart';
+import 'ai_agent_step.dart';
 import 'ai_reply_parser.dart';
 
 enum AiChatRole { user, assistant }
@@ -14,6 +15,13 @@ class AiCancelled implements Exception {
   const AiCancelled();
   @override
   String toString() => '已停止';
+}
+
+/// The model or provider rejected tool calling; use suggestion mode.
+class AiToolsUnsupported implements Exception {
+  const AiToolsUnsupported();
+  @override
+  String toString() => '当前模型不支持工具调用';
 }
 
 class AiCancellation {
@@ -39,17 +47,25 @@ class AiChatMessage {
     required this.role,
     required this.content,
     this.command,
+    this.steps = const [],
   });
 
   final AiChatRole role;
   final String content;
   final String? command;
 
+  /// Commands Catty ran while producing this reply (agent mode).
+  final List<AiAgentStep> steps;
+
   Map<String, String> toApiMessage() => {
         'role': role.name,
-        'content': command?.isNotEmpty == true
-            ? '$content\n\nSuggested command:\n$command'
-            : content,
+        'content': [
+          if (steps.isNotEmpty)
+            'Commands I ran on the server for this reply:\n'
+                '${steps.map((step) => '- `${step.command}` (${step.historyLine})').join('\n')}',
+          content,
+          if (command?.isNotEmpty == true) 'Suggested command:\n$command',
+        ].join('\n\n'),
       };
 }
 
@@ -231,20 +247,7 @@ class AiService {
         }
         return _request(uri, key, fallback, token, onProgress, false);
       }
-      if (RegExp(
-              r'context_length|maximum context|context window|too many tokens',
-              caseSensitive: false)
-          .hasMatch(error)) {
-        throw StateError('AI 上下文超出模型上限，请缩短终端上下文或开始新对话');
-      }
-      final hint = switch (response.statusCode) {
-        401 || 403 => '请检查密钥与访问权限',
-        404 => '请检查 API 地址与模型名称',
-        429 => '请求过于频繁或额度不足，请稍后重试',
-        400 || 422 => '模型不支持当前参数，请在服务商配置中关闭 JSON 模式或思考强度参数',
-        _ => '服务暂不可用，请稍后重试',
-      };
-      throw StateError('AI 请求失败 (${response.statusCode})：$hint');
+      throw _failure(response.statusCode, error);
     }
     if (!(response.headers['content-type'] ?? '')
         .contains('text/event-stream')) {
@@ -269,7 +272,7 @@ class AiService {
         final choice = choices.first as Map;
         final delta = choice['delta'];
         if (delta is Map && delta['content'] != null) {
-          output.write(_contentText(delta['content']));
+          output.write(contentText(delta['content']));
           if (output.length > 200000) throw StateError('AI 回复过长，已停止');
           onProgress?.call(_partialMessage(output.toString()));
         }
@@ -297,6 +300,92 @@ class AiService {
     event();
     if (!done) throw StateError('AI 回复连接中断，请重试');
     return output.toString();
+  }
+
+  static StateError _failure(int status, String error) {
+    if (RegExp(r'context_length|maximum context|context window|too many tokens',
+            caseSensitive: false)
+        .hasMatch(error)) {
+      return StateError('AI 上下文超出模型上限，请缩短终端上下文或开始新对话');
+    }
+    final hint = switch (status) {
+      401 || 403 => '请检查密钥与访问权限',
+      404 => '请检查 API 地址与模型名称',
+      429 => '请求过于频繁或额度不足，请稍后重试',
+      400 || 422 => '模型不支持当前参数，请在服务商配置中关闭 JSON 模式或思考强度参数',
+      _ => '服务暂不可用，请稍后重试',
+    };
+    return StateError('AI 请求失败 ($status)：$hint');
+  }
+
+  static final _unsupportedPattern = RegExp(
+      r'unsupported|not supported|does not support|unknown parameter|unrecognized|not permitted|not allowed|not enabled|not available|不支持',
+      caseSensitive: false);
+
+  /// One non-streaming completion with tool definitions (agent mode).
+  /// Returns the first choice's message, including any `tool_calls`.
+  Future<Map<String, dynamic>> chatCompletion({
+    required AppSettings settings,
+    required String apiKey,
+    required Map<String, dynamic> body,
+    required AiCancellation cancellation,
+  }) async {
+    final endpoint = settings.aiEndpoint.replaceFirst(RegExp(r'/$'), '');
+    final uri = Uri.parse('$endpoint/chat/completions');
+    var payload = <String, dynamic>{...body, 'stream': false};
+    for (var attempt = 0;; attempt++) {
+      cancellation.check();
+      final request = http.AbortableRequest('POST', uri,
+          abortTrigger: cancellation.whenCancelled)
+        ..headers.addAll({
+          if (apiKey.trim().isNotEmpty)
+            'authorization': 'Bearer ${apiKey.trim()}',
+          'content-type': 'application/json',
+          'accept': 'application/json',
+        })
+        ..body = jsonEncode(payload);
+      final String raw;
+      final int status;
+      try {
+        final response = await cancellation
+            .bind(_client.send(request).timeout(requestTimeout));
+        status = response.statusCode;
+        raw = await cancellation
+            .bind(response.stream.bytesToString().timeout(requestTimeout));
+      } on TimeoutException {
+        cancellation.cancel();
+        throw StateError(
+            'AI 响应超时：${requestTimeout.inSeconds} 秒内未完成，请重试或更换模型');
+      } catch (_) {
+        cancellation.check();
+        rethrow;
+      }
+      cancellation.check();
+      if (status >= 200 && status < 300) {
+        final decoded = jsonDecode(raw);
+        final choices = decoded is Map ? decoded['choices'] : null;
+        final message = choices is List && choices.isNotEmpty
+            ? (choices.first as Map)['message']
+            : null;
+        if (message is! Map) throw const FormatException('AI 没有返回有效回复');
+        return Map<String, dynamic>.from(message);
+      }
+      final unsupported = _unsupportedPattern.hasMatch(raw);
+      if (attempt == 0 &&
+          [400, 422].contains(status) &&
+          unsupported &&
+          payload.containsKey('reasoning_effort') &&
+          RegExp(r'\breasoning_effort\b').hasMatch(raw)) {
+        payload = {...payload}..remove('reasoning_effort');
+        continue;
+      }
+      if ([400, 404, 422].contains(status) &&
+          unsupported &&
+          RegExp(r'tool|function', caseSensitive: false).hasMatch(raw)) {
+        throw const AiToolsUnsupported();
+      }
+      throw _failure(status, raw);
+    }
   }
 
   static String _partialMessage(String raw) {
@@ -342,7 +431,7 @@ class AiService {
     if (message is! Map) {
       throw const FormatException('AI 没有返回有效回复');
     }
-    final content = _contentText(message['content']);
+    final content = contentText(message['content']);
     if (content.trim().isEmpty) {
       throw const FormatException('AI 返回了空回复');
     }
@@ -368,7 +457,7 @@ class AiService {
     );
   }
 
-  static String _contentText(Object? content) {
+  static String contentText(Object? content) {
     if (content is String) return content;
     if (content is List) {
       return content

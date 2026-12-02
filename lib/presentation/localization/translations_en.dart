@@ -1,4 +1,76 @@
 const englishTranslations = <String, String>{
+  '仅建议':
+      'Suggest only',
+  '每步确认':
+      'Ask every step',
+  '只读自动':
+      'Auto read-only',
+  '完全自动':
+      'Full auto',
+  '建议':
+      'Suggest',
+  '确认':
+      'Confirm',
+  '只读':
+      'Read-only',
+  '自动':
+      'Auto',
+  '只给出命令建议，由你粘贴或执行':
+      'Only suggests commands for you to paste or run',
+  '自己执行命令，每条命令都先问你':
+      'Runs commands itself and asks before every command',
+  '查看类命令自动执行，修改系统的命令先问你':
+      'Runs read-only commands on its own and asks before anything that changes the system',
+  '自动执行，只有删除、重启等高危命令先问你':
+      'Runs everything on its own and only asks before dangerous commands such as deleting or rebooting',
+  '当前连接不支持后台执行命令':
+      'This connection cannot run background commands',
+  r'已达到本次最多执行 $maxCommands 条命令的上限，请查看上面的步骤结果，或继续提问。':
+      r'Reached the limit of $maxCommands commands for this request. Check the steps above or ask a follow-up.',
+  '已完成。':
+      'Done.',
+  '当前模型不支持工具调用':
+      'This model does not support tool calling',
+  r'AI 响应超时：${requestTimeout.inSeconds} 秒内未完成，请重试或更换模型':
+      r'AI request timed out after ${requestTimeout.inSeconds} s. Retry or choose another model',
+  '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行':
+      'This model does not support tool calling, so Catty answered in suggestion mode. Choose a model with tool calling to let Catty run commands itself',
+  '已停止。':
+      'Stopped.',
+  '切换到完全自动？':
+      'Switch to full auto?',
+  'Catty 会自己执行修改系统的命令（安装、重启服务、修改配置等），只有删除、格式化、重启机器等高危命令才会先问你。建议只在你清楚任务内容时使用。':
+      'Catty will run commands that change the system (installing, restarting services, editing configuration) on its own, and only asks before dangerous ones such as deleting, formatting or rebooting. Use it only when you know what the task involves.',
+  '执行权限':
+      'Permissions',
+  'Catty 会自己在服务器上执行命令、读取结果并继续分析，直到给出结论。命令在单独的通道里运行，不影响你正在用的终端。':
+      'Catty runs commands on the server itself, reads the results and keeps going until it has an answer. Commands run in a separate channel and never touch the terminal you are using.',
+  '正在执行命令…':
+      'Running a command…',
+  '正在分析结果…':
+      'Analyzing the results…',
+  '待确认':
+      'Needs approval',
+  '执行中':
+      'Running',
+  '超时':
+      'Timed out',
+  '已拒绝':
+      'Denied',
+  '已拦截':
+      'Blocked',
+  '高危命令：可能删除数据、中断服务或无法撤销，请仔细核对':
+      'Dangerous command: it may delete data, interrupt services or be impossible to undo. Check it carefully',
+  '这条命令可能修改服务器，确认后执行':
+      'This command may change the server; it runs after you approve it',
+  '查看类命令，确认后执行':
+      'Read-only command; it runs after you approve it',
+  '拒绝':
+      'Deny',
+  '允许执行':
+      'Allow',
+  'Catty 的命令在单独的 SSH 通道里运行，不会影响你正在用的终端。删除文件、格式化磁盘、重启机器、清空防火墙等高危命令在任何模式下都会先问你。聊天窗口输入框左侧也可以随时切换。':
+      'Catty runs its commands in a separate SSH channel, so the terminal you are using is never affected. Dangerous commands such as deleting files, formatting disks, rebooting or flushing the firewall always ask first, in every mode. You can also switch modes next to the chat input.',
   '查看详情': 'Details',
   '通用': 'General',
   '外观': 'Appearance',

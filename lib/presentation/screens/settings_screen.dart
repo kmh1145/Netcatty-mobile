@@ -29,6 +29,8 @@ import '../widgets/keychain_sheet.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/ai_providers_page.dart';
 import '../widgets/github_manual_config.dart';
+import '../../infrastructure/ai/ai_agent_step.dart';
+import '../widgets/ai_approval.dart';
 
 part 'settings_screen_dialogs.dart';
 
@@ -307,6 +309,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ]),
           _groupLabel('Catty Agent'),
           _group([
+            _navRow(
+              key: const ValueKey('settings-agent'),
+              icon: Icons.shield_outlined,
+              title: '执行权限',
+              value: AiApprovalMode.fromId(settings.aiApprovalMode).label,
+              section: _SettingsSection.agent,
+            ),
             _navRow(
               icon: Icons.auto_awesome_outlined,
               title: '管理多个 AI 服务商',
@@ -937,6 +946,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             _note('兼容桌面端 netcatty-vault.json 加密格式'),
           ]),
+        _SettingsSection.agent => _page('执行权限', [
+            _group([
+              for (final mode in AiApprovalMode.values)
+                ListTile(
+                  key: ValueKey('approval-${mode.id}'),
+                  minTileHeight: 60,
+                  leading: Icon(
+                    mode.icon,
+                    color: mode.color(Theme.of(context).colorScheme),
+                  ),
+                  title: LText(mode.label),
+                  subtitle: LText(mode.description),
+                  trailing: ref.watch(settingsControllerProvider).aiApprovalMode ==
+                          mode.id
+                      ? Icon(
+                          Icons.check,
+                          color: Theme.of(context).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => _setApprovalMode(mode),
+                ),
+            ]),
+            _note('Catty 的命令在单独的 SSH 通道里运行，不会影响你正在用的终端。删除文件、格式化磁盘、重启机器、清空防火墙等高危命令在任何模式下都会先问你。聊天窗口输入框左侧也可以随时切换。'),
+          ]),
         _SettingsSection.security => _page('安全与隐私', [
             const Card(
               child: Column(
@@ -1052,6 +1085,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'en' => 'English',
         _ => '简体中文',
       };
+
+  Future<void> _setApprovalMode(AiApprovalMode mode) async {
+    if (mode == AiApprovalMode.auto) {
+      final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              icon: const Icon(Icons.bolt),
+              title: const LText('切换到完全自动？'),
+              content: const LText(
+                  'Catty 会自己执行修改系统的命令（安装、重启服务、修改配置等），只有删除、格式化、重启机器等高危命令才会先问你。建议只在你清楚任务内容时使用。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const LText('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const LText('切换'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!confirmed || !mounted) return;
+    }
+    final current = await ref.read(vaultRepositoryProvider).loadSettings();
+    await ref
+        .read(settingsControllerProvider.notifier)
+        .update(current.copyWith(aiApprovalMode: mode.id));
+  }
 
   /// Appearance changes apply immediately, like iOS settings.
   void _setAppearance(VoidCallback change) {
@@ -1708,4 +1771,12 @@ class _AdaptiveSyncProviderLabel extends StatelessWidget {
       );
 }
 
-enum _SettingsSection { appearance, terminal, island, language, sync, security }
+enum _SettingsSection {
+  appearance,
+  terminal,
+  island,
+  language,
+  sync,
+  agent,
+  security,
+}

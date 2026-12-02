@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../domain/models/settings.dart';
+import 'ai_agent_step.dart';
 import 'ai_service.dart';
 
 /// Mobile-only configuration. Never serialized into the desktop vault.
@@ -55,7 +56,9 @@ class AiConversation {
             .map((m) => {
                   'role': m.role.name,
                   'content': m.content,
-                  'command': m.command
+                  'command': m.command,
+                  if (m.steps.isNotEmpty)
+                    'steps': m.steps.map((step) => step.toJson()).toList(),
                 })
             .toList()
       };
@@ -68,7 +71,12 @@ class AiConversation {
                   ? AiChatRole.assistant
                   : AiChatRole.user,
               content: m['content'] as String? ?? '',
-              command: m['command'] as String?))
+              command: m['command'] as String?,
+              steps: (m['steps'] as List? ?? const [])
+                  .whereType<Map>()
+                  .map((step) =>
+                      AiAgentStep.fromJson(Map<String, dynamic>.from(step)))
+                  .toList(growable: false)))
           .toList());
 }
 

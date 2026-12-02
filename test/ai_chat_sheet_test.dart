@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:netcatty_mobile/domain/models/host.dart';
 import 'package:netcatty_mobile/domain/models/settings.dart';
+import 'package:netcatty_mobile/infrastructure/ai/ai_agent.dart';
 import 'package:netcatty_mobile/infrastructure/ai/ai_service.dart';
 import 'package:netcatty_mobile/infrastructure/ai/ai_workspace.dart';
 import 'package:netcatty_mobile/presentation/widgets/ai_chat_sheet.dart';
@@ -519,6 +520,86 @@ void main() {
     expect(persisted.first.content, 'old-20');
     expect(persisted.last.content, 'new-reply');
   });
+  _agentTests();
+}
+
+void _agentTests() {
+  for (final (allow, expected) in [(true, 'restarted'), (false, 'left alone')]) {
+    testWidgets('agent asks before a change (allow: $allow)', (tester) async {
+      final ran = <String>[];
+      var calls = 0;
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: _testSheet(
+        commandRunner: _FakeRunner(ran),
+        service: AiService(client: MockClient((_) async {
+          calls++;
+          return calls == 1
+              ? _toolCallResponse('systemctl restart nginx')
+              : _chatResponse(expected);
+        })),
+      ))));
+      expect(find.byKey(const ValueKey('ai-chat-approval-selector')),
+          findsOneWidget);
+      await tester.enterText(
+          find.byKey(const ValueKey('ai-chat-input')), 'restart nginx');
+      await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ai-agent-allow')), findsOneWidget);
+      expect(ran, isEmpty);
+      await tester.tap(find.byKey(
+          ValueKey(allow ? 'ai-agent-allow' : 'ai-agent-deny')));
+      await tester.pumpAndSettle();
+      expect(ran, allow ? ['systemctl restart nginx'] : isEmpty);
+      expect(find.text(expected), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-agent-step')), findsOneWidget);
+      expect(find.text(allow ? 'exit 0' : '已拒绝'), findsOneWidget);
+      expect(calls, 2);
+    });
+  }
+
+  testWidgets('agent runs read-only commands without asking', (tester) async {
+    final ran = <String>[];
+    var calls = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: _testSheet(
+      commandRunner: _FakeRunner(ran),
+      service: AiService(client: MockClient((_) async {
+        calls++;
+        return calls == 1 ? _toolCallResponse('df -h') : _chatResponse('disk ok');
+      })),
+    ))));
+    await tester.enterText(
+        find.byKey(const ValueKey('ai-chat-input')), 'check disk');
+    await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+    await tester.pumpAndSettle();
+    expect(ran, ['df -h']);
+    expect(find.byKey(const ValueKey('ai-agent-allow')), findsNothing);
+    expect(find.text('disk ok'), findsOneWidget);
+  });
+
+  testWidgets('suggest mode never runs commands', (tester) async {
+    final ran = <String>[];
+    String? body;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: _testSheet(
+      settings: const AppSettings(aiApprovalMode: 'suggest'),
+      commandRunner: _FakeRunner(ran),
+      service: AiService(client: MockClient((request) async {
+        body = request.body;
+        return _chatResponse('suggestion');
+      })),
+    ))));
+    await tester.enterText(
+        find.byKey(const ValueKey('ai-chat-input')), 'check disk');
+    await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+    await tester.pumpAndSettle();
+    expect(ran, isEmpty);
+    expect(body, isNot(contains('run_command')));
+    expect(find.text('suggestion'), findsOneWidget);
+  });
 }
 
 AiChatSheet _testSheet({
@@ -534,6 +615,7 @@ AiChatSheet _testSheet({
   String? initialProfileId,
   Future<void> Function(String, bool)? onCommand,
   Future<void> Function(bool)? onTerminalContextChanged,
+  AgentCommandRunner? commandRunner,
 }) {
   return AiChatSheet(
     host: HostProfile.create(
@@ -560,8 +642,49 @@ AiChatSheet _testSheet({
     onModelChanged: onModelChanged ?? (_) async {},
     onReasoningEffortChanged: onReasoningEffortChanged ?? (_) async {},
     onCommand: onCommand ?? (_, __) async {},
+    commandRunner: commandRunner,
   );
 }
+
+class _FakeRunner implements AgentCommandRunner {
+  _FakeRunner(this.ran);
+
+  final List<String> ran;
+
+  @override
+  Future<AgentCommandResult> run(
+    String command, {
+    required Duration timeout,
+    required AiCancellation cancellation,
+  }) async {
+    ran.add(command);
+    return const AgentCommandResult(stdout: 'ok', stderr: '', exitCode: 0);
+  }
+}
+
+http.Response _toolCallResponse(String command) => http.Response.bytes(
+      utf8.encode(jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': null,
+              'tool_calls': [
+                {
+                  'id': 'call_1',
+                  'type': 'function',
+                  'function': {
+                    'name': 'run_command',
+                    'arguments': jsonEncode({'command': command}),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      })),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
 
 http.Response _chatResponse(String message) => http.Response.bytes(
       utf8.encode(jsonEncode({

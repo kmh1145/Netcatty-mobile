@@ -11,6 +11,7 @@ import '../../application/session_controller.dart';
 import '../../application/home_navigation.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
+import '../../infrastructure/ai/ai_agent.dart';
 import '../../infrastructure/ai/ai_service.dart';
 import '../widgets/ai_panel.dart';
 import '../widgets/ai_providers_page.dart';
@@ -597,6 +598,17 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
               final current = await repository.loadSettings();
               await ref.read(settingsControllerProvider.notifier).update(
                     current.copyWith(aiReasoningEffort: effort),
+                  );
+            },
+            // Catty's own commands use a separate exec channel on this
+            // session's SSH connection; Telnet has none (suggestions only).
+            commandRunner: session.sshClient == null
+                ? null
+                : SshAgentCommandRunner(() => session.sshClient),
+            onApprovalModeChanged: (mode) async {
+              final current = await repository.loadSettings();
+              await ref.read(settingsControllerProvider.notifier).update(
+                    current.copyWith(aiApprovalMode: mode),
                   );
             },
             onCommand: (command, execute) async {

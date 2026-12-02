@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/host.dart';
 import '../../domain/models/settings.dart';
+import '../../infrastructure/ai/ai_agent.dart';
 import '../../infrastructure/ai/ai_service.dart';
 import '../../infrastructure/ai/ai_workspace.dart';
 import '../localization/localized_widgets.dart';
+import 'ai_approval.dart';
 import 'ai_markdown.dart';
 
 class AiChatSheet extends StatefulWidget {
@@ -31,6 +33,8 @@ class AiChatSheet extends StatefulWidget {
     this.onTerminalContextChanged,
     this.initialProfileId,
     this.initialProfileModel,
+    this.commandRunner,
+    this.onApprovalModeChanged,
   });
 
   final HostProfile host;
@@ -53,6 +57,12 @@ class AiChatSheet extends StatefulWidget {
   final bool handleKeyboardInsets;
   final Future<void> Function(bool enabled)? onTerminalContextChanged;
 
+  /// Runs Catty's own commands on the server (agent mode). Null for
+  /// connections that cannot open a separate channel (e.g. Telnet): Catty
+  /// then only suggests commands.
+  final AgentCommandRunner? commandRunner;
+  final Future<void> Function(String mode)? onApprovalModeChanged;
+
   @override
   State<AiChatSheet> createState() => _AiChatSheetState();
 }
@@ -74,6 +84,18 @@ class _AiChatSheetState extends State<AiChatSheet> {
   bool _commandReview = false;
   Timer? _progressTimer;
   String _pendingProgress = '';
+  late AiApprovalMode _approval;
+  var _agentRunning = false;
+  var _toolsUnsupported = false;
+  List<AiAgentStep> _liveSteps = const [];
+  AiAgentStep? _awaitingStep;
+  Completer<bool>? _approvalDecision;
+
+  /// Catty runs commands itself (instead of only suggesting them).
+  bool get _agentMode =>
+      widget.commandRunner != null &&
+      _approval != AiApprovalMode.suggest &&
+      !_toolsUnsupported;
 
   AppSettings get _settings =>
       (_profile?.apply(widget.settings) ?? widget.settings)
@@ -96,7 +118,8 @@ class _AiChatSheetState extends State<AiChatSheet> {
       .map((m) => AiChatMessage(
           role: m.role,
           content: _filter(m.content),
-          command: m.command == null ? null : _filter(m.command!)))
+          command: m.command == null ? null : _filter(m.command!),
+          steps: [for (final step in m.steps) step.copyWith(filter: _filter)]))
       .toList();
 
   @override
@@ -119,6 +142,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
           : _profile!.models.first;
     }
     _selectedReasoningEffort = widget.settings.aiReasoningEffort;
+    _approval = AiApprovalMode.fromId(widget.settings.aiApprovalMode);
     _summary = widget.initialSummary;
     _includeContext = widget.settings.aiIncludeTerminalContext;
     _remember = widget.rememberHistory;
@@ -144,6 +168,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
 
   @override
   void dispose() {
+    _decide(false);
     _operation?.cancel();
     _progressTimer?.cancel();
     _input.dispose();
@@ -176,7 +201,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
         _input.clear();
       });
       _notifyMessagesChanged();
-      final reply = await widget.service.sendMessage(
+      Future<AiChatMessage> suggest() => widget.service.sendMessage(
         request: _filter(prompt),
         history: history,
         settings: _settings,
@@ -198,6 +223,20 @@ class _AiChatSheetState extends State<AiChatSheet> {
           });
         },
       );
+      final runner = widget.commandRunner;
+      final AiChatMessage reply;
+      if (runner != null && _agentMode) {
+        reply = await _runAgent(
+          runner: runner,
+          prompt: prompt,
+          history: history,
+          includeContext: includeContext,
+          token: token,
+          fallback: suggest,
+        );
+      } else {
+        reply = await suggest();
+      }
       if (!mounted) return;
       setState(() => _appendMessage(reply));
       _notifyMessagesChanged();
@@ -212,9 +251,143 @@ class _AiChatSheetState extends State<AiChatSheet> {
           _sending = false;
           _partial = '';
           _operation = null;
+          _agentRunning = false;
+          _liveSteps = const [];
+          _awaitingStep = null;
         });
         _scrollToBottom();
       }
+    }
+  }
+
+  /// Agent mode: Catty calls run_command / read_terminal until it can answer.
+  Future<AiChatMessage> _runAgent({
+    required AgentCommandRunner runner,
+    required String prompt,
+    required List<AiChatMessage> history,
+    required bool includeContext,
+    required AiCancellation token,
+    required Future<AiChatMessage> Function() fallback,
+  }) async {
+    final agent = AiAgent(
+      service: widget.service,
+      runner: runner,
+      mode: _approval,
+      approve: (step) => _askApproval(step, token),
+      onSteps: (steps) {
+        if (!mounted || token.isCancelled) return;
+        setState(() => _liveSteps = steps);
+        _scrollToBottom();
+      },
+      readTerminal: () =>
+          _includeContext ? (_contextOverride ?? widget.terminalContext()) : '',
+      filter: _filter,
+    );
+    setState(() {
+      _agentRunning = true;
+      _liveSteps = const [];
+    });
+    try {
+      return await agent.run(
+        request: _filter(prompt),
+        history: history,
+        settings: _settings,
+        apiKey: _apiKey,
+        model: _selectedModel,
+        hostSummary: _sharedHost,
+        summary: _filter(_summary),
+        terminalContext: includeContext ? _context : '',
+        supportsReasoning: _profile?.reasoning ?? true,
+        cancellation: token,
+      );
+    } on AiToolsUnsupported {
+      if (mounted) {
+        setState(() {
+          _toolsUnsupported = true;
+          _agentRunning = false;
+          _error = '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行';
+        });
+      }
+      return fallback();
+    } on AiCancelled {
+      // Keep what already ran in the conversation.
+      if (agent.steps.isNotEmpty && mounted) {
+        setState(() => _appendMessage(AiChatMessage(
+              role: AiChatRole.assistant,
+              content: '已停止。',
+              steps: List.unmodifiable(agent.steps),
+            )));
+        _notifyMessagesChanged();
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _askApproval(AiAgentStep step, AiCancellation token) async {
+    if (!mounted || token.isCancelled) return false;
+    final decision = Completer<bool>();
+    setState(() {
+      _awaitingStep = step;
+      _approvalDecision = decision;
+    });
+    _scrollToBottom();
+    final allowed = await Future.any([
+      decision.future,
+      token.whenCancelled.then((_) => false),
+    ]);
+    if (mounted) {
+      setState(() {
+        _awaitingStep = null;
+        _approvalDecision = null;
+      });
+    }
+    return allowed;
+  }
+
+  void _decide(bool allowed) {
+    final decision = _approvalDecision;
+    if (decision != null && !decision.isCompleted) decision.complete(allowed);
+  }
+
+  Future<void> _selectApproval(AiApprovalMode mode) async {
+    if (_sending || mode == _approval) return;
+    if (mode == AiApprovalMode.auto) {
+      final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              icon: const Icon(Icons.bolt),
+              title: const LText('切换到完全自动？'),
+              content: const LText(
+                  'Catty 会自己执行修改系统的命令（安装、重启服务、修改配置等），只有删除、格式化、重启机器等高危命令才会先问你。建议只在你清楚任务内容时使用。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const LText('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const LText('切换'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!confirmed || !mounted) return;
+    }
+    final previous = _approval;
+    setState(() {
+      _approval = mode;
+      _toolsUnsupported = false;
+      _error = null;
+    });
+    try {
+      await widget.onApprovalModeChanged?.call(mode.id);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _approval = previous;
+        _error = '$error';
+      });
     }
   }
 
@@ -594,6 +767,13 @@ class _AiChatSheetState extends State<AiChatSheet> {
                         itemCount: _messages.length + (_sending ? 1 : 0),
                         itemBuilder: (context, index) {
                           if (_sending && index == 0) {
+                            if (_agentRunning) {
+                              return _AgentRunBubble(
+                                steps: _liveSteps,
+                                awaiting: _awaitingStep,
+                                onDecision: _decide,
+                              );
+                            }
                             return _partial.isEmpty
                                 ? const _ThinkingBubble()
                                 : _MessageBubble(
@@ -736,13 +916,25 @@ class _AiChatSheetState extends State<AiChatSheet> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
-          LText(
-            _includeContext
-                ? 'Catty 会结合当前服务器信息和近期终端输出连续对话，并在需要时提供可粘贴或确认执行的命令。'
-                : 'Catty 会结合当前服务器信息连续对话，并在需要时提供可粘贴或确认执行的命令。',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
+          if (_agentMode) ...[
+            const LText(
+              'Catty 会自己在服务器上执行命令、读取结果并继续分析，直到给出结论。命令在单独的通道里运行，不影响你正在用的终端。',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            LText(
+              _approval.description,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ] else
+            LText(
+              _includeContext
+                  ? 'Catty 会结合当前服务器信息和近期终端输出连续对话，并在需要时提供可粘贴或确认执行的命令。'
+                  : 'Catty 会结合当前服务器信息连续对话，并在需要时提供可粘贴或确认执行的命令。',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           const SizedBox(height: 8),
           LText(
             _includeContext
@@ -796,6 +988,10 @@ class _AiChatSheetState extends State<AiChatSheet> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                if (widget.commandRunner != null) ...[
+                  _buildApprovalSelector(context),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: TextField(
                     key: const ValueKey('ai-chat-input'),
@@ -828,6 +1024,56 @@ class _AiChatSheetState extends State<AiChatSheet> {
           ],
         ),
       );
+
+  Widget _buildApprovalSelector(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = _approval.color(scheme);
+    return PopupMenuButton<AiApprovalMode>(
+      key: const ValueKey('ai-chat-approval-selector'),
+      enabled: !_sending,
+      tooltip: localized('执行权限'),
+      onSelected: (mode) => unawaited(_selectApproval(mode)),
+      itemBuilder: (context) => [
+        for (final mode in AiApprovalMode.values)
+          PopupMenuItem(
+            key: ValueKey('ai-approval-${mode.id}'),
+            value: mode,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(mode.icon, color: mode.color(scheme)),
+              title: LText(mode.label),
+              subtitle: LText(mode.description),
+              trailing: mode == _approval
+                  ? Icon(Icons.check, color: scheme.primary)
+                  : null,
+            ),
+          ),
+      ],
+      child: Container(
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_approval.icon, size: 18, color: color),
+            const SizedBox(width: 4),
+            LText(
+              _approval.shortLabel,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildUploadSelector(BuildContext context) => PopupMenuButton<bool>(
         key: const ValueKey('ai-chat-upload-selector'),
@@ -1062,6 +1308,8 @@ class _MessageBubble extends StatelessWidget {
               ),
               const SizedBox(height: 8),
             ],
+            for (final step in message.steps) _AgentStepTile(step: step),
+            if (message.steps.isNotEmpty) const SizedBox(height: 4),
             if (user)
               SelectableText(message.content)
             else
@@ -1134,4 +1382,263 @@ class _ThinkingBubble extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Catty's reply while it is working: every command so far, the one
+/// waiting for approval, and a progress line.
+class _AgentRunBubble extends StatelessWidget {
+  const _AgentRunBubble({
+    required this.steps,
+    required this.awaiting,
+    required this.onDecision,
+  });
+
+  final List<AiAgentStep> steps;
+  final AiAgentStep? awaiting;
+  final ValueChanged<bool> onDecision;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final running = steps.any((step) => step.status == AiAgentStepStatus.running);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        key: const ValueKey('ai-agent-run'),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * .9,
+        ),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(16)
+              .copyWith(bottomLeft: const Radius.circular(4)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.auto_awesome, size: 15, color: colors.primary),
+                const SizedBox(width: 6),
+                LText(
+                  'Catty',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelMedium
+                      ?.copyWith(color: colors.primary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final step in steps)
+              _AgentStepTile(
+                key: ObjectKey(step),
+                step: step,
+                awaiting: identical(step, awaiting),
+                onDecision: onDecision,
+              ),
+            if (awaiting == null)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  LText(
+                    running
+                        ? '正在执行命令…'
+                        : steps.isEmpty
+                            ? 'Catty 正在思考…'
+                            : '正在分析结果…',
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One command Catty ran: tap to see its reason and output. While it waits
+/// for approval it shows the full command and allow / deny buttons.
+class _AgentStepTile extends StatefulWidget {
+  const _AgentStepTile({
+    super.key,
+    required this.step,
+    this.awaiting = false,
+    this.onDecision,
+  });
+
+  final AiAgentStep step;
+  final bool awaiting;
+  final ValueChanged<bool>? onDecision;
+
+  @override
+  State<_AgentStepTile> createState() => _AgentStepTileState();
+}
+
+class _AgentStepTileState extends State<_AgentStepTile> {
+  var _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final step = widget.step;
+    final colors = Theme.of(context).colorScheme;
+    const ok = Color(0xff2e9e5b), warn = Color(0xffd9822b);
+    final (IconData? icon, Color color, String label) = switch (step.status) {
+      AiAgentStepStatus.awaitingApproval => (Icons.pan_tool_outlined, warn, '待确认'),
+      AiAgentStepStatus.running => (null, colors.primary, '执行中'),
+      AiAgentStepStatus.done when step.exitCode == 0 => (Icons.check_circle, ok, 'exit 0'),
+      AiAgentStepStatus.done => (Icons.error_outline, warn, 'exit ${step.exitCode ?? '?'}'),
+      AiAgentStepStatus.timedOut => (Icons.timer_off_outlined, warn, '超时'),
+      AiAgentStepStatus.denied => (Icons.block, colors.onSurfaceVariant, '已拒绝'),
+      AiAgentStepStatus.blocked => (Icons.block, colors.error, '已拦截'),
+      AiAgentStepStatus.failed => (Icons.error, colors.error, '失败'),
+    };
+    final open = _expanded || widget.awaiting;
+    final mono = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12.5,
+      color: colors.onSurface,
+    );
+    final border = widget.awaiting
+        ? (step.risk == CommandRisk.dangerous ? colors.error : warn)
+        : colors.outlineVariant;
+    return Container(
+      key: const ValueKey('ai-agent-step'),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border, width: widget.awaiting ? 1.4 : 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: widget.awaiting
+                ? null
+                : () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox.square(
+                    dimension: 16,
+                    child: icon == null
+                        ? CircularProgressIndicator(strokeWidth: 2, color: color)
+                        : Icon(icon, size: 16, color: color),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      step.command,
+                      maxLines: open ? null : 1,
+                      overflow: open ? null : TextOverflow.ellipsis,
+                      style: mono,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  LText(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: color,
+                    ),
+                  ),
+                  if (!widget.awaiting)
+                    Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (open && step.reason.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(34, 0, 10, 8),
+              child: Text(
+                step.reason,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          if (_expanded && step.output.isNotEmpty)
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 240),
+              margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.onSurface.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  step.output,
+                  style: mono.copyWith(fontSize: 11.5),
+                ),
+              ),
+            ),
+          if (widget.awaiting)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LText(
+                    switch (step.risk) {
+                      CommandRisk.dangerous => '高危命令：可能删除数据、中断服务或无法撤销，请仔细核对',
+                      CommandRisk.change => '这条命令可能修改服务器，确认后执行',
+                      CommandRisk.readOnly => '查看类命令，确认后执行',
+                    },
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: step.risk == CommandRisk.dangerous
+                          ? colors.error
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('ai-agent-deny'),
+                        onPressed: () => widget.onDecision?.call(false),
+                        child: const LText('拒绝'),
+                      ),
+                      const SizedBox(width: 6),
+                      FilledButton.icon(
+                        key: const ValueKey('ai-agent-allow'),
+                        style: step.risk == CommandRisk.dangerous
+                            ? FilledButton.styleFrom(
+                                backgroundColor: colors.error,
+                                foregroundColor: colors.onError,
+                              )
+                            : null,
+                        onPressed: () => widget.onDecision?.call(true),
+                        icon: const Icon(Icons.play_arrow, size: 18),
+                        label: const LText('允许执行'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

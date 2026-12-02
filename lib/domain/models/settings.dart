@@ -76,6 +76,7 @@ class AppSettings {
     this.aiModels = const [defaultAiModel],
     this.aiReasoningEffort = defaultAiReasoningEffort,
     this.aiIncludeTerminalContext = false,
+    this.aiApprovalMode = 'readonly',
     this.autoSyncEnabled = false,
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
@@ -157,6 +158,10 @@ class AppSettings {
         json['aiReasoningEffort']?.toString(),
       ),
       aiIncludeTerminalContext: json['aiIncludeTerminalContext'] == true,
+      aiApprovalMode: const {'suggest', 'confirm', 'readonly', 'auto'}
+              .contains(json['aiApprovalMode'])
+          ? json['aiApprovalMode'] as String
+          : 'readonly',
       autoSyncEnabled: json['autoSyncEnabled'] == true,
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
@@ -206,6 +211,11 @@ class AppSettings {
   final List<String> aiModels;
   final String aiReasoningEffort;
   final bool aiIncludeTerminalContext;
+
+  /// Catty Agent permission: 'suggest' (only suggests commands), 'confirm'
+  /// (asks before every command), 'readonly' (runs read-only commands on its
+  /// own, asks for changes) or 'auto' (asks only for dangerous commands).
+  final String aiApprovalMode;
   final bool autoSyncEnabled;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
@@ -235,6 +245,7 @@ class AppSettings {
     List<String>? aiModels,
     String? aiReasoningEffort,
     bool? aiIncludeTerminalContext,
+    String? aiApprovalMode,
     bool? autoSyncEnabled,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
@@ -273,6 +284,7 @@ class AppSettings {
         aiReasoningEffort: aiReasoningEffort ?? this.aiReasoningEffort,
         aiIncludeTerminalContext:
             aiIncludeTerminalContext ?? this.aiIncludeTerminalContext,
+        aiApprovalMode: aiApprovalMode ?? this.aiApprovalMode,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
@@ -303,6 +315,7 @@ class AppSettings {
         'aiModels': aiModels,
         'aiReasoningEffort': aiReasoningEffort,
         'aiIncludeTerminalContext': aiIncludeTerminalContext,
+        'aiApprovalMode': aiApprovalMode,
         'autoSyncEnabled': autoSyncEnabled,
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':
