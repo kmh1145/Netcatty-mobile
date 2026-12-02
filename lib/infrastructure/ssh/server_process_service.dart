@@ -134,10 +134,10 @@ class ServerProcessService {
     final rows = <_Row>[];
     for (final line in const LineSplitter().convert(raw)) {
       if (line.startsWith('P ')) {
-        final row = _Row.fromPs(line);
+        final row = _Row.parsePs(line);
         if (row != null) rows.add(row);
       } else if (line.startsWith('F ')) {
-        final row = _Row.fromProc(line);
+        final row = _Row.parseProc(line);
         if (row != null) rows.add(row);
       } else if (line.startsWith('T ') || line.startsWith('T0 ')) {
         final parts = line.split(' ');
@@ -339,7 +339,7 @@ class _Row {
   );
 
   /// `P pid ppid user stat pcpu pmem rss vsz ni etime args`
-  static _Row? fromPs(String line) {
+  static _Row? parsePs(String line) {
     final match = _psLine.firstMatch(line);
     if (match == null) return null;
     final command = match.group(11)!.trim();
@@ -360,8 +360,8 @@ class _Row {
     );
   }
 
-  /// `F pid ppid state rss_pages vsize_bytes nice comm` from /proc/<pid>/stat.
-  static _Row? fromProc(String line) {
+  /// `F pid ppid state rss_pages vsize_bytes nice comm` from `/proc/<pid>/stat`.
+  static _Row? parseProc(String line) {
     final parts = line.split(' ');
     if (parts.length < 8) return null;
     final pid = int.tryParse(parts[1]);
@@ -387,7 +387,7 @@ class _Row {
   }
 }
 
-/// `T`/`T0` lines carry utime+stime per pid from /proc/<pid>/stat (the
+/// `T`/`T0` lines carry utime+stime per pid from `/proc/<pid>/stat` (the
 /// command name in parentheses may contain spaces, so fields are counted
 /// after its closing parenthesis); `P` lines are `ps` rows; `F` lines are a
 /// /proc fallback for systems without `ps -o` (BusyBox).

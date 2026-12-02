@@ -248,7 +248,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
       setState(() => _appendMessage(reply));
       _notifyMessagesChanged();
       final preview = _alertPreview(
-          reply.content.trim().isEmpty ? reply.command : reply.content);
+          reply.content.trim().isEmpty ? reply.command ?? '' : reply.content);
       final done = localized('Catty 已回答');
       widget.onBackgroundAlert?.call('done', done, preview);
     } catch (error) {
