@@ -637,8 +637,9 @@ bool _curlMethodWrites(List<String> args) {
 
 bool _containerRead(List<String> args) {
   final words = args.where((arg) => !arg.startsWith('-')).toList();
-  if (words.isEmpty)
+  if (words.isEmpty) {
     return args.every((arg) => arg == '--version' || arg == '-v');
+  }
   final sub = words.first;
   if (const {
     'ps',
@@ -653,7 +654,9 @@ bool _containerRead(List<String> args) {
     'diff',
     'search',
     'events'
-  }.contains(sub)) return true;
+  }.contains(sub)) {
+    return true;
+  }
   if (sub == 'stats') return true;
   final second = words.length > 1 ? words[1] : null;
   if (const {
@@ -699,8 +702,9 @@ bool _containerRead(List<String> args) {
       'events'
     }.contains(action);
   }
-  if (sub == 'system')
+  if (sub == 'system') {
     return second == 'df' || second == 'info' || second == 'events';
+  }
   return false;
 }
 
@@ -719,13 +723,17 @@ bool _kubectlRead(List<String> args) {
     'api-versions',
     'cluster-info',
     'events'
-  }.contains(sub)) return true;
-  if (sub == 'config')
+  }.contains(sub)) {
+    return true;
+  }
+  if (sub == 'config') {
     return const {'view', 'get-contexts', 'current-context', 'get-clusters'}
         .contains(words.length > 1 ? words[1] : null);
+  }
   if (sub == 'auth') return words.length > 1 && words[1] == 'can-i';
-  if (sub == 'rollout')
+  if (sub == 'rollout') {
     return words.length > 1 && (words[1] == 'status' || words[1] == 'history');
+  }
   return false;
 }
 
