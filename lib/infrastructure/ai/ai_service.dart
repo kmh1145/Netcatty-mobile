@@ -354,8 +354,7 @@ class AiService {
             .bind(response.stream.bytesToString().timeout(requestTimeout));
       } on TimeoutException {
         cancellation.cancel();
-        throw StateError(
-            'AI 响应超时：${requestTimeout.inSeconds} 秒内未完成，请重试或更换模型');
+        throw StateError('AI 响应超时：${requestTimeout.inSeconds} 秒内未完成，请重试或更换模型');
       } catch (_) {
         cancellation.check();
         rethrow;

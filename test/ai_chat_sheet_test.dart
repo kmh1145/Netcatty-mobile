@@ -524,7 +524,10 @@ void main() {
 }
 
 void _agentTests() {
-  for (final (allow, expected) in [(true, 'restarted'), (false, 'left alone')]) {
+  for (final (allow, expected) in [
+    (true, 'restarted'),
+    (false, 'left alone')
+  ]) {
     testWidgets('agent asks before a change (allow: $allow)', (tester) async {
       final ran = <String>[];
       var calls = 0;
@@ -547,8 +550,8 @@ void _agentTests() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('ai-agent-allow')), findsOneWidget);
       expect(ran, isEmpty);
-      await tester.tap(find.byKey(
-          ValueKey(allow ? 'ai-agent-allow' : 'ai-agent-deny')));
+      await tester.tap(
+          find.byKey(ValueKey(allow ? 'ai-agent-allow' : 'ai-agent-deny')));
       await tester.pumpAndSettle();
       expect(ran, allow ? ['systemctl restart nginx'] : isEmpty);
       expect(find.text(expected), findsOneWidget);
@@ -567,7 +570,9 @@ void _agentTests() {
       commandRunner: _FakeRunner(ran),
       service: AiService(client: MockClient((_) async {
         calls++;
-        return calls == 1 ? _toolCallResponse('df -h') : _chatResponse('disk ok');
+        return calls == 1
+            ? _toolCallResponse('df -h')
+            : _chatResponse('disk ok');
       })),
     ))));
     await tester.enterText(

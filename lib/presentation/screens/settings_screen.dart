@@ -958,17 +958,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   title: LText(mode.label),
                   subtitle: LText(mode.description),
-                  trailing: ref.watch(settingsControllerProvider).aiApprovalMode ==
-                          mode.id
-                      ? Icon(
-                          Icons.check,
-                          color: Theme.of(context).colorScheme.primary,
-                        )
-                      : null,
+                  trailing:
+                      ref.watch(settingsControllerProvider).aiApprovalMode ==
+                              mode.id
+                          ? Icon(
+                              Icons.check,
+                              color: Theme.of(context).colorScheme.primary,
+                            )
+                          : null,
                   onTap: () => _setApprovalMode(mode),
                 ),
             ]),
-            _note('Catty 的命令在单独的 SSH 通道里运行，不会影响你正在用的终端。删除文件、格式化磁盘、重启机器、清空防火墙等高危命令在任何模式下都会先问你。聊天窗口输入框左侧也可以随时切换。'),
+            _note(
+                'Catty 的命令在单独的 SSH 通道里运行，不会影响你正在用的终端。删除文件、格式化磁盘、重启机器、清空防火墙等高危命令在任何模式下都会先问你。聊天窗口输入框左侧也可以随时切换。'),
           ]),
         _SettingsSection.security => _page('安全与隐私', [
             const Card(

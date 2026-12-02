@@ -99,7 +99,9 @@ class AiAgentStep {
   String output;
 
   bool get finished => switch (status) {
-        AiAgentStepStatus.awaitingApproval || AiAgentStepStatus.running => false,
+        AiAgentStepStatus.awaitingApproval ||
+        AiAgentStepStatus.running =>
+          false,
         _ => true,
       };
 

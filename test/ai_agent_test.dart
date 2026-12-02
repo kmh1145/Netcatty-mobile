@@ -22,7 +22,8 @@ class FakeRunner implements AgentCommandRunner {
   }) async {
     commands.add(command);
     return respond?.call(command) ??
-        AgentCommandResult(stdout: 'output of $command', stderr: '', exitCode: 0);
+        AgentCommandResult(
+            stdout: 'output of $command', stderr: '', exitCode: 0);
   }
 }
 
@@ -36,7 +37,8 @@ http.Response completion(Map<String, dynamic> message) => http.Response.bytes(
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
 
-Map<String, dynamic> toolCall(String id, String name, Map<String, Object> args) =>
+Map<String, dynamic> toolCall(
+        String id, String name, Map<String, Object> args) =>
     {
       'id': id,
       'type': 'function',
@@ -231,8 +233,8 @@ void main() {
         [
           completion({
             'tool_calls': [
-              toolCall('c1', 'run_command',
-                  {'command': 'systemctl restart nginx'}),
+              toolCall(
+                  'c1', 'run_command', {'command': 'systemctl restart nginx'}),
             ],
           }),
           completion({'content': '好的，没有重启。'}),

@@ -202,27 +202,27 @@ class _AiChatSheetState extends State<AiChatSheet> {
       });
       _notifyMessagesChanged();
       Future<AiChatMessage> suggest() => widget.service.sendMessage(
-        request: _filter(prompt),
-        history: history,
-        settings: _settings,
-        apiKey: _apiKey,
-        hostSummary: _sharedHost,
-        terminalContext: includeContext ? _context : '',
-        model: _selectedModel,
-        summary: _filter(_summary),
-        jsonMode: _profile?.jsonMode ?? false,
-        supportsReasoning: _profile?.reasoning ?? true,
-        cancellation: token,
-        onProgress: (text) {
-          _pendingProgress = text;
-          _progressTimer ??= Timer(const Duration(milliseconds: 60), () {
-            _progressTimer = null;
-            if (mounted && !token.isCancelled) {
-              setState(() => _partial = _pendingProgress);
-            }
-          });
-        },
-      );
+            request: _filter(prompt),
+            history: history,
+            settings: _settings,
+            apiKey: _apiKey,
+            hostSummary: _sharedHost,
+            terminalContext: includeContext ? _context : '',
+            model: _selectedModel,
+            summary: _filter(_summary),
+            jsonMode: _profile?.jsonMode ?? false,
+            supportsReasoning: _profile?.reasoning ?? true,
+            cancellation: token,
+            onProgress: (text) {
+              _pendingProgress = text;
+              _progressTimer ??= Timer(const Duration(milliseconds: 60), () {
+                _progressTimer = null;
+                if (mounted && !token.isCancelled) {
+                  setState(() => _partial = _pendingProgress);
+                }
+              });
+            },
+          );
       final runner = widget.commandRunner;
       final AiChatMessage reply;
       if (runner != null && _agentMode) {
@@ -1400,7 +1400,8 @@ class _AgentRunBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final running = steps.any((step) => step.status == AiAgentStepStatus.running);
+    final running =
+        steps.any((step) => step.status == AiAgentStepStatus.running);
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -1493,10 +1494,22 @@ class _AgentStepTileState extends State<_AgentStepTile> {
     final colors = Theme.of(context).colorScheme;
     const ok = Color(0xff2e9e5b), warn = Color(0xffd9822b);
     final (IconData? icon, Color color, String label) = switch (step.status) {
-      AiAgentStepStatus.awaitingApproval => (Icons.pan_tool_outlined, warn, '待确认'),
+      AiAgentStepStatus.awaitingApproval => (
+          Icons.pan_tool_outlined,
+          warn,
+          '待确认'
+        ),
       AiAgentStepStatus.running => (null, colors.primary, '执行中'),
-      AiAgentStepStatus.done when step.exitCode == 0 => (Icons.check_circle, ok, 'exit 0'),
-      AiAgentStepStatus.done => (Icons.error_outline, warn, 'exit ${step.exitCode ?? '?'}'),
+      AiAgentStepStatus.done when step.exitCode == 0 => (
+          Icons.check_circle,
+          ok,
+          'exit 0'
+        ),
+      AiAgentStepStatus.done => (
+          Icons.error_outline,
+          warn,
+          'exit ${step.exitCode ?? '?'}'
+        ),
       AiAgentStepStatus.timedOut => (Icons.timer_off_outlined, warn, '超时'),
       AiAgentStepStatus.denied => (Icons.block, colors.onSurfaceVariant, '已拒绝'),
       AiAgentStepStatus.blocked => (Icons.block, colors.error, '已拦截'),
@@ -1535,7 +1548,8 @@ class _AgentStepTileState extends State<_AgentStepTile> {
                   SizedBox.square(
                     dimension: 16,
                     child: icon == null
-                        ? CircularProgressIndicator(strokeWidth: 2, color: color)
+                        ? CircularProgressIndicator(
+                            strokeWidth: 2, color: color)
                         : Icon(icon, size: 16, color: color),
                   ),
                   const SizedBox(width: 8),

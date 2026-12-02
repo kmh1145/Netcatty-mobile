@@ -88,9 +88,7 @@ class _CappedText {
 
   int get omitted => (_total - _head.length - _tail.length).clamp(0, _total);
 
-  String get text => omitted > 0
-      ? '$_head\n…\n$_tail'
-      : '$_head$_tail';
+  String get text => omitted > 0 ? '$_head\n…\n$_tail' : '$_head$_tail';
 }
 
 /// Runs each command in its own SSH exec channel (no TTY, stdin closed), so
@@ -329,7 +327,8 @@ class AiAgent {
         cancellation.check();
         final function = call['function'];
         final name = function is Map ? function['name']?.toString() : null;
-        final arguments = _arguments(function is Map ? function['arguments'] : null);
+        final arguments =
+            _arguments(function is Map ? function['arguments'] : null);
         String result;
         if (name == 'read_terminal') {
           final text = readTerminal();
@@ -373,9 +372,8 @@ class AiAgent {
       command = parsed.command;
     }
     if (text.isEmpty) {
-      text = atLimit
-          ? '已达到本次最多执行 $maxCommands 条命令的上限，请查看上面的步骤结果，或继续提问。'
-          : '已完成。';
+      text =
+          atLimit ? '已达到本次最多执行 $maxCommands 条命令的上限，请查看上面的步骤结果，或继续提问。' : '已完成。';
     }
     return AiChatMessage(
       role: AiChatRole.assistant,
