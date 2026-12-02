@@ -35,6 +35,7 @@ class AiChatSheet extends StatefulWidget {
     this.initialProfileModel,
     this.commandRunner,
     this.onApprovalModeChanged,
+    this.onBackgroundAlert,
   });
 
   final HostProfile host;
@@ -62,6 +63,12 @@ class AiChatSheet extends StatefulWidget {
   /// then only suggests commands.
   final AgentCommandRunner? commandRunner;
   final Future<void> Function(String mode)? onApprovalModeChanged;
+
+  /// Catty finished (`done`), failed (`failed`) or waits for approval
+  /// (`approval`). The host shows it in the Dynamic Island when the app is
+  /// in the background and ignores it otherwise.
+  final void Function(String kind, String title, String body)?
+      onBackgroundAlert;
 
   @override
   State<AiChatSheet> createState() => _AiChatSheetState();
@@ -240,9 +247,18 @@ class _AiChatSheetState extends State<AiChatSheet> {
       if (!mounted) return;
       setState(() => _appendMessage(reply));
       _notifyMessagesChanged();
+      final preview = _alertPreview(
+          reply.content.trim().isEmpty ? reply.command : reply.content);
+      final done = localized('Catty 已回答');
+      widget.onBackgroundAlert?.call('done', done, preview);
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
+      if (error is! AiCancelled) {
+        final failed = localized('Catty 出错了');
+        widget.onBackgroundAlert
+            ?.call('failed', failed, _alertPreview('$error'));
+      }
     } finally {
       _progressTimer?.cancel();
       _progressTimer = null;
@@ -334,6 +350,10 @@ class _AiChatSheetState extends State<AiChatSheet> {
       _approvalDecision = decision;
     });
     _scrollToBottom();
+    final title = step.risk == CommandRisk.dangerous
+        ? localized('Catty 等你确认高危命令')
+        : localized('Catty 等你确认命令');
+    widget.onBackgroundAlert?.call('approval', title, step.command);
     final allowed = await Future.any([
       decision.future,
       token.whenCancelled.then((_) => false),
@@ -345,6 +365,16 @@ class _AiChatSheetState extends State<AiChatSheet> {
       });
     }
     return allowed;
+  }
+
+  /// One plain line for the Dynamic Island: no code blocks or markdown.
+  static String _alertPreview(String text) {
+    final plain = text
+        .replaceAll(RegExp(r'```[\s\S]*?```'), ' ')
+        .replaceAll(RegExp(r'[#*_`>]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return plain.length > 120 ? '${plain.substring(0, 120)}…' : plain;
   }
 
   void _decide(bool allowed) {

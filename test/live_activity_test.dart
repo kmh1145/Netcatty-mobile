@@ -145,5 +145,39 @@ void main() {
       english: false,
     )!;
     expect(payload['activeId'], 's1');
+    expect(payload['alertKind'], '');
+    expect(payload['alertSessionId'], '');
+  });
+
+  test('a Catty alert rides along with the session payload', () {
+    final state = SessionState(
+      sessions: [_session('s1', 'Aws-JP'), _session('s2', 'Debian-HK')],
+    );
+    final payload = buildLiveActivityPayload(
+      sessions: state,
+      settings: const AppSettings(),
+      lastCommandFor: (_) => null,
+      english: false,
+      alert: CattyAlert(
+        kind: 'approval',
+        title: 'Catty 等你确认高危命令',
+        body: 'rm -rf /var/log/old ${'x' * 300}',
+        sessionId: 's2',
+      ),
+    )!;
+    expect(payload['activeId'], 's1');
+    expect(payload['alertKind'], 'approval');
+    expect(payload['alertTitle'], 'Catty 等你确认高危命令');
+    expect(payload['alertSessionId'], 's2');
+    final body = payload['alertBody']! as String;
+    expect(body, startsWith('rm -rf /var/log/old'));
+    // Keeps the activity payload far below ActivityKit's 4 KB limit.
+    expect(body.length, lessThanOrEqualTo(141));
+    expect(const AppSettings().aiBackgroundAlerts, isTrue);
+    expect(
+      AppSettings.fromJson(const {'aiBackgroundAlerts': false})
+          .aiBackgroundAlerts,
+      isFalse,
+    );
   });
 }

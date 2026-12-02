@@ -28,6 +28,13 @@ struct NetcattyActivityAttributes: ActivityAttributes {
     var count: Int
     /// Active session first, at most six.
     var sessions: [NetcattySessionSummary]
+    /// Catty event while the app is in the background: "done", "failed",
+    /// "approval", or empty for none.
+    var alertKind: String
+    var alertTitle: String
+    var alertBody: String
+    /// Session Catty works on; tapping the alert opens it.
+    var alertSessionId: String
   }
 }
 #endif

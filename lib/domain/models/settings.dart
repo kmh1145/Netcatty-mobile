@@ -77,6 +77,7 @@ class AppSettings {
     this.aiReasoningEffort = defaultAiReasoningEffort,
     this.aiIncludeTerminalContext = false,
     this.aiApprovalMode = 'readonly',
+    this.aiBackgroundAlerts = true,
     this.autoSyncEnabled = false,
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
@@ -162,6 +163,7 @@ class AppSettings {
               .contains(json['aiApprovalMode'])
           ? json['aiApprovalMode'] as String
           : 'readonly',
+      aiBackgroundAlerts: json['aiBackgroundAlerts'] != false,
       autoSyncEnabled: json['autoSyncEnabled'] == true,
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
@@ -216,6 +218,10 @@ class AppSettings {
   /// (asks before every command), 'readonly' (runs read-only commands on its
   /// own, asks for changes) or 'auto' (asks only for dangerous commands).
   final String aiApprovalMode;
+
+  /// Alert in the Dynamic Island (or a notification) when Catty finishes or
+  /// waits for approval while the app is in the background.
+  final bool aiBackgroundAlerts;
   final bool autoSyncEnabled;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
@@ -246,6 +252,7 @@ class AppSettings {
     String? aiReasoningEffort,
     bool? aiIncludeTerminalContext,
     String? aiApprovalMode,
+    bool? aiBackgroundAlerts,
     bool? autoSyncEnabled,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
@@ -285,6 +292,7 @@ class AppSettings {
         aiIncludeTerminalContext:
             aiIncludeTerminalContext ?? this.aiIncludeTerminalContext,
         aiApprovalMode: aiApprovalMode ?? this.aiApprovalMode,
+        aiBackgroundAlerts: aiBackgroundAlerts ?? this.aiBackgroundAlerts,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
@@ -316,6 +324,7 @@ class AppSettings {
         'aiReasoningEffort': aiReasoningEffort,
         'aiIncludeTerminalContext': aiIncludeTerminalContext,
         'aiApprovalMode': aiApprovalMode,
+        'aiBackgroundAlerts': aiBackgroundAlerts,
         'autoSyncEnabled': autoSyncEnabled,
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':

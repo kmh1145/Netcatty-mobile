@@ -9,6 +9,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../application/session_controller.dart';
 import '../../application/home_navigation.dart';
+import '../../application/live_activity_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../infrastructure/ai/ai_agent.dart';
@@ -559,6 +560,13 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       final remember = await workspace.remembersHistory(session.host.id);
       final history = await workspace.conversation(session.host.id);
       if (!mounted) return;
+      // Without a Live Activity, background alerts fall back to
+      // notifications; ask while the user is here (iOS asks only once).
+      if (settings.aiBackgroundAlerts && !settings.liveActivityEnabled) {
+        unawaited(ref
+            .read(liveActivityControllerProvider)
+            .requestNotificationPermission());
+      }
       await showModalBottomSheet<void>(
         context: context,
         useSafeArea: true,
@@ -605,6 +613,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
             commandRunner: session.sshClient == null
                 ? null
                 : SshAgentCommandRunner(() => session.sshClient),
+            onBackgroundAlert: (kind, title, body) => unawaited(
+              ref.read(liveActivityControllerProvider).alert(CattyAlert(
+                    kind: kind,
+                    title: title,
+                    body: body,
+                    sessionId: session.id,
+                  )),
+            ),
             onApprovalModeChanged: (mode) async {
               final current = await repository.loadSettings();
               await ref.read(settingsControllerProvider.notifier).update(

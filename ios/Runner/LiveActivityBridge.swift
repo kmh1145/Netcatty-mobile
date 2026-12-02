@@ -1,12 +1,17 @@
 import Flutter
 import Foundation
+import UserNotifications
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
 
 /// Flutter channel `app.netcatty.mobile/live_activity`:
-///   sync(payload) – start or update the Dynamic Island / Lock Screen activity
+///   sync(payload) – start or update the Dynamic Island / Lock Screen activity;
+///                   with `alert: true` the update expands the island and plays
+///                   a sound (Catty finished or needs approval)
 ///   end()         – remove it
+///   notify(…)     – Catty alert as a notification when no activity runs
+///   requestNotifications() / clearNotifications()
 enum LiveActivityBridge {
   static func register(messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(
@@ -14,6 +19,23 @@ enum LiveActivityBridge {
       binaryMessenger: messenger
     )
     channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "notify":
+        CattyNotifications.post(
+          arguments: call.arguments as? [String: Any] ?? [:],
+          completion: result
+        )
+        return
+      case "requestNotifications":
+        CattyNotifications.requestAuthorization(completion: result)
+        return
+      case "clearNotifications":
+        CattyNotifications.clear()
+        result(nil)
+        return
+      default:
+        break
+      }
       guard #available(iOS 16.2, *) else {
         result(nil)
         return
@@ -25,8 +47,9 @@ enum LiveActivityBridge {
           return
         }
         let state = NetcattyLiveActivityManager.contentState(from: arguments)
+        let alert = (arguments["alert"] as? Bool ?? false) && !state.alertKind.isEmpty
         Task { @MainActor in
-          NetcattyLiveActivityManager.shared.sync(state, completion: result)
+          NetcattyLiveActivityManager.shared.sync(state, alert: alert, completion: result)
         }
       case "end":
         Task { @MainActor in
@@ -103,12 +126,17 @@ final class NetcattyLiveActivityManager {
       command: arguments["command"] as? String ?? "",
       connectedSince: since.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date(),
       count: arguments["count"] as? Int ?? sessions.count,
-      sessions: sessions
+      sessions: sessions,
+      alertKind: arguments["alertKind"] as? String ?? "",
+      alertTitle: arguments["alertTitle"] as? String ?? "",
+      alertBody: arguments["alertBody"] as? String ?? "",
+      alertSessionId: arguments["alertSessionId"] as? String ?? ""
     )
   }
 
   func sync(
     _ state: NetcattyActivityAttributes.ContentState,
+    alert: Bool = false,
     completion: @escaping FlutterResult
   ) {
     enqueue { [weak self] in
@@ -118,8 +146,24 @@ final class NetcattyLiveActivityManager {
         staleDate: Date().addingTimeInterval(Self.staleAfter)
       )
       if let activity = self.liveActivity() {
-        await activity.update(content)
+        if alert {
+          // Expands the Dynamic Island (or lights the Lock Screen) with sound.
+          let configuration = AlertConfiguration(
+            title: LocalizedStringResource("\(state.alertTitle)"),
+            body: LocalizedStringResource("\(state.alertBody)"),
+            sound: .default
+          )
+          await activity.update(content, alertConfiguration: configuration)
+        } else {
+          await activity.update(content)
+        }
         completion(nil)
+        return
+      }
+      if alert {
+        // Activities cannot be started from the background; Dart falls back
+        // to a notification.
+        completion(FlutterError(code: "no_activity", message: nil, details: nil))
         return
       }
       guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -168,5 +212,53 @@ final class NetcattyLiveActivityManager {
       $0.activityState == .active || $0.activityState == .stale
     }
     return current
+  }
+}
+
+/// Catty alerts as local notifications, for when no Live Activity runs
+/// (turned off, or older iOS). Never prompts by itself: permission is asked
+/// for while the app is in the foreground.
+enum CattyNotifications {
+  private static let identifiers = ["catty-done", "catty-failed", "catty-approval"]
+
+  static func requestAuthorization(completion: @escaping FlutterResult) {
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+      DispatchQueue.main.async { completion(granted) }
+    }
+  }
+
+  static func post(arguments: [String: Any], completion: @escaping FlutterResult) {
+    let center = UNUserNotificationCenter.current()
+    center.getNotificationSettings { settings in
+      let allowed = settings.authorizationStatus == .authorized
+        || settings.authorizationStatus == .provisional
+      guard allowed else {
+        DispatchQueue.main.async { completion(false) }
+        return
+      }
+      let content = UNMutableNotificationContent()
+      content.title = arguments["title"] as? String ?? ""
+      content.body = arguments["body"] as? String ?? ""
+      content.sound = .default
+      if let session = arguments["sessionId"] as? String {
+        content.userInfo = ["sessionId": session]
+      }
+      // One notification per kind: a newer one replaces the older.
+      let kind = arguments["kind"] as? String ?? "done"
+      let request = UNNotificationRequest(
+        identifier: "catty-\(kind)",
+        content: content,
+        trigger: nil
+      )
+      center.add(request) { error in
+        DispatchQueue.main.async { completion(error == nil) }
+      }
+    }
+  }
+
+  static func clear() {
+    let center = UNUserNotificationCenter.current()
+    center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    center.removePendingNotificationRequests(withIdentifiers: identifiers)
   }
 }

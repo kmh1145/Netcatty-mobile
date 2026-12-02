@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../application/auto_sync_controller.dart';
+import '../../application/live_activity_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/settings.dart';
@@ -688,6 +689,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               .updateLiveActivityShowCommand(value)
                           : null,
                     ),
+                    SwitchListTile(
+                      key: const ValueKey('live-activity-catty'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const LText('Catty 后台提醒'),
+                      subtitle: const LText(
+                        '切到后台后，Catty 回答完成、出错或等你确认命令时，灵动岛会弹出提醒并响铃；没开灵动岛时改用系统通知',
+                      ),
+                      value: ref
+                          .watch(settingsControllerProvider)
+                          .aiBackgroundAlerts,
+                      onChanged: _setBackgroundAlerts,
+                    ),
                   ],
                 ),
               ),
@@ -1087,6 +1100,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'en' => 'English',
         _ => '简体中文',
       };
+
+  Future<void> _setBackgroundAlerts(bool value) async {
+    final current = await ref.read(vaultRepositoryProvider).loadSettings();
+    await ref
+        .read(settingsControllerProvider.notifier)
+        .update(current.copyWith(aiBackgroundAlerts: value));
+    if (value && !current.liveActivityEnabled) {
+      unawaited(
+          ref.read(liveActivityControllerProvider).requestNotificationPermission());
+    }
+  }
 
   Future<void> _setApprovalMode(AiApprovalMode mode) async {
     if (mode == AiApprovalMode.auto) {

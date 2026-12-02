@@ -14,11 +14,47 @@ private let connectedGreen = Color(red: 0.20, green: 0.84, blue: 0.42)
 private let disconnectedOrange = Color(red: 1.0, green: 0.62, blue: 0.20)
 private let tileBackground = Color(red: 0.11, green: 0.13, blue: 0.20)
 
-/// Deep link back to the session shown in the activity. Flutter receives it
-/// as the route "/session/<id>" and switches to that terminal.
+/// Deep link back to the session shown in the activity (or the one Catty
+/// works on while an alert is shown). Flutter receives it as the route
+/// "/session/<id>" and switches to that terminal.
 private func sessionURL(_ state: NetcattyActivityAttributes.ContentState) -> URL? {
-  let id = state.activeId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+  let target = hasAlert(state) && !state.alertSessionId.isEmpty
+    ? state.alertSessionId
+    : state.activeId
+  let id = target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
   return URL(string: "netcatty:///session/\(id)")
+}
+
+private let cattyAccent = Color(red: 0.85, green: 0.47, blue: 0.34)
+private let alertRed = Color(red: 1.0, green: 0.36, blue: 0.33)
+
+private func hasAlert(_ state: NetcattyActivityAttributes.ContentState) -> Bool {
+  !state.alertKind.isEmpty
+}
+
+private func alertTint(_ state: NetcattyActivityAttributes.ContentState) -> Color {
+  switch state.alertKind {
+  case "approval": return disconnectedOrange
+  case "failed": return alertRed
+  default: return cattyAccent
+  }
+}
+
+private func alertSymbol(_ state: NetcattyActivityAttributes.ContentState) -> String {
+  switch state.alertKind {
+  case "approval": return "exclamationmark.shield.fill"
+  case "failed": return "xmark.octagon.fill"
+  default: return "sparkles"
+  }
+}
+
+private func alertShortLabel(_ state: NetcattyActivityAttributes.ContentState) -> String {
+  let english = state.lang == "en"
+  switch state.alertKind {
+  case "approval": return english ? "Approve" : "待确认"
+  case "failed": return english ? "Error" : "出错"
+  default: return english ? "Done" : "已回答"
+  }
 }
 
 private func statusColor(connected: Bool, stale: Bool) -> Color {
@@ -94,8 +130,12 @@ struct NetcattyLiveActivityWidget: Widget {
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack(alignment: .leading, spacing: 10) {
-            CommandLineView(state: state, tint: tint)
-            if state.sessions.count > 1 {
+            if hasAlert(state) {
+              CattyAlertView(state: state)
+            } else {
+              CommandLineView(state: state, tint: tint)
+            }
+            if state.sessions.count > 1 && !hasAlert(state) {
               SessionStrip(sessions: state.sessions, stale: stale, size: 30)
             }
           }
@@ -119,22 +159,38 @@ struct NetcattyLiveActivityWidget: Widget {
         .frame(width: 24, height: 24)
         .padding(.leading, 2)
       } compactTrailing: {
-        HStack(spacing: 3) {
-          Text(state.activeName)
-            .lineLimit(1)
-            .truncationMode(.tail)
-          if state.count > 1 {
-            Text("\(state.count)")
-              .foregroundStyle(.secondary)
+        if hasAlert(state) {
+          HStack(spacing: 3) {
+            Image(systemName: alertSymbol(state))
+            Text(alertShortLabel(state))
+              .lineLimit(1)
           }
-        }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(tint)
-        .frame(maxWidth: 78)
-      } minimal: {
-        DistroGlyph(distro: state.activeDistro)
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(alertTint(state))
+          .frame(maxWidth: 78)
+        } else {
+          HStack(spacing: 3) {
+            Text(state.activeName)
+              .lineLimit(1)
+              .truncationMode(.tail)
+            if state.count > 1 {
+              Text("\(state.count)")
+                .foregroundStyle(.secondary)
+            }
+          }
+          .font(.caption2.weight(.semibold))
           .foregroundStyle(tint)
-          .frame(width: 18, height: 18)
+          .frame(maxWidth: 78)
+        }
+      } minimal: {
+        if hasAlert(state) {
+          Image(systemName: alertSymbol(state))
+            .foregroundStyle(alertTint(state))
+        } else {
+          DistroGlyph(distro: state.activeDistro)
+            .foregroundStyle(tint)
+            .frame(width: 18, height: 18)
+        }
       }
       .keylineTint(tint)
       .widgetURL(sessionURL(state))
@@ -202,6 +258,34 @@ private struct CommandLineView: View {
   }
 }
 
+/// Catty finished, failed or waits for approval (app in the background).
+private struct CattyAlertView: View {
+  let state: NetcattyActivityAttributes.ContentState
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 10) {
+      Image(systemName: alertSymbol(state))
+        .font(.title3.weight(.semibold))
+        .foregroundStyle(alertTint(state))
+        .frame(width: 26)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(state.alertTitle)
+          .font(.callout.weight(.semibold))
+          .lineLimit(1)
+        if !state.alertBody.isEmpty {
+          Text(state.alertBody)
+            .font(state.alertKind == "approval"
+              ? Font.system(.caption, design: .monospaced)
+              : Font.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .truncationMode(.tail)
+        }
+      }
+    }
+  }
+}
+
 private struct SessionStrip: View {
   let sessions: [NetcattySessionSummary]
   let stale: Bool
@@ -253,8 +337,12 @@ private struct LockScreenView: View {
             .frame(maxWidth: 80, alignment: .trailing)
         }
       }
-      CommandLineView(state: state, tint: tint)
-      if state.sessions.count > 1 {
+      if hasAlert(state) {
+        CattyAlertView(state: state)
+      } else {
+        CommandLineView(state: state, tint: tint)
+      }
+      if state.sessions.count > 1 && !hasAlert(state) {
         SessionStrip(sessions: state.sessions, stale: stale, size: 28)
       }
     }

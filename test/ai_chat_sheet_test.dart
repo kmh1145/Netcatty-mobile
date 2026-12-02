@@ -530,11 +530,14 @@ void _agentTests() {
   ]) {
     testWidgets('agent asks before a change (allow: $allow)', (tester) async {
       final ran = <String>[];
+      final alerts = <String>[];
       var calls = 0;
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(
               body: _testSheet(
         commandRunner: _FakeRunner(ran),
+        onBackgroundAlert: (kind, title, body) =>
+            alerts.add('$kind|$title|$body'),
         service: AiService(client: MockClient((_) async {
           calls++;
           return calls == 1
@@ -558,6 +561,11 @@ void _agentTests() {
       expect(find.byKey(const ValueKey('ai-agent-step')), findsOneWidget);
       expect(find.text(allow ? 'exit 0' : '已拒绝'), findsOneWidget);
       expect(calls, 2);
+      // The host turns these into Dynamic Island alerts in the background.
+      expect(alerts, [
+        'approval|Catty 等你确认命令|systemctl restart nginx',
+        'done|Catty 已回答|$expected',
+      ]);
     });
   }
 
@@ -621,6 +629,7 @@ AiChatSheet _testSheet({
   Future<void> Function(String, bool)? onCommand,
   Future<void> Function(bool)? onTerminalContextChanged,
   AgentCommandRunner? commandRunner,
+  void Function(String kind, String title, String body)? onBackgroundAlert,
 }) {
   return AiChatSheet(
     host: HostProfile.create(
@@ -648,6 +657,7 @@ AiChatSheet _testSheet({
     onReasoningEffortChanged: onReasoningEffortChanged ?? (_) async {},
     onCommand: onCommand ?? (_, __) async {},
     commandRunner: commandRunner,
+    onBackgroundAlert: onBackgroundAlert,
   );
 }
 
