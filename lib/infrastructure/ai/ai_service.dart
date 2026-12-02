@@ -452,8 +452,9 @@ class AiService {
             'output': text,
           });
         case 'assistant':
-          if (text.isNotEmpty)
+          if (text.isNotEmpty) {
             input.add({'role': 'assistant', 'content': text});
+          }
           final calls = message['tool_calls'];
           for (final call in calls is List ? calls.whereType<Map>() : <Map>[]) {
             final function = call['function'];

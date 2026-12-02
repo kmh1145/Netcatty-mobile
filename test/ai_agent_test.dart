@@ -368,8 +368,8 @@ void main() {
       );
     });
 
-    const gpt6Error = "Function tools with reasoning_effort are not supported "
-        "for gpt-6-sol in /v1/chat/completions. To use function tools, use "
+    const gpt6Error = 'Function tools with reasoning_effort are not supported '
+        'for gpt-6-sol in /v1/chat/completions. To use function tools, use '
         "/v1/responses or set reasoning_effort to 'none'.";
     http.Response errorResponse(int status, String message) => http.Response(
           jsonEncode({
