@@ -143,121 +143,121 @@ class _ProcessListViewState extends State<ProcessListView> {
     final totalLabel = localized('进程');
     final runningLabel = localized('运行中');
     return Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-            child: TextField(
-              key: const ValueKey('process-search'),
-              onChanged: (value) => setState(() => _query = value),
-              textInputAction: TextInputAction.search,
-              autocorrect: false,
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search),
-                hintText: localized('搜索名称、命令、用户或 PID'),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+          child: TextField(
+            key: const ValueKey('process-search'),
+            onChanged: (value) => setState(() => _query = value),
+            textInputAction: TextInputAction.search,
+            autocorrect: false,
+            decoration: InputDecoration(
+              isDense: true,
+              prefixIcon: const Icon(Icons.search),
+              hintText: localized('搜索名称、命令、用户或 PID'),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
           ),
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final (sort, label) in sorts)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      key: ValueKey('process-sort-${sort.name}'),
-                      label: Text(
-                        '${localized(label)}${_sort == sort ? (_ascending ? ' ↑' : ' ↓') : ''}',
-                      ),
-                      selected: _sort == sort,
-                      showCheckmark: false,
-                      onSelected: (_) => _selectSort(sort),
-                    ),
-                  ),
-                const SizedBox(width: 6),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            children: [
+              for (final (sort, label) in sorts)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    key: const ValueKey('process-running-only'),
-                    label: const LText('仅运行中'),
-                    selected: _runningOnly,
-                    onSelected: (value) => setState(() => _runningOnly = value),
+                  child: ChoiceChip(
+                    key: ValueKey('process-sort-${sort.name}'),
+                    label: Text(
+                      '${localized(label)}${_sort == sort ? (_ascending ? ' ↑' : ' ↓') : ''}',
+                    ),
+                    selected: _sort == sort,
+                    showCheckmark: false,
+                    onSelected: (_) => _selectSort(sort),
                   ),
                 ),
-                FilterChip(
-                  key: const ValueKey('process-kernel'),
-                  label: const LText('内核线程'),
-                  selected: _showKernel,
-                  onSelected: (value) => setState(() => _showKernel = value),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: FilterChip(
+                  key: const ValueKey('process-running-only'),
+                  label: const LText('仅运行中'),
+                  selected: _runningOnly,
+                  onSelected: (value) => setState(() => _runningOnly = value),
                 ),
+              ),
+              FilterChip(
+                key: const ValueKey('process-kernel'),
+                label: const LText('内核线程'),
+                selected: _showKernel,
+                onSelected: (value) => setState(() => _showKernel = value),
+              ),
+            ],
+          ),
+        ),
+        if (snapshot != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$totalLabel ${all.length} · $runningLabel $running',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                if (!snapshot.liveCpu)
+                  LText(
+                    'CPU 为启动以来平均值',
+                    style: theme.textTheme.bodySmall,
+                  ),
               ],
             ),
           ),
-          if (snapshot != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '$totalLabel ${all.length} · $runningLabel $running',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                  if (!snapshot.liveCpu)
-                    LText(
-                      'CPU 为启动以来平均值',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-          const Divider(height: 1),
-          Expanded(
-            child: snapshot == null && error == null
-                ? const Center(child: CircularProgressIndicator())
-                : snapshot == null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: LText(
-                            '无法读取进程列表\n$error',
-                            textAlign: TextAlign.center,
-                          ),
+        const Divider(height: 1),
+        Expanded(
+          child: snapshot == null && error == null
+              ? const Center(child: CircularProgressIndicator())
+              : snapshot == null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: LText(
+                          '无法读取进程列表\n$error',
+                          textAlign: TextAlign.center,
                         ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: monitor.refresh,
-                        child: visible.isEmpty
-                            ? ListView(
-                                children: const [
-                                  SizedBox(height: 80),
-                                  Center(child: LText('没有匹配的进程')),
-                                ],
-                              )
-                            : ListView.builder(
-                                key: const ValueKey('process-list'),
-                                itemCount: visible.length,
-                                itemBuilder: (context, index) => ProcessTile(
-                                  process: visible[index],
-                                  emphasis: emphasis,
-                                  showCommand: true,
-                                  onTap: () => showProcessDetails(
-                                    context,
-                                    monitor,
-                                    visible[index].pid,
-                                  ),
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: monitor.refresh,
+                      child: visible.isEmpty
+                          ? ListView(
+                              children: const [
+                                SizedBox(height: 80),
+                                Center(child: LText('没有匹配的进程')),
+                              ],
+                            )
+                          : ListView.builder(
+                              key: const ValueKey('process-list'),
+                              itemCount: visible.length,
+                              itemBuilder: (context, index) => ProcessTile(
+                                process: visible[index],
+                                emphasis: emphasis,
+                                showCommand: true,
+                                onTap: () => showProcessDetails(
+                                  context,
+                                  monitor,
+                                  visible[index].pid,
                                 ),
                               ),
-                      ),
-          ),
-        ],
+                            ),
+                    ),
+        ),
+      ],
     );
   }
 }
