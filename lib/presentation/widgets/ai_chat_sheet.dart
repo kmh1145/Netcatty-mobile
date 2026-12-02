@@ -302,8 +302,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
       );
     } on AiToolsUnsupported catch (error) {
       if (mounted) {
-        const notice =
-            '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行';
+        const notice = '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行';
         setState(() {
           _toolsUnsupported = true;
           _agentRunning = false;

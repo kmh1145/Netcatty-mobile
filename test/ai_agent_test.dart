@@ -456,16 +456,15 @@ void main() {
       expect(runner.commands, ['uptime']);
       expect(reply.content, '负载正常');
       // The second turn goes straight to /responses.
-      expect(paths,
-          ['/v1/chat/completions', '/v1/responses', '/v1/responses']);
+      expect(paths, ['/v1/chat/completions', '/v1/responses', '/v1/responses']);
       final last = bodies.last;
       expect(last['model'], 'gpt-6-sol');
       expect(last['reasoning'], {'effort': 'high'});
       expect(last['store'], false);
       expect(last['tool_choice'], 'auto');
       expect(last['instructions'], contains('You are Catty'));
-      expect((last['tools'] as List).first,
-          containsPair('name', 'run_command'));
+      expect(
+          (last['tools'] as List).first, containsPair('name', 'run_command'));
       final input = (last['input'] as List).cast<Map>();
       expect(input.first, {'role': 'user', 'content': '看看负载'});
       expect(

@@ -363,8 +363,8 @@ class AiService {
         'reasoning_effort': 'none',
     };
     for (var attempt = 0; attempt < 4; attempt++) {
-      final (status, raw) =
-          await _postJson(uri, payload, apiKey: apiKey, cancellation: cancellation);
+      final (status, raw) = await _postJson(uri, payload,
+          apiKey: apiKey, cancellation: cancellation);
       if (status >= 200 && status < 300) {
         final decoded = jsonDecode(raw);
         final choices = decoded is Map ? decoded['choices'] : null;
@@ -452,7 +452,8 @@ class AiService {
             'output': text,
           });
         case 'assistant':
-          if (text.isNotEmpty) input.add({'role': 'assistant', 'content': text});
+          if (text.isNotEmpty)
+            input.add({'role': 'assistant', 'content': text});
           final calls = message['tool_calls'];
           for (final call in calls is List ? calls.whereType<Map>() : <Map>[]) {
             final function = call['function'];
@@ -545,8 +546,8 @@ class AiService {
       })
       ..body = jsonEncode(payload);
     try {
-      final response =
-          await cancellation.bind(_client.send(request).timeout(requestTimeout));
+      final response = await cancellation
+          .bind(_client.send(request).timeout(requestTimeout));
       final raw = await cancellation
           .bind(response.stream.bytesToString().timeout(requestTimeout));
       cancellation.check();
