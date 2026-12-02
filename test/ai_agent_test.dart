@@ -361,7 +361,150 @@ void main() {
         filter: (text) => text,
       );
 
-      await expectLater(runAgent(agent), throwsA(isA<AiToolsUnsupported>()));
+      await expectLater(
+        runAgent(agent),
+        throwsA(isA<AiToolsUnsupported>().having((error) => error.detail,
+            'detail', 'tools is not supported for this model')),
+      );
+    });
+
+    const gpt6Error = "Function tools with reasoning_effort are not supported "
+        "for gpt-6-sol in /v1/chat/completions. To use function tools, use "
+        "/v1/responses or set reasoning_effort to 'none'.";
+    http.Response errorResponse(int status, String message) => http.Response(
+          jsonEncode({
+            'error': {'message': message, 'type': 'invalid_request_error'},
+          }),
+          status,
+        );
+    http.Response okJson(Map<String, Object> body) => http.Response.bytes(
+          utf8.encode(jsonEncode(body)),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+    Future<AiChatMessage> runWith(
+      AiAgent agent, {
+      required String model,
+    }) =>
+        agent.run(
+          request: '看看负载',
+          history: const [],
+          settings: const AppSettings(
+            aiEndpoint: 'https://relay.test/v1/',
+            aiReasoningEffort: 'high',
+          ),
+          apiKey: 'key',
+          model: model,
+          hostSummary: 'SSH session demo',
+          cancellation: AiCancellation(),
+        );
+    AiAgent agentWith(
+      Future<http.Response> Function(http.Request request) handler,
+      FakeRunner runner,
+    ) =>
+        AiAgent(
+          service: AiService(client: MockClient(handler)),
+          runner: runner,
+          mode: AiApprovalMode.readOnly,
+          approve: (_) async => fail('approval was not expected'),
+          onSteps: (_) {},
+          readTerminal: () => '',
+          filter: (text) => text,
+        );
+
+    test('uses the Responses API when Chat Completions rejects tools',
+        () async {
+      final paths = <String>[];
+      final bodies = <Map<String, dynamic>>[];
+      final runner = FakeRunner();
+      var responses = 0;
+      final agent = agentWith((request) async {
+        paths.add(request.url.path);
+        bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+        if (request.url.path.endsWith('/chat/completions')) {
+          return errorResponse(400, gpt6Error);
+        }
+        responses++;
+        return responses == 1
+            ? okJson({
+                'output': [
+                  {'type': 'reasoning', 'id': 'rs_1', 'summary': <Object>[]},
+                  {
+                    'type': 'function_call',
+                    'id': 'fc_1',
+                    'call_id': 'call_9',
+                    'name': 'run_command',
+                    'arguments': jsonEncode({'command': 'uptime'}),
+                  },
+                ],
+              })
+            : okJson({
+                'output': [
+                  {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'content': [
+                      {'type': 'output_text', 'text': '负载正常'},
+                    ],
+                  },
+                ],
+              });
+      }, runner);
+
+      final reply = await runWith(agent, model: 'gpt-6-sol');
+
+      expect(runner.commands, ['uptime']);
+      expect(reply.content, '负载正常');
+      // The second turn goes straight to /responses.
+      expect(paths,
+          ['/v1/chat/completions', '/v1/responses', '/v1/responses']);
+      final last = bodies.last;
+      expect(last['model'], 'gpt-6-sol');
+      expect(last['reasoning'], {'effort': 'high'});
+      expect(last['store'], false);
+      expect(last['tool_choice'], 'auto');
+      expect(last['instructions'], contains('You are Catty'));
+      expect((last['tools'] as List).first,
+          containsPair('name', 'run_command'));
+      final input = (last['input'] as List).cast<Map>();
+      expect(input.first, {'role': 'user', 'content': '看看负载'});
+      expect(
+        input.where((item) => item['type'] == 'function_call').single,
+        {
+          'type': 'function_call',
+          'call_id': 'call_9',
+          'name': 'run_command',
+          'arguments': jsonEncode({'command': 'uptime'}),
+        },
+      );
+      expect(input.last['type'], 'function_call_output');
+      expect(input.last['call_id'], 'call_9');
+      expect(input.last['output'], contains('exit_code: 0'));
+    });
+
+    test('keeps tools without reasoning when there is no Responses API',
+        () async {
+      final paths = <String>[];
+      final bodies = <Map<String, dynamic>>[];
+      final agent = agentWith((request) async {
+        paths.add(request.url.path);
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        bodies.add(body);
+        if (request.url.path.endsWith('/responses')) {
+          return http.Response('not found', 404);
+        }
+        return body['reasoning_effort'] == 'none'
+            ? completion({'content': 'ok'})
+            : errorResponse(400, gpt6Error);
+      }, FakeRunner());
+
+      final reply = await runWith(agent, model: 'gpt-6-luna');
+
+      expect(reply.content, 'ok');
+      expect(paths,
+          ['/v1/chat/completions', '/v1/responses', '/v1/chat/completions']);
+      expect(bodies.first['reasoning_effort'], 'high');
+      expect(bodies.last['tools'], isNotEmpty);
     });
 
     test('steps survive in saved conversations and later turns', () {

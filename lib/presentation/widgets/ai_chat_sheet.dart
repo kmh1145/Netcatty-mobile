@@ -300,12 +300,16 @@ class _AiChatSheetState extends State<AiChatSheet> {
         supportsReasoning: _profile?.reasoning ?? true,
         cancellation: token,
       );
-    } on AiToolsUnsupported {
+    } on AiToolsUnsupported catch (error) {
       if (mounted) {
+        const notice =
+            '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行';
         setState(() {
           _toolsUnsupported = true;
           _agentRunning = false;
-          _error = '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行';
+          _error = error.detail.isEmpty
+              ? localized(notice)
+              : '${localized(notice)}\n${error.detail}';
         });
       }
       return fallback();
@@ -443,6 +447,8 @@ class _AiChatSheetState extends State<AiChatSheet> {
     final previous = _selectedModel;
     setState(() {
       _selectedModel = model;
+      // A different model may support tool calling.
+      _toolsUnsupported = false;
       _error = null;
     });
     try {
