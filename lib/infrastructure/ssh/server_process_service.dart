@@ -63,9 +63,8 @@ class ProcessMonitor extends ChangeNotifier {
       if (!_stopped) {
         notifyListeners();
         _timer?.cancel();
-        _timer = hasListeners
-            ? Timer(interval, () => unawaited(refresh()))
-            : null;
+        _timer =
+            hasListeners ? Timer(interval, () => unawaited(refresh())) : null;
       }
     }
   }
@@ -175,7 +174,8 @@ class ServerProcessService {
 
     // CPU over the last interval, as a share of one core (like top).
     final previousTotal = baselineTotal ?? _previousTotal;
-    final previousTicks = baselineTotal != null ? baselineTicks : _previousTicks;
+    final previousTicks =
+        baselineTotal != null ? baselineTicks : _previousTicks;
     var liveCpu = false;
     var perCore = 0.0;
     if (total != null &&
@@ -264,7 +264,8 @@ class ServerProcessService {
   /// Runs [command] as the login user; when that is refused and passwordless
   /// sudo is available, retries with `sudo -n`. Otherwise reports the
   /// original error (e.g. "Operation not permitted").
-  Future<void> _privileged(ActiveTerminalSession session, String command) async {
+  Future<void> _privileged(
+      ActiveTerminalSession session, String command) async {
     final client = session.sshClient;
     if (client == null) throw UnsupportedError('进程管理仅支持 SSH 连接');
     final script = "LC_ALL=C sh -c '$command >/dev/null 2>&1 && exit 0; "

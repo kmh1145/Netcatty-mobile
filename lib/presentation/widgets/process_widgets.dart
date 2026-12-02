@@ -162,9 +162,7 @@ class TopProcesses extends StatelessWidget {
   Widget build(BuildContext context) {
     final snapshot = monitor.snapshot;
     final error = monitor.error;
-    final title = emphasis == ProcessEmphasis.cpu
-        ? 'CPU 占用最高的进程'
-        : '内存占用最高的进程';
+    final title = emphasis == ProcessEmphasis.cpu ? 'CPU 占用最高的进程' : '内存占用最高的进程';
     final top = snapshot == null
         ? const <ServerProcess>[]
         : emphasis == ProcessEmphasis.cpu
@@ -613,7 +611,8 @@ class _ProcessDetailSheetState extends State<ProcessDetailSheet> {
     );
   }
 
-  Widget _bar(BuildContext context, String label, double percent, String value) =>
+  Widget _bar(
+          BuildContext context, String label, double percent, String value) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Column(

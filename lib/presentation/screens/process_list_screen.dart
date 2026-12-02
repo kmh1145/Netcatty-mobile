@@ -101,8 +101,9 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
     final host = widget.session.host.label.trim().isEmpty
         ? widget.session.host.hostname
         : widget.session.host.label;
-    final emphasis =
-        _sort == ProcessSort.memory ? ProcessEmphasis.memory : ProcessEmphasis.cpu;
+    final emphasis = _sort == ProcessSort.memory
+        ? ProcessEmphasis.memory
+        : ProcessEmphasis.cpu;
     final sorts = <(ProcessSort, String)>[
       (ProcessSort.cpu, 'CPU'),
       (ProcessSort.memory, '内存'),

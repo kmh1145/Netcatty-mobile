@@ -1107,8 +1107,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         .read(settingsControllerProvider.notifier)
         .update(current.copyWith(aiBackgroundAlerts: value));
     if (value && !current.liveActivityEnabled) {
-      unawaited(
-          ref.read(liveActivityControllerProvider).requestNotificationPermission());
+      unawaited(ref
+          .read(liveActivityControllerProvider)
+          .requestNotificationPermission());
     }
   }
 

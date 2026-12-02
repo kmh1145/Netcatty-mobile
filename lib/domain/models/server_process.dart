@@ -70,7 +70,8 @@ class ServerProcess {
       first = first.substring(0, first.length - 1);
     }
     final slash = first.lastIndexOf('/');
-    if (slash >= 0 && slash < first.length - 1) first = first.substring(slash + 1);
+    if (slash >= 0 && slash < first.length - 1)
+      first = first.substring(slash + 1);
     return first;
   }
 
@@ -84,7 +85,15 @@ class ServerProcess {
   }
 }
 
-enum ProcessStatus { running, sleeping, diskSleep, stopped, zombie, idle, other }
+enum ProcessStatus {
+  running,
+  sleeping,
+  diskSleep,
+  stopped,
+  zombie,
+  idle,
+  other
+}
 
 /// Signals offered for a process, as in the desktop process manager.
 enum ProcessSignal {

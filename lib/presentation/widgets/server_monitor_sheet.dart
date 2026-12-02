@@ -243,8 +243,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                           TopProcesses(
                             monitor: processes,
                             emphasis: ProcessEmphasis.memory,
-                            onShowAll: () =>
-                                _openProcesses(ProcessSort.memory),
+                            onShowAll: () => _openProcesses(ProcessSort.memory),
                           ),
                       ])),
                   _animatedDetail(
@@ -261,8 +260,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                         key: const ValueKey('monitor-processes'),
                         leading: const Icon(Icons.view_list_outlined),
                         title: const LText('进程'),
-                        subtitle:
-                            const LText('按 CPU、内存排序，搜索、暂停或结束进程'),
+                        subtitle: const LText('按 CPU、内存排序，搜索、暂停或结束进程'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _openProcesses(ProcessSort.cpu),
                       ),

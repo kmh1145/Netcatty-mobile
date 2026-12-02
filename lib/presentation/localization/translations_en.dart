@@ -1,100 +1,60 @@
 const englishTranslations = <String, String>{
-  'CPU 为启动以来平均值':
-      'CPU is averaged since start',
-  'CPU 为进程启动以来的平均占用':
-      'CPU is the average since each process started',
-  'CPU 占用最高的进程':
-      'Top processes by CPU',
-  '内存占用最高的进程':
-      'Top processes by memory',
-  'Catty 出错了':
-      'Catty ran into an error',
-  'Catty 后台提醒':
-      'Catty background alerts',
-  'Catty 已回答':
-      'Catty has replied',
-  'Catty 等你确认命令':
-      'Catty needs your approval',
-  'Catty 等你确认高危命令':
-      'Catty needs approval for a dangerous command',
-  '休眠':
-      'Sleeping',
-  '优先级':
-      'Priority',
-  '优先级必须在 -20 到 19 之间':
-      'Priority must be between -20 and 19',
+  'CPU 为启动以来平均值': 'CPU is averaged since start',
+  'CPU 为进程启动以来的平均占用': 'CPU is the average since each process started',
+  'CPU 占用最高的进程': 'Top processes by CPU',
+  '内存占用最高的进程': 'Top processes by memory',
+  'Catty 出错了': 'Catty ran into an error',
+  'Catty 后台提醒': 'Catty background alerts',
+  'Catty 已回答': 'Catty has replied',
+  'Catty 等你确认命令': 'Catty needs your approval',
+  'Catty 等你确认高危命令': 'Catty needs approval for a dangerous command',
+  '休眠': 'Sleeping',
+  '优先级': 'Priority',
+  '优先级必须在 -20 到 19 之间': 'Priority must be between -20 and 19',
   '会发送 KILL 信号立即终止进程，未保存的数据会丢失。':
       'Sends KILL to stop the process immediately; unsaved data is lost.',
   '会发送 TERM 信号，进程可以先保存数据再退出。':
       'Sends TERM so the process can save its data before exiting.',
-  '僵尸进程':
-      'Zombie',
+  '僵尸进程': 'Zombie',
   '僵尸进程已经退出，只等父进程（PPID）回收，发送信号没有作用。':
       'A zombie has already exited and is waiting for its parent (PPID) to reap it; signals have no effect.',
-  '全部进程':
-      'All processes',
-  '其他':
-      'Other',
-  '内核线程':
-      'Kernel threads',
+  '全部进程': 'All processes',
+  '其他': 'Other',
+  '内核线程': 'Kernel threads',
   '内核线程由系统管理，不能在这里操作。':
       'Kernel threads are managed by the system and cannot be controlled here.',
   '切到后台后，Catty 回答完成、出错或等你确认命令时，灵动岛会弹出提醒并响铃；没开灵动岛时改用系统通知':
       'While the app is in the background, the Dynamic Island alerts you with a sound when Catty replies, fails or needs approval for a command; without the Dynamic Island a notification is used instead',
-  '已发送信号':
-      'Signal sent:',
-  '已暂停':
-      'Stopped',
-  '已调整优先级':
-      'Priority changed',
-  '已退出':
-      'Exited',
-  '强制结束':
-      'Force kill',
-  '强制结束进程？':
-      'Force kill the process?',
+  '已发送信号': 'Signal sent:',
+  '已暂停': 'Stopped',
+  '已调整优先级': 'Priority changed',
+  '已退出': 'Exited',
+  '强制结束': 'Force kill',
+  '强制结束进程？': 'Force kill the process?',
   '按 CPU、内存排序，搜索、暂停或结束进程':
       'Sort by CPU or memory, search, pause or end processes',
-  '搜索名称、命令、用户或 PID':
-      'Search name, command, user or PID',
-  '操作失败':
-      'Failed',
+  '搜索名称、命令、用户或 PID': 'Search name, command, user or PID',
+  '操作失败': 'Failed',
   '数值越小优先级越高；调高优先级（负数）需要 root 或免密 sudo。':
       'Lower values mean higher priority; raising priority (negative values) needs root or passwordless sudo.',
-  '暂停进程？':
-      'Pause the process?',
-  '没有匹配的进程':
-      'No matching processes',
-  '物理内存':
-      'Resident memory',
-  '状态码':
-      'State code',
-  '空闲':
-      'Idle',
-  '等待 I/O':
-      'Waiting for I/O',
-  '结束':
-      'End',
-  '结束进程？':
-      'End the process?',
-  '虚拟内存':
-      'Virtual memory',
-  '读取进程列表超时':
-      'Reading the process list timed out',
-  '调整优先级':
-      'Change priority',
-  '运行中':
-      'Running',
+  '暂停进程？': 'Pause the process?',
+  '没有匹配的进程': 'No matching processes',
+  '物理内存': 'Resident memory',
+  '状态码': 'State code',
+  '空闲': 'Idle',
+  '等待 I/O': 'Waiting for I/O',
+  '结束': 'End',
+  '结束进程？': 'End the process?',
+  '虚拟内存': 'Virtual memory',
+  '读取进程列表超时': 'Reading the process list timed out',
+  '调整优先级': 'Change priority',
+  '运行中': 'Running',
   '进程会停止运行，直到你点“继续”。暂停 SSH、数据库等服务可能导致连接中断。':
       'The process stops until you tap Resume. Pausing services such as SSH or a database can drop connections.',
-  '进程列表仅支持 SSH 连接':
-      'The process list needs an SSH connection',
-  '进程已退出':
-      'The process has exited',
-  '进程管理仅支持 SSH 连接':
-      'Process management needs an SSH connection',
-  '远程命令失败':
-      'The remote command failed',
+  '进程列表仅支持 SSH 连接': 'The process list needs an SSH connection',
+  '进程已退出': 'The process has exited',
+  '进程管理仅支持 SSH 连接': 'Process management needs an SSH connection',
+  '远程命令失败': 'The remote command failed',
   '仅建议': 'Suggest only',
   '每步确认': 'Ask every step',
   '只读自动': 'Auto read-only',
