@@ -174,8 +174,10 @@ class ServerProcessService {
 
     // CPU over the last interval, as a share of one core (like top).
     final previousTotal = baselineTotal ?? _previousTotal;
-    final previousTicks =
-        baselineTotal != null ? baselineTicks : _previousTicks;
+    // Copied: the stored ticks are replaced with this sample below.
+    final previousTicks = baselineTotal != null
+        ? baselineTicks
+        : Map<int, int>.of(_previousTicks);
     var liveCpu = false;
     var perCore = 0.0;
     if (total != null &&

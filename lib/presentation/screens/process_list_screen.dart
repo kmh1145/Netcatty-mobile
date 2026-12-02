@@ -8,9 +8,8 @@ import '../widgets/process_widgets.dart';
 
 enum ProcessSort { cpu, memory, pid, name, user }
 
-/// Full process manager for one SSH session, modelled on the desktop
-/// System Manager: search, sort, filter, and per-process actions.
-class ProcessListScreen extends StatefulWidget {
+/// Full-screen process manager, opened from the performance monitor.
+class ProcessListScreen extends StatelessWidget {
   const ProcessListScreen({
     super.key,
     required this.session,
@@ -21,10 +20,43 @@ class ProcessListScreen extends StatefulWidget {
   final ProcessSort initialSort;
 
   @override
-  State<ProcessListScreen> createState() => _ProcessListScreenState();
+  Widget build(BuildContext context) {
+    final host = session.host.label.trim().isEmpty
+        ? session.host.hostname
+        : session.host.label;
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const LText('进程'),
+            Text(host, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+      body: ProcessListView(session: session, initialSort: initialSort),
+    );
+  }
 }
 
-class _ProcessListScreenState extends State<ProcessListScreen> {
+/// Process manager for one SSH session, modelled on the desktop System
+/// Manager: search, sort, filter, and per-process actions. Also the
+/// "进程" tab of the system management sheet.
+class ProcessListView extends StatefulWidget {
+  const ProcessListView({
+    super.key,
+    required this.session,
+    this.initialSort = ProcessSort.cpu,
+  });
+
+  final ActiveTerminalSession session;
+  final ProcessSort initialSort;
+
+  @override
+  State<ProcessListView> createState() => _ProcessListViewState();
+}
+
+class _ProcessListViewState extends State<ProcessListView> {
   late final ProcessMonitor monitor =
       widget.session.processMonitor ??= ProcessMonitor(widget.session);
   late ProcessSort _sort = widget.initialSort;
@@ -98,9 +130,6 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
     final visible = _visible(all);
     final running =
         all.where((process) => process.status == ProcessStatus.running).length;
-    final host = widget.session.host.label.trim().isEmpty
-        ? widget.session.host.hostname
-        : widget.session.host.label;
     final emphasis = _sort == ProcessSort.memory
         ? ProcessEmphasis.memory
         : ProcessEmphasis.cpu;
@@ -113,24 +142,7 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
     ];
     final totalLabel = localized('进程');
     final runningLabel = localized('运行中');
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const LText('进程'),
-            Text(host, style: theme.textTheme.bodySmall),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: localized('刷新'),
-            onPressed: monitor.polling ? null : monitor.refresh,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: Column(
+    return Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
@@ -246,7 +258,6 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
                       ),
           ),
         ],
-      ),
     );
   }
 }
