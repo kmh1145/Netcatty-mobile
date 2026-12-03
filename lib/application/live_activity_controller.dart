@@ -351,9 +351,8 @@ class LiveActivityController {
     _debounce?.cancel();
     _refresh?.cancel();
     if (_keepAlive) {
-      unawaited(_channel
-          .invokeMethod<void>('cattyKeepAlive', {'on': false, 'delay': 0.0})
-          .catchError((Object _) {}));
+      unawaited(_channel.invokeMethod<void>('cattyKeepAlive',
+          {'on': false, 'delay': 0.0}).catchError((Object _) {}));
     }
   }
 }
