@@ -1177,7 +1177,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('已发系统通知', 'notified'),
     ('灵动岛不可用，通知也未授权', 'notification_off'),
     ('已发系统通知（灵动岛在后台不会更新）', 'island_notified'),
-    ('灵动岛已更新（临时暂停保活音频）', 'island_paused'),
+    ('灵动岛已更新（保活音频已暂停）', 'island_paused'),
     ('已在灵动岛提醒，另发静音通知', 'island_paused_notified'),
     ('灵动岛更新失败', 'island_failed'),
     ('已清除提醒', 'cleared'),

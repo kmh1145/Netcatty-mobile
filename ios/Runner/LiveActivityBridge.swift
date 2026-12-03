@@ -16,7 +16,7 @@ import ActivityKit
 ///   requestNotifications() / clearNotifications()
 enum LiveActivityBridge {
   /// The SSH keep-alive audio (AppDelegate.swift).
-  static weak var audioYield: LiveActivityAudioYield?
+  static weak var keepAliveAudio: KeepAliveAudioControl?
 
   static func register(messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(
@@ -54,7 +54,7 @@ enum LiveActivityBridge {
         result(nil)
         return
       case "cattyWorkEnd":
-        CattyBackgroundWork.shared.end()
+        CattyBackgroundWork.shared.endSoon()
         result(nil)
         return
       case "backgroundTimeRemaining":
@@ -62,7 +62,7 @@ enum LiveActivityBridge {
         result(remaining > 1e9 ? -1 : remaining)
         return
       case "keepAliveAudio":
-        result(LiveActivityBridge.audioYield?.keepAliveState ?? "none")
+        result(LiveActivityBridge.keepAliveAudio?.keepAliveState ?? "none")
         return
       default:
         break
@@ -79,14 +79,8 @@ enum LiveActivityBridge {
         }
         let state = NetcattyLiveActivityManager.contentState(from: arguments)
         let alert = (arguments["alert"] as? Bool ?? false) && !state.alertKind.isEmpty
-        let yieldAudio = arguments["yieldAudio"] as? Bool ?? false
         Task { @MainActor in
-          NetcattyLiveActivityManager.shared.sync(
-            state,
-            alert: alert,
-            yieldAudio: yieldAudio,
-            completion: result
-          )
+          NetcattyLiveActivityManager.shared.sync(state, alert: alert, completion: result)
         }
       case "end":
         Task { @MainActor in
@@ -188,12 +182,11 @@ final class NetcattyLiveActivityManager {
     )
   }
 
-  /// Answers nil, or "yielded" when the keep-alive audio was paused for the
-  /// update (see LiveActivityAudioYield).
+  /// Answers nil, or "paused" when the keep-alive audio was paused during
+  /// the update (see KeepAliveAudioControl).
   func sync(
     _ state: NetcattyActivityAttributes.ContentState,
     alert: Bool = false,
-    yieldAudio: Bool = false,
     completion: @escaping FlutterResult
   ) {
     enqueue { [weak self] in
@@ -203,15 +196,7 @@ final class NetcattyLiveActivityManager {
         staleDate: Date().addingTimeInterval(Self.staleAfter)
       )
       if let activity = self.liveActivity() {
-        let audio = LiveActivityBridge.audioYield
-        let yielded = yieldAudio && (audio?.pauseForLiveActivity() ?? false)
-        if yielded {
-          // Give iOS a moment to notice that the audio stopped.
-          try? await Task.sleep(nanoseconds: 300_000_000)
-        }
-        defer {
-          if yielded { audio?.resumeAfterLiveActivity() }
-        }
+        let paused = LiveActivityBridge.keepAliveAudio?.keepAliveState == "paused"
         if alert {
           // Expands the Dynamic Island (or lights the Lock Screen) with sound.
           let configuration = AlertConfiguration(
@@ -223,7 +208,7 @@ final class NetcattyLiveActivityManager {
         } else {
           await activity.update(content)
         }
-        completion(yielded ? "yielded" : nil)
+        completion(paused ? "paused" : nil)
         return
       }
       if alert {
@@ -286,16 +271,14 @@ final class NetcattyLiveActivityManager {
 /// iOS drops Live Activity updates from an app that stays running in the
 /// background by playing `.playback` audio (FB11683922, FB11781760): the
 /// update call succeeds, but the Dynamic Island keeps its old state until
-/// the app is opened again. Updates from a background task are applied, so
-/// around such an update the audio steps aside for a moment while a
-/// background task keeps the app running, then it resumes.
-protocol LiveActivityAudioYield: AnyObject {
-  /// Pauses the keep-alive audio for an update made in the background;
-  /// false when nothing was paused (in the foreground, audio not running,
-  /// or iOS granted no background time).
-  func pauseForLiveActivity() -> Bool
-  /// Called after the update; the audio resumes shortly after the last one.
-  func resumeAfterLiveActivity()
+/// the app is opened again. Pausing the audio for a moment around each
+/// update did not help on iOS 26+. Updates from apps running a Background
+/// Tasks task are supported, so while Catty's continued-processing task
+/// keeps the app running the audio stops, and resumes when the task ends.
+protocol KeepAliveAudioControl: AnyObject {
+  /// Stops (true) or resumes (false) the silent audio; resuming retries
+  /// under a background task until the audio plays again.
+  func suspendForBackgroundWork(_ suspend: Bool)
   /// "playing", "paused", "stopped" or "off", for the Catty alert log.
   var keepAliveState: String { get }
 }
@@ -363,11 +346,13 @@ final class CattyBackgroundWork {
   private var pendingIdentifier: String?
   private var fallback: UIBackgroundTaskIdentifier = .invalid
   private var completed: Int64 = 0
+  private var pendingEnd: DispatchWorkItem?
 
   /// Task identifiers must start with the app's actual bundle id and match
-  /// `$(PRODUCT_BUNDLE_IDENTIFIER).catty.*` in Info.plist. A re-signed app
-  /// (e.g. Sideloadly with another bundle id) may only satisfy one of them,
-  /// so both prefixes are tried.
+  /// an entry of BGTaskSchedulerPermittedIdentifiers in Info.plist. A
+  /// re-signed app (Sideloadly appends the team id to the bundle id) only
+  /// matches the broader `$(PRODUCT_BUNDLE_IDENTIFIER).*`, so the actual
+  /// bundle id is tried first, then the one the app was built with.
   private var prefixes: [String] {
     var result = ["\(Bundle.main.bundleIdentifier ?? "app").catty."]
     let permitted = Bundle.main.object(
@@ -386,7 +371,11 @@ final class CattyBackgroundWork {
     completed = 0
     var status = "ios<26"
     if #available(iOS 26.0, *) {
-      status = "register refused (\(Bundle.main.bundleIdentifier ?? "?"))"
+      let permitted = Bundle.main.object(
+        forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"
+      ) as? [String] ?? []
+      status = "register refused (\(Bundle.main.bundleIdentifier ?? "?"); "
+        + "permitted: \(permitted.joined(separator: ", ")))"
       for prefix in prefixes {
         let identifier = prefix + UUID().uuidString
         let registered = BGTaskScheduler.shared.register(
@@ -401,8 +390,14 @@ final class CattyBackgroundWork {
           self.task = work
           work.progress.totalUnitCount = 100
           work.progress.completedUnitCount = self.completed
+          // The task keeps the app running now; without the keep-alive
+          // audio, its Live Activity updates reach the Dynamic Island.
+          LiveActivityBridge.keepAliveAudio?.suspendForBackgroundWork(true)
           work.expirationHandler = { [weak self, weak work] in
-            if let self, self.task === work { self.task = nil }
+            if let self, self.task === work {
+              self.task = nil
+              LiveActivityBridge.keepAliveAudio?.suspendForBackgroundWork(false)
+            }
             work?.setTaskCompleted(success: false)
           }
         }
@@ -437,8 +432,20 @@ final class CattyBackgroundWork {
     }
   }
 
+  /// Ends a few seconds later, so the final Dynamic Island update (answer
+  /// done, failed) is still made while the task runs.
+  func endSoon() {
+    pendingEnd?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.end() }
+    pendingEnd = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+  }
+
   func end() {
+    pendingEnd?.cancel()
+    pendingEnd = nil
     pendingIdentifier = nil
+    LiveActivityBridge.keepAliveAudio?.suspendForBackgroundWork(false)
     if #available(iOS 26.0, *), let work = task as? BGContinuedProcessingTask {
       work.progress.completedUnitCount = work.progress.totalUnitCount
       work.setTaskCompleted(success: true)

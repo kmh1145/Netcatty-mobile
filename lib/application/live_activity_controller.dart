@@ -190,8 +190,8 @@ class LiveActivityController {
   final alertLog = ValueNotifier<List<CattyAlertLog>>(const []);
   String _lastSyncError = '';
 
-  /// Whether the last update paused the keep-alive audio so iOS applies it
-  /// (see LiveActivityAudioYield in LiveActivityBridge.swift).
+  /// Whether the keep-alive audio was paused during the last update, so iOS
+  /// applies it (see KeepAliveAudioControl in LiveActivityBridge.swift).
   bool _lastPaused = false;
 
   void _record(String event, String outcome, [String detail = '']) {
@@ -355,10 +355,10 @@ class LiveActivityController {
     final shown = await _sync(force: true, ping: ping);
     final paused = shown && _lastPaused;
     // iOS ignores Live Activity updates from an app kept running by
-    // background audio, so in the background the audio pauses around each
-    // update. Whether iOS applied it cannot be checked, so alerts later in
-    // the background also go out as notifications: silent when the island
-    // already played the sound.
+    // background audio; while Catty's background task runs the audio is
+    // paused so they apply. Whether iOS applied one cannot be checked, so
+    // alerts later in the background also go out as notifications: silent
+    // when the audio was paused and the island should have played the sound.
     final since = _backgroundAt == null
         ? Duration.zero
         : DateTime.now().difference(_backgroundAt!);
@@ -457,18 +457,14 @@ class LiveActivityController {
         (_) => unawaited(_sync(force: true)),
       );
       final encoded = jsonEncode(payload);
-      final changed = encoded != _lastSent;
       _lastPaused = false;
-      if (!force && !changed) return true;
+      if (!force && encoded == _lastSent) return true;
       _lastSent = encoded;
-      // In the background only real changes pause the keep-alive audio,
-      // not the periodic refresh.
-      final reply = await _channel.invokeMethod<Object?>('sync', {
-        ...payload,
-        if (ping) 'alert': true,
-        if (_background && (ping || changed)) 'yieldAudio': true,
-      });
-      _lastPaused = reply == 'yielded';
+      final reply = await _channel.invokeMethod<Object?>(
+        'sync',
+        ping ? {...payload, 'alert': true} : payload,
+      );
+      _lastPaused = reply == 'paused';
       return true;
     } on MissingPluginException {
       // Older iOS builds without the widget extension.
