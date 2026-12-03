@@ -1,12 +1,10 @@
 const englishTranslations = <String, String>{
-  'Catty 处理时用定位保持后台':
-      'Keep running with location while Catty works',
+  'Catty 处理时用定位保持后台': 'Keep running with location while Catty works',
   'iOS 会丢弃靠后台音频运行的 App 发出的灵动岛更新。开启后 Catty 处理期间改用低精度定位保持运行，灵动岛能在后台实时变成「待确认」「已回答」。需要定位权限，后台时状态栏会显示定位图标；不记录、不上传位置':
       'iOS drops Dynamic Island updates from apps kept running by background audio. When on, the app stays running with low-accuracy location while Catty works, so the Dynamic Island can switch to "Needs approval" or "Replied" in the background. Needs location permission; the status bar shows the location icon in the background. Locations are never stored or uploaded',
   '没有定位权限：请在系统设置 → Netcatty → 位置里选择「使用 App 期间」':
       'No location permission: in Settings → Netcatty → Location, choose "While Using the App"',
-  '用定位保持运行':
-      'Kept running with location',
+  '用定位保持运行': 'Kept running with location',
   '灵动岛已更新（保活音频已暂停）': 'Dynamic Island updated (keep-alive audio paused)',
   '已在灵动岛提醒，另发静音通知': 'Shown in the Dynamic Island, plus a silent notification',
   '切到后台后，Catty 回答完成、出错或等你确认命令时，在灵动岛和系统通知里提醒你':
