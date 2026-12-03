@@ -42,7 +42,7 @@ class CattyAlertLog {
   final DateTime time;
 
   /// `running`, `approval`, `done`, `failed`, `idle`, `background`,
-  /// `foreground` or `test`.
+  /// `foreground`, `work` or `heartbeat`.
   final String event;
 
   /// `remembered` (app on screen), `disabled`, `island` (alert with sound),
@@ -89,7 +89,10 @@ Map<String, Object?>? buildLiveActivityPayload({
     'sessions': listed.map(describe).toList(growable: false),
     'alertKind': alert?.kind ?? '',
     'alertTitle': _clip(alert?.title ?? '', 60),
-    'alertBody': _clip(alert?.body ?? '', 140),
+    // Prompts and commands can hold secrets and show on the Lock Screen:
+    // same switch as the last-command line.
+    'alertBody':
+        settings.liveActivityShowCommand ? _clip(alert?.body ?? '', 140) : '',
     'alertSessionId': alert?.sessionId ?? '',
   };
 }
@@ -179,6 +182,10 @@ class LiveActivityController {
   bool get _alertsOn =>
       _ref.read(settingsControllerProvider).aiBackgroundAlerts;
 
+  /// Whether prompts and commands may appear outside the app.
+  bool get _showDetails =>
+      _ref.read(settingsControllerProvider).liveActivityShowCommand;
+
   /// Recent Catty alert events, newest first.
   final alertLog = ValueNotifier<List<CattyAlertLog>>(const []);
   String _lastSyncError = '';
@@ -236,7 +243,10 @@ class LiveActivityController {
   /// CattyBackgroundWork in LiveActivityBridge.swift) and reports progress.
   void _trackWork(CattyAlert status) {
     final ongoing = status.kind == 'running' || status.kind == 'approval';
-    final details = {'title': status.title, 'subtitle': _clip(status.body, 80)};
+    final details = {
+      'title': status.title,
+      'subtitle': _showDetails ? _clip(status.body, 80) : '',
+    };
     if (ongoing && !_working) {
       _working = true;
       unawaited(_beginWork(details));
@@ -321,18 +331,6 @@ class LiveActivityController {
     unawaited(_invokeQuietly('clearNotifications'));
   }
 
-  /// Settings test: alerts after five seconds, enough to leave the app.
-  Future<void> testAlert(CattyAlert alert) async {
-    if (_disposed || !_supported) return;
-    await Future<void>.delayed(const Duration(seconds: 5));
-    await _show(alert, ping: true, event: 'test');
-    if (!_background && _alert == alert) {
-      // Still in the app: do not leave the test in the island.
-      _alert = null;
-      schedule();
-    }
-  }
-
   Future<void> _show(
     CattyAlert alert, {
     required bool ping,
@@ -362,7 +360,7 @@ class LiveActivityController {
       final posted = await _channel.invokeMethod<bool>('notify', {
         'kind': alert.kind,
         'title': alert.title,
-        'body': _clip(alert.body, 180),
+        'body': _showDetails ? _clip(alert.body, 180) : '',
         'sessionId': alert.sessionId,
       });
       _record(name, posted == true ? 'notified' : 'notification_off', reason);

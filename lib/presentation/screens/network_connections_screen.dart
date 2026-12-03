@@ -22,6 +22,10 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
       widget.session.networkMonitor ??= NetworkMonitor(widget.session);
   String _query = '';
 
+  /// null: both directions; true: inbound only; false: outbound only.
+  bool? _inbound;
+  bool _byCount = false;
+
   @override
   void initState() {
     super.initState();
@@ -39,6 +43,7 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
   }
 
   bool _matches(TcpConnection connection) {
+    if (_inbound != null && connection.inbound != _inbound) return false;
     final query = _query.trim().toLowerCase();
     if (query.isEmpty) return true;
     return connection.remoteAddress.toLowerCase().contains(query) ||
@@ -56,17 +61,17 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
     final host = widget.session.host.label.trim().isEmpty
         ? widget.session.host.hostname
         : widget.session.host.label;
-    final filtered = snapshot == null
-        ? null
-        : NetworkSnapshot(
-            connections: snapshot.connections.where(_matches).toList(),
-            listening: snapshot.listening,
-            sampledAt: snapshot.sampledAt,
-            liveRates: snapshot.liveRates,
-          );
+    final filtered = snapshot?.where(_matches);
     final live = snapshot?.liveRates ?? false;
     final connectionsLabel = localized('TCP 连接');
     final listeningLabel = localized('监听端口');
+    final inboundLabel = localized('入站');
+    final outboundLabel = localized('出站');
+    final directions = <(bool?, String)>[
+      (null, '全部'),
+      (true, '入站'),
+      (false, '出站'),
+    ];
     Widget body(Widget Function(NetworkSnapshot snapshot) builder) {
       if (snapshot == null) {
         return error == null
@@ -140,19 +145,58 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
                 ),
               ),
             ),
-            if (snapshot != null && !snapshot.unsupported)
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  for (final (value, label) in directions)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        key: ValueKey('network-direction-$value'),
+                        label: LText(label),
+                        selected: _inbound == value,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _inbound = value),
+                      ),
+                    ),
+                  const SizedBox(width: 6),
+                  FilterChip(
+                    key: const ValueKey('network-by-count'),
+                    label: const LText('按连接数排序'),
+                    selected: _byCount || !live,
+                    onSelected: live
+                        ? (value) => setState(() => _byCount = value)
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            if (filtered != null && !filtered.unsupported)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '$connectionsLabel ${snapshot.connections.length} · '
-                        '$listeningLabel ${snapshot.listening.length}',
+                        '$connectionsLabel ${filtered.connections.length}'
+                        ' ($inboundLabel ${filtered.inboundCount} · '
+                        '$outboundLabel ${filtered.connections.length - filtered.inboundCount})'
+                        ' · $listeningLabel ${filtered.listening.length}',
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    if (!live)
+                    if (live)
+                      Text(
+                        '↓ ${formatRate(filtered.rxRate)}  ↑ ${formatRate(filtered.txRate)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      )
+                    else
                       LText('只能显示连接数', style: theme.textTheme.bodySmall),
                   ],
                 ),
@@ -162,7 +206,7 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
               child: TabBarView(
                 children: [
                   body((value) {
-                    final groups = value.byPort();
+                    final groups = value.byPort(byCount: _byCount || !live);
                     if (groups.isEmpty) return empty();
                     return ListView.builder(
                       key: const ValueKey('network-ports'),
@@ -181,7 +225,7 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
                     );
                   }),
                   body((value) {
-                    final groups = value.byRemote();
+                    final groups = value.byRemote(byCount: _byCount || !live);
                     if (groups.isEmpty) return empty();
                     return ListView.builder(
                       key: const ValueKey('network-remotes'),

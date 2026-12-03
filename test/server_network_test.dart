@@ -116,7 +116,8 @@ void main() {
     await tester.pump();
     expect(find.text(':443 · xray'), findsOneWidget);
     expect(find.text(':22 · sshd'), findsOneWidget);
-    expect(find.text('→ :443'), findsOneWidget);
+    // One target: the outbound group names it.
+    expect(find.text('→ 9.9.9.9:443'), findsOneWidget);
 
     await tester.tap(find.text('来源 IP'));
     await tester.pumpAndSettle();

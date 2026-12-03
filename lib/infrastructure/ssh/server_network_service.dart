@@ -91,14 +91,24 @@ class NetworkSnapshot {
   /// The host has no `ss` (iproute2).
   final bool unsupported;
 
-  static int _compare(NetworkGroup a, NetworkGroup b) {
-    final byRate = b.totalRate.compareTo(a.totalRate);
-    if (byRate != 0) return byRate;
-    return b.connections.length.compareTo(a.connections.length);
-  }
+  static int Function(NetworkGroup, NetworkGroup) _order(bool byCount) =>
+      (a, b) {
+        final rate = b.totalRate.compareTo(a.totalRate);
+        final count = b.connections.length.compareTo(a.connections.length);
+        if (byCount) return count != 0 ? count : rate;
+        return rate != 0 ? rate : count;
+      };
 
-  /// Inbound connections per local service port, outbound per remote port.
-  List<NetworkGroup> byPort() {
+  double get rxRate =>
+      connections.fold(0.0, (sum, connection) => sum + connection.rxRate);
+  double get txRate =>
+      connections.fold(0.0, (sum, connection) => sum + connection.txRate);
+  int get inboundCount =>
+      connections.where((connection) => connection.inbound).length;
+
+  /// Inbound connections per local service port, outbound per remote port;
+  /// busiest first, or most connections first with [byCount].
+  List<NetworkGroup> byPort({bool byCount = false}) {
     final groups = <String, NetworkGroup>{};
     for (final connection in connections) {
       final key =
@@ -117,10 +127,10 @@ class NetworkSnapshot {
         if (owner.isNotEmpty) group.processes.add(owner);
       }
     }
-    return groups.values.toList()..sort(_compare);
+    return groups.values.toList()..sort(_order(byCount));
   }
 
-  List<NetworkGroup> byRemote() {
+  List<NetworkGroup> byRemote({bool byCount = false}) {
     final groups = <String, NetworkGroup>{};
     for (final connection in connections) {
       groups
@@ -134,8 +144,18 @@ class NetworkSnapshot {
           )
           .add(connection);
     }
-    return groups.values.toList()..sort(_compare);
+    return groups.values.toList()..sort(_order(byCount));
   }
+
+  /// The same sample limited to [test], for search and direction filters.
+  NetworkSnapshot where(bool Function(TcpConnection connection) test) =>
+      NetworkSnapshot(
+        connections: connections.where(test).toList(growable: false),
+        listening: listening,
+        sampledAt: sampledAt,
+        liveRates: liveRates,
+        unsupported: unsupported,
+      );
 }
 
 /// Live TCP connection table for one session; samples only while watched.
@@ -152,6 +172,14 @@ class NetworkMonitor extends ChangeNotifier {
   Timer? _timer;
 
   static const interval = Duration(seconds: 3);
+
+  /// Busy proxies can hold thousands of connections; sample them less often.
+  Duration get _nextInterval {
+    final count = snapshot?.connections.length ?? 0;
+    if (count > 3000) return const Duration(seconds: 15);
+    if (count > 1000) return const Duration(seconds: 8);
+    return interval;
+  }
 
   @override
   void addListener(VoidCallback listener) {
@@ -193,7 +221,7 @@ class NetworkMonitor extends ChangeNotifier {
         notifyListeners();
         _timer?.cancel();
         _timer =
-            hasListeners ? Timer(interval, () => unawaited(refresh())) : null;
+            hasListeners ? Timer(_nextInterval, () => unawaited(refresh())) : null;
       }
     }
   }

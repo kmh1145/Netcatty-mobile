@@ -8,11 +8,31 @@ import 'process_widgets.dart' show formatProcessBytes;
 String formatRate(double bytesPerSecond) =>
     '${formatProcessBytes(bytesPerSecond.round())}/s';
 
-/// Port group title: `:443 · xray` for a service here, `→ :443` for
-/// connections this host opened.
+String formatEndpoint(String address, int port) =>
+    address.contains(':') ? '[$address]:$port' : '$address:$port';
+
+/// Port group title: `:443 · xray` for a service here; `→ 1.2.3.4:443` (or
+/// `→ :443` for several targets) for connections this host opened.
 String portGroupTitle(NetworkGroup group) {
   final owner = group.processes.isEmpty ? '' : ' · ${group.processes.first}';
-  return group.inbound ? ':${group.port}$owner' : '→ :${group.port}$owner';
+  if (group.inbound) return ':${group.port}$owner';
+  final target = group.peers.length == 1
+      ? formatEndpoint(group.peers.first, group.port!)
+      : ':${group.port}';
+  return '→ $target$owner';
+}
+
+/// Copies a remote address with haptic feedback and a short note.
+void copyAddress(BuildContext context, String address) {
+  Clipboard.setData(ClipboardData(text: address));
+  HapticFeedback.selectionClick();
+  final copied = localized('已复制');
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('$copied $address'),
+      duration: const Duration(seconds: 2),
+    ));
 }
 
 class _Rates extends StatelessWidget {
@@ -60,7 +80,9 @@ class NetworkGroupTile extends StatelessWidget {
     final small = Theme.of(context).textTheme.bodySmall;
     final count = group.connections.length;
     final connectionsLabel = localized('连接数');
-    final peersLabel = localized('来源');
+    // Outbound port groups list where connections go, not where they come from.
+    final peersLabel =
+        byPort && !group.inbound ? localized('目标') : localized('来源');
     final portsLabel = localized('端口');
     final ports = (group.ports.toList()..sort()).take(4).join(', ');
     final subtitle = byPort
@@ -122,15 +144,13 @@ class TcpConnectionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
-    final remote = connection.remoteAddress.contains(':')
-        ? '[${connection.remoteAddress}]:${connection.remotePort}'
-        : '${connection.remoteAddress}:${connection.remotePort}';
+    final remote =
+        formatEndpoint(connection.remoteAddress, connection.remotePort);
     final direction = connection.inbound
         ? '$remote → :${connection.localPort}'
         : ':${connection.localPort} → $remote';
     return InkWell(
-      onLongPress: () =>
-          Clipboard.setData(ClipboardData(text: connection.remoteAddress)),
+      onLongPress: () => copyAddress(context, connection.remoteAddress),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         child: Row(
@@ -259,9 +279,7 @@ class _NetworkGroupSheetState extends State<_NetworkGroupSheet> {
                     key: const ValueKey('network-copy-address'),
                     tooltip: localized('复制 IP'),
                     icon: const Icon(Icons.copy),
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: widget.groupKey),
-                    ),
+                    onPressed: () => copyAddress(context, widget.groupKey),
                   ),
               ],
             ),

@@ -701,19 +701,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .aiBackgroundAlerts,
                       onChanged: _setBackgroundAlerts,
                     ),
-                    ListTile(
-                      key: const ValueKey('live-activity-catty-test'),
-                      contentPadding: EdgeInsets.zero,
-                      enabled: ref
-                          .watch(settingsControllerProvider)
-                          .aiBackgroundAlerts,
-                      title: const LText('测试 Catty 提醒'),
-                      subtitle: const LText(
-                        '先连接一台服务器，点这里后 5 秒内切到后台，灵动岛应弹出提醒',
-                      ),
-                      trailing: const Icon(Icons.notifications_active_outlined),
-                      onTap: _testCattyAlert,
-                    ),
                   ],
                 ),
               ),
@@ -1178,7 +1165,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('Catty 已停止', 'idle'),
     ('切到后台', 'background'),
     ('回到 App', 'foreground'),
-    ('测试提醒', 'test'),
     ('后台运行', 'work'),
     ('后台仍在运行', 'heartbeat'),
   ];
@@ -1212,20 +1198,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   static String _cattyOutcomeLabel(String outcome) =>
       _label(_cattyOutcomeLabels, outcome);
-
-  void _testCattyAlert() {
-    final title = localized('Catty 提醒测试');
-    final body = localized('看到这条说明灵动岛提醒正常');
-    unawaited(ref.read(liveActivityControllerProvider).testAlert(CattyAlert(
-          kind: 'done',
-          title: title,
-          body: body,
-          sessionId: '',
-        )));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: LText('请在 5 秒内切到后台')),
-    );
-  }
 
   Future<void> _setBackgroundAlerts(bool value) async {
     final current = await ref.read(vaultRepositoryProvider).loadSettings();

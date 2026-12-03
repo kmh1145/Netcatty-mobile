@@ -1,4 +1,14 @@
 const englishTranslations = <String, String>{
+  '已复制':
+      'Copied',
+  '目标':
+      'Targets',
+  '入站':
+      'Inbound',
+  '出站':
+      'Outbound',
+  '按连接数排序':
+      'Sort by connections',
   '后台运行': 'Background work',
   '后台仍在运行': 'Still running in background',
   '系统允许继续运行': 'iOS allows it to keep running',
@@ -13,7 +23,6 @@ const englishTranslations = <String, String>{
   'Catty 已停止': 'Catty stopped',
   '切到后台': 'App to background',
   '回到 App': 'Back in the app',
-  '测试提醒': 'Test alert',
   '在前台，已记下': 'App on screen, remembered',
   '后台提醒已关闭': 'Background alerts are off',
   '已在灵动岛提醒': 'Alerted in the Dynamic Island',
@@ -51,12 +60,6 @@ const englishTranslations = <String, String>{
   '连接详情': 'Connections',
   'Catty 正在处理': 'Catty is working',
   'Catty 正在执行命令': 'Catty is running a command',
-  'Catty 提醒测试': 'Catty alert test',
-  '先连接一台服务器，点这里后 5 秒内切到后台，灵动岛应弹出提醒':
-      'Connect to a server first, tap here and leave the app within 5 seconds; the Dynamic Island should show an alert',
-  '测试 Catty 提醒': 'Test Catty alert',
-  '看到这条说明灵动岛提醒正常': 'If you can see this, Dynamic Island alerts work',
-  '请在 5 秒内切到后台': 'Leave the app within 5 seconds',
   'CPU 为启动以来平均值': 'CPU is averaged since start',
   'CPU 为进程启动以来的平均占用': 'CPU is the average since each process started',
   'CPU 占用最高的进程': 'Top processes by CPU',
