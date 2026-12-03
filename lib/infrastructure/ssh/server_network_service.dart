@@ -220,8 +220,9 @@ class NetworkMonitor extends ChangeNotifier {
       if (!_stopped) {
         notifyListeners();
         _timer?.cancel();
-        _timer =
-            hasListeners ? Timer(_nextInterval, () => unawaited(refresh())) : null;
+        _timer = hasListeners
+            ? Timer(_nextInterval, () => unawaited(refresh()))
+            : null;
       }
     }
   }

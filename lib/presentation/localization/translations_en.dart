@@ -1,14 +1,9 @@
 const englishTranslations = <String, String>{
-  '已复制':
-      'Copied',
-  '目标':
-      'Targets',
-  '入站':
-      'Inbound',
-  '出站':
-      'Outbound',
-  '按连接数排序':
-      'Sort by connections',
+  '已复制': 'Copied',
+  '目标': 'Targets',
+  '入站': 'Inbound',
+  '出站': 'Outbound',
+  '按连接数排序': 'Sort by connections',
   '后台运行': 'Background work',
   '后台仍在运行': 'Still running in background',
   '系统允许继续运行': 'iOS allows it to keep running',
