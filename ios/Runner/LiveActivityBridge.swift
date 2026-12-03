@@ -318,16 +318,20 @@ final class CattyBackgroundWork {
   private var fallback: UIBackgroundTaskIdentifier = .invalid
   private var completed: Int64 = 0
 
-  /// `$(PRODUCT_BUNDLE_IDENTIFIER).catty.` from Info.plist, so a re-signed
-  /// app with another bundle id still uses the permitted prefix.
-  private var prefix: String {
+  /// Task identifiers must start with the app's actual bundle id and match
+  /// `$(PRODUCT_BUNDLE_IDENTIFIER).catty.*` in Info.plist. A re-signed app
+  /// (e.g. Sideloadly with another bundle id) may only satisfy one of them,
+  /// so both prefixes are tried.
+  private var prefixes: [String] {
+    var result = ["\(Bundle.main.bundleIdentifier ?? "app").catty."]
     let permitted = Bundle.main.object(
       forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"
     ) as? [String] ?? []
-    if let entry = permitted.first(where: { $0.hasSuffix(".catty.*") }) {
-      return String(entry.dropLast())
+    for entry in permitted where entry.hasSuffix(".catty.*") {
+      let prefix = String(entry.dropLast())
+      if !result.contains(prefix) { result.append(prefix) }
     }
-    return "\(Bundle.main.bundleIdentifier ?? "app").catty."
+    return result
   }
 
   /// Returns what was obtained, for the Catty alert log.
@@ -336,25 +340,27 @@ final class CattyBackgroundWork {
     completed = 0
     var status = "ios<26"
     if #available(iOS 26.0, *) {
-      let identifier = prefix + UUID().uuidString
-      let registered = BGTaskScheduler.shared.register(
-        forTaskWithIdentifier: identifier,
-        using: .main
-      ) { [weak self] task in
-        guard let self, let work = task as? BGContinuedProcessingTask,
-              self.pendingIdentifier == identifier else {
-          task.setTaskCompleted(success: true)
-          return
+      status = "register refused (\(Bundle.main.bundleIdentifier ?? "?"))"
+      for prefix in prefixes {
+        let identifier = prefix + UUID().uuidString
+        let registered = BGTaskScheduler.shared.register(
+          forTaskWithIdentifier: identifier,
+          using: .main
+        ) { [weak self] task in
+          guard let self, let work = task as? BGContinuedProcessingTask,
+                self.pendingIdentifier == identifier else {
+            task.setTaskCompleted(success: true)
+            return
+          }
+          self.task = work
+          work.progress.totalUnitCount = 100
+          work.progress.completedUnitCount = self.completed
+          work.expirationHandler = { [weak self, weak work] in
+            if let self, self.task === work { self.task = nil }
+            work?.setTaskCompleted(success: false)
+          }
         }
-        self.task = work
-        work.progress.totalUnitCount = 100
-        work.progress.completedUnitCount = self.completed
-        work.expirationHandler = { [weak self, weak work] in
-          if let self, self.task === work { self.task = nil }
-          work?.setTaskCompleted(success: false)
-        }
-      }
-      if registered {
+        guard registered else { continue }
         let request = BGContinuedProcessingTaskRequest(
           identifier: identifier,
           title: title,
@@ -367,9 +373,8 @@ final class CattyBackgroundWork {
           return "continued"
         } catch {
           status = "submit: \(error.localizedDescription)"
+          break
         }
-      } else {
-        status = "register refused"
       }
     }
     fallback = UIApplication.shared.beginBackgroundTask(withName: "Catty") { [weak self] in

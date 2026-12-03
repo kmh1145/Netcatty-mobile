@@ -694,7 +694,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 后台提醒'),
                       subtitle: const LText(
-                        '切到后台后，Catty 回答完成、出错或等你确认命令时，灵动岛会弹出提醒并响铃；没开灵动岛时改用系统通知',
+                        '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：刚切走时在灵动岛显示，之后用系统通知（iOS 不允许后台 App 随时更新灵动岛）',
                       ),
                       value: ref
                           .watch(settingsControllerProvider)
@@ -1176,6 +1176,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('灵动岛已更新', 'island_quiet'),
     ('已发系统通知', 'notified'),
     ('灵动岛不可用，通知也未授权', 'notification_off'),
+    ('已发系统通知（灵动岛在后台不会更新）', 'island_notified'),
     ('灵动岛更新失败', 'island_failed'),
     ('已清除提醒', 'cleared'),
     ('Catty 处理中', 'running'),
@@ -1204,7 +1205,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref
         .read(settingsControllerProvider.notifier)
         .update(current.copyWith(aiBackgroundAlerts: value));
-    if (value && !current.liveActivityEnabled) {
+    if (value) {
       unawaited(ref
           .read(liveActivityControllerProvider)
           .requestNotificationPermission());

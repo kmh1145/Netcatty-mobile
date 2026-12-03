@@ -560,9 +560,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       final remember = await workspace.remembersHistory(session.host.id);
       final history = await workspace.conversation(session.host.id);
       if (!mounted) return;
-      // Without a Live Activity, background alerts fall back to
-      // notifications; ask while the user is here (iOS asks only once).
-      if (settings.aiBackgroundAlerts && !settings.liveActivityEnabled) {
+      // iOS only lets the Dynamic Island change while the app is leaving the
+      // foreground, so later Catty alerts are notifications; ask while the
+      // user is here (iOS asks only once).
+      if (settings.aiBackgroundAlerts) {
         unawaited(ref
             .read(liveActivityControllerProvider)
             .requestNotificationPermission());

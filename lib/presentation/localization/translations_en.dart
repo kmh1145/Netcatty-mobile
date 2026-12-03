@@ -1,4 +1,8 @@
 const englishTranslations = <String, String>{
+  '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：刚切走时在灵动岛显示，之后用系统通知（iOS 不允许后台 App 随时更新灵动岛）':
+      'While the app is in the background, Catty tells you when it replies, fails or needs approval: in the Dynamic Island right as you leave, then as notifications (iOS does not let background apps update the Dynamic Island at any time)',
+  '已发系统通知（灵动岛在后台不会更新）':
+      'Notification sent (the Dynamic Island cannot update in the background)',
   '已复制': 'Copied',
   '目标': 'Targets',
   '入站': 'Inbound',

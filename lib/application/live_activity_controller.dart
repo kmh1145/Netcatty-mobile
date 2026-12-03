@@ -343,7 +343,15 @@ class LiveActivityController {
     _debounce?.cancel();
     _lastSyncError = '';
     final shown = await _sync(force: true, ping: ping);
-    if (shown) {
+    // iOS ignores Live Activity updates from an app kept running by
+    // background audio once it has been in the background for a moment;
+    // only updates made while leaving the app reach the Dynamic Island.
+    // Later alerts therefore also go out as notifications.
+    final since = _backgroundAt == null
+        ? Duration.zero
+        : DateTime.now().difference(_backgroundAt!);
+    final late = _background && since > const Duration(seconds: 3);
+    if (shown && !(ping && late)) {
       if (log) _record(name, ping ? 'island' : 'island_quiet');
       return;
     }
@@ -363,7 +371,13 @@ class LiveActivityController {
         'body': _showDetails ? _clip(alert.body, 180) : '',
         'sessionId': alert.sessionId,
       });
-      _record(name, posted == true ? 'notified' : 'notification_off', reason);
+      _record(
+        name,
+        posted == true
+            ? (shown ? 'island_notified' : 'notified')
+            : 'notification_off',
+        shown ? '' : reason,
+      );
     } on MissingPluginException {
       _record(name, 'island_failed', reason);
     } on PlatformException catch (error) {
