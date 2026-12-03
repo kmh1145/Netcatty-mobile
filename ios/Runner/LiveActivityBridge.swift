@@ -1,4 +1,5 @@
 import BackgroundTasks
+import CoreLocation
 import Flutter
 import Foundation
 import UIKit
@@ -42,8 +43,12 @@ enum LiveActivityBridge {
         let arguments = call.arguments as? [String: Any] ?? [:]
         result(CattyBackgroundWork.shared.begin(
           title: arguments["title"] as? String ?? "Catty",
-          subtitle: arguments["subtitle"] as? String ?? ""
+          subtitle: arguments["subtitle"] as? String ?? "",
+          useLocation: arguments["location"] as? Bool ?? false
         ))
+        return
+      case "requestLocation":
+        CattyLocationKeeper.shared.requestPermission(completion: result)
         return
       case "cattyWorkProgress":
         let arguments = call.arguments as? [String: Any] ?? [:]
@@ -276,9 +281,9 @@ final class NetcattyLiveActivityManager {
 /// Tasks task are supported, so while Catty's continued-processing task
 /// keeps the app running the audio stops, and resumes when the task ends.
 protocol KeepAliveAudioControl: AnyObject {
-  /// Stops (true) or resumes (false) the silent audio; resuming retries
-  /// under a background task until the audio plays again.
-  func suspendForBackgroundWork(_ suspend: Bool)
+  /// Stops (true) or resumes (false) the silent audio for [reason]; it
+  /// plays again once no reason is left, retrying under a background task.
+  func setSuspended(_ suspend: Bool, reason: String)
   /// "playing", "paused", "stopped" or "off", for the Catty alert log.
   var keepAliveState: String { get }
 }
@@ -366,8 +371,9 @@ final class CattyBackgroundWork {
   }
 
   /// Returns what was obtained, for the Catty alert log.
-  func begin(title: String, subtitle: String) -> String {
+  func begin(title: String, subtitle: String, useLocation: Bool) -> String {
     end()
+    let location = useLocation ? "; location \(CattyLocationKeeper.shared.start())" : ""
     completed = 0
     var status = "ios<26"
     if #available(iOS 26.0, *) {
@@ -392,11 +398,11 @@ final class CattyBackgroundWork {
           work.progress.completedUnitCount = self.completed
           // The task keeps the app running now; without the keep-alive
           // audio, its Live Activity updates reach the Dynamic Island.
-          LiveActivityBridge.keepAliveAudio?.suspendForBackgroundWork(true)
+          LiveActivityBridge.keepAliveAudio?.setSuspended(true, reason: "task")
           work.expirationHandler = { [weak self, weak work] in
             if let self, self.task === work {
               self.task = nil
-              LiveActivityBridge.keepAliveAudio?.suspendForBackgroundWork(false)
+              LiveActivityBridge.keepAliveAudio?.setSuspended(false, reason: "task")
             }
             work?.setTaskCompleted(success: false)
           }
@@ -411,7 +417,7 @@ final class CattyBackgroundWork {
         do {
           try BGTaskScheduler.shared.submit(request)
           pendingIdentifier = identifier
-          return "continued"
+          return "continued" + location
         } catch {
           status = "submit: \(error.localizedDescription)"
           break
@@ -421,7 +427,7 @@ final class CattyBackgroundWork {
     fallback = UIApplication.shared.beginBackgroundTask(withName: "Catty") { [weak self] in
       self?.endFallback()
     }
-    return fallback == .invalid ? status : "\(status); background task"
+    return (fallback == .invalid ? status : "\(status); background task") + location
   }
 
   func progress(title: String, subtitle: String) {
@@ -445,7 +451,8 @@ final class CattyBackgroundWork {
     pendingEnd?.cancel()
     pendingEnd = nil
     pendingIdentifier = nil
-    LiveActivityBridge.keepAliveAudio?.suspendForBackgroundWork(false)
+    LiveActivityBridge.keepAliveAudio?.setSuspended(false, reason: "task")
+    CattyLocationKeeper.shared.stop()
     if #available(iOS 26.0, *), let work = task as? BGContinuedProcessingTask {
       work.progress.completedUnitCount = work.progress.totalUnitCount
       work.setTaskCompleted(success: true)
@@ -459,4 +466,93 @@ final class CattyBackgroundWork {
     UIApplication.shared.endBackgroundTask(fallback)
     fallback = .invalid
   }
+}
+
+/// Keeps the app running with low-accuracy background location while Catty
+/// works (opt-in). Unlike silent audio, an app running for location may
+/// update its Live Activity from the background. Updates must start in the
+/// foreground with "while using" permission; the system shows the location
+/// indicator. Locations are ignored.
+final class CattyLocationKeeper: NSObject, CLLocationManagerDelegate {
+  static let shared = CattyLocationKeeper()
+
+  private let manager = CLLocationManager()
+  private var running = false
+  private var permissionCompletions: [FlutterResult] = []
+
+  private override init() {
+    super.init()
+    manager.delegate = self
+    manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+    manager.distanceFilter = kCLDistanceFilterNone
+    manager.pausesLocationUpdatesAutomatically = false
+    manager.activityType = .other
+  }
+
+  private var authorization: CLAuthorizationStatus {
+    if #available(iOS 14.0, *) { return manager.authorizationStatus }
+    return CLLocationManager.authorizationStatus()
+  }
+
+  private var status: String {
+    switch authorization {
+    case .authorizedAlways, .authorizedWhenInUse: return "authorized"
+    case .denied: return "denied"
+    case .restricted: return "restricted"
+    case .notDetermined: return "undetermined"
+    @unknown default: return "unknown"
+    }
+  }
+
+  func requestPermission(completion: @escaping FlutterResult) {
+    guard authorization == .notDetermined else {
+      completion(status)
+      return
+    }
+    permissionCompletions.append(completion)
+    manager.requestWhenInUseAuthorization()
+  }
+
+  func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    authorizationChanged()
+  }
+
+  func locationManager(
+    _ manager: CLLocationManager,
+    didChangeAuthorization status: CLAuthorizationStatus
+  ) {
+    authorizationChanged()
+  }
+
+  private func authorizationChanged() {
+    guard authorization != .notDetermined else { return }
+    let completions = permissionCompletions
+    permissionCompletions.removeAll()
+    completions.forEach { $0(status) }
+  }
+
+  /// Answers "started", or why not ("denied", "undetermined", …).
+  func start() -> String {
+    guard status == "authorized" else { return status }
+    if !running {
+      running = true
+      manager.allowsBackgroundLocationUpdates = true
+      manager.showsBackgroundLocationIndicator = true
+      manager.startUpdatingLocation()
+    }
+    LiveActivityBridge.keepAliveAudio?.setSuspended(true, reason: "location")
+    return "started"
+  }
+
+  func stop() {
+    guard running else { return }
+    running = false
+    manager.stopUpdatingLocation()
+    manager.allowsBackgroundLocationUpdates = false
+    LiveActivityBridge.keepAliveAudio?.setSuspended(false, reason: "location")
+  }
+
+  func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
+
+  func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }

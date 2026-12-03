@@ -78,6 +78,7 @@ class AppSettings {
     this.aiIncludeTerminalContext = false,
     this.aiApprovalMode = 'readonly',
     this.aiBackgroundAlerts = true,
+    this.aiBackgroundLocation = false,
     this.autoSyncEnabled = false,
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
@@ -164,6 +165,7 @@ class AppSettings {
           ? json['aiApprovalMode'] as String
           : 'readonly',
       aiBackgroundAlerts: json['aiBackgroundAlerts'] != false,
+      aiBackgroundLocation: json['aiBackgroundLocation'] == true,
       autoSyncEnabled: json['autoSyncEnabled'] == true,
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
@@ -222,6 +224,11 @@ class AppSettings {
   /// Alert in the Dynamic Island (or a notification) when Catty finishes or
   /// waits for approval while the app is in the background.
   final bool aiBackgroundAlerts;
+
+  /// While Catty works, keep the app running with low-accuracy background
+  /// location instead of silent audio, so the Dynamic Island updates (iOS
+  /// drops Live Activity updates from background-audio apps).
+  final bool aiBackgroundLocation;
   final bool autoSyncEnabled;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
@@ -253,6 +260,7 @@ class AppSettings {
     bool? aiIncludeTerminalContext,
     String? aiApprovalMode,
     bool? aiBackgroundAlerts,
+    bool? aiBackgroundLocation,
     bool? autoSyncEnabled,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
@@ -293,6 +301,7 @@ class AppSettings {
             aiIncludeTerminalContext ?? this.aiIncludeTerminalContext,
         aiApprovalMode: aiApprovalMode ?? this.aiApprovalMode,
         aiBackgroundAlerts: aiBackgroundAlerts ?? this.aiBackgroundAlerts,
+        aiBackgroundLocation: aiBackgroundLocation ?? this.aiBackgroundLocation,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
@@ -325,6 +334,7 @@ class AppSettings {
         'aiIncludeTerminalContext': aiIncludeTerminalContext,
         'aiApprovalMode': aiApprovalMode,
         'aiBackgroundAlerts': aiBackgroundAlerts,
+        'aiBackgroundLocation': aiBackgroundLocation,
         'autoSyncEnabled': autoSyncEnabled,
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':

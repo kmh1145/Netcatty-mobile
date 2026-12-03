@@ -179,5 +179,13 @@ void main() {
           .aiBackgroundAlerts,
       isFalse,
     );
+    // Background location is opt-in and survives a save.
+    expect(const AppSettings().aiBackgroundLocation, isFalse);
+    expect(
+      AppSettings.fromJson(
+        const AppSettings(aiBackgroundLocation: true).toJson(),
+      ).aiBackgroundLocation,
+      isTrue,
+    );
   });
 }

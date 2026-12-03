@@ -701,6 +701,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .aiBackgroundAlerts,
                       onChanged: _setBackgroundAlerts,
                     ),
+                    SwitchListTile(
+                      key: const ValueKey('live-activity-catty-location'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const LText('Catty 处理时用定位保持后台'),
+                      subtitle: const LText(
+                        'iOS 会丢弃靠后台音频运行的 App 发出的灵动岛更新。开启后 Catty 处理期间改用低精度定位保持运行，灵动岛能在后台实时变成「待确认」「已回答」。需要定位权限，后台时状态栏会显示定位图标；不记录、不上传位置',
+                      ),
+                      value: ref
+                          .watch(settingsControllerProvider)
+                          .aiBackgroundLocation,
+                      onChanged: ref
+                              .watch(settingsControllerProvider)
+                              .aiBackgroundAlerts
+                          ? _setBackgroundLocation
+                          : null,
+                    ),
                   ],
                 ),
               ),
@@ -1186,6 +1202,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('Catty 空闲', 'none'),
     ('系统允许继续运行', 'continued'),
     ('只能再运行约 30 秒', 'limited'),
+    ('用定位保持运行', 'located'),
     ('已切到后台 / 剩余时间', 'alive'),
   ];
 
@@ -1212,6 +1229,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           .read(liveActivityControllerProvider)
           .requestNotificationPermission());
     }
+  }
+
+  Future<void> _setBackgroundLocation(bool value) async {
+    final current = await ref.read(vaultRepositoryProvider).loadSettings();
+    await ref
+        .read(settingsControllerProvider.notifier)
+        .update(current.copyWith(aiBackgroundLocation: value));
+    if (!value) return;
+    final status = await ref
+        .read(liveActivityControllerProvider)
+        .requestLocationPermission();
+    if (!mounted || status == 'authorized' || status == 'unsupported') return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: LText('没有定位权限：请在系统设置 → Netcatty → 位置里选择「使用 App 期间」'),
+      ),
+    );
   }
 
   Future<void> _setApprovalMode(AiApprovalMode mode) async {

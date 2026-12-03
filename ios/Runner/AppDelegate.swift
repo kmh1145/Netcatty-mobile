@@ -83,7 +83,7 @@ import UIKit
         }
         // PiP needs the playback session; Live Activity updates reach the
         // island while PiP runs anyway.
-        self.sshBackgroundAudioKeeper.suspendForBackgroundWork(false)
+        self.sshBackgroundAudioKeeper.releaseAllSuspensions()
         controller.start(
           arguments: arguments,
           sourceView: self.activeViewController()?.view
@@ -186,9 +186,10 @@ private final class SshBackgroundAudioKeeper: KeepAliveAudioControl {
 
   /// Whether the audio may stop while Catty's background task runs.
   var canSuspend: () -> Bool = { true }
-  /// Stopped while a continued-processing task keeps the app running (see
-  /// KeepAliveAudioControl).
-  private var suspended = false
+  /// Why the audio is stopped: Catty's continued-processing task or
+  /// background location keeps the app running (see KeepAliveAudioControl).
+  private var suspensions = Set<String>()
+  private var suspended: Bool { !suspensions.isEmpty }
   private var restoreTask: UIBackgroundTaskIdentifier = .invalid
   private var resumeAttempts = 0
 
@@ -299,18 +300,29 @@ private final class SshBackgroundAudioKeeper: KeepAliveAudioControl {
     return engine.isRunning ? "playing" : "stopped"
   }
 
-  func suspendForBackgroundWork(_ suspend: Bool) {
+  func setSuspended(_ suspend: Bool, reason: String) {
     if suspend {
-      guard !suspended, canSuspend() else { return }
-      suspended = true
+      guard !suspensions.contains(reason), canSuspend() else { return }
+      let wasSuspended = suspended
+      suspensions.insert(reason)
+      guard !wasSuspended else { return }
       engine.stop()
       let session = AVAudioSession.sharedInstance()
       try? session.setActive(false)
       try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
       return
     }
+    guard suspensions.remove(reason) != nil, !suspended else { return }
+    resumeAudio()
+  }
+
+  func releaseAllSuspensions() {
     guard suspended else { return }
-    suspended = false
+    suspensions.removeAll()
+    resumeAudio()
+  }
+
+  private func resumeAudio() {
     resumeAttempts = 0
     // Background time while the audio comes back, so iOS cannot suspend
     // the app in between and drop the SSH connections.

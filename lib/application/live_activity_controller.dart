@@ -198,8 +198,10 @@ class LiveActivityController {
     alertLog.value = [
       CattyAlertLog(DateTime.now(), event, outcome, detail),
       ...alertLog.value,
-    ].take(12).toList(growable: false);
+    ].take(_logSize).toList(growable: false);
   }
+
+  static const _logSize = 30;
 
   /// Catty's state from the chat sheet: `running`, `approval`, `done`,
   /// `failed` or `idle`. While the app is in the background the Dynamic
@@ -250,6 +252,8 @@ class LiveActivityController {
     final details = {
       'title': status.title,
       'subtitle': _showDetails ? _clip(status.body, 80) : '',
+      'location': _alertsOn &&
+          _ref.read(settingsControllerProvider).aiBackgroundLocation,
     };
     if (ongoing && !_working) {
       _working = true;
@@ -262,13 +266,14 @@ class LiveActivityController {
     }
   }
 
-  Future<void> _beginWork(Map<String, String> details) async {
+  Future<void> _beginWork(Map<String, Object> details) async {
     try {
       final result =
-          await _channel.invokeMethod<String>('cattyWorkBegin', details);
-      final continued = result == 'continued';
-      _record('work', continued ? 'continued' : 'limited',
-          continued ? '' : result ?? '');
+          await _channel.invokeMethod<String>('cattyWorkBegin', details) ?? '';
+      final outcome = result.contains('location started')
+          ? 'located'
+          : (result.startsWith('continued') ? 'continued' : 'limited');
+      _record('work', outcome, result == 'continued' ? '' : result);
     } on MissingPluginException {
       // Older iOS builds.
     } on PlatformException catch (error) {
@@ -308,7 +313,7 @@ class LiveActivityController {
     alertLog.value = [
       entry,
       ...(log.isNotEmpty && log.first.event == 'heartbeat' ? log.skip(1) : log),
-    ].take(12).toList(growable: false);
+    ].take(_logSize).toList(growable: false);
   }
 
   /// The app moved to the background (true) or came back (false). Reported
@@ -402,6 +407,21 @@ class LiveActivityController {
       _record(name, 'island_failed', reason);
     } on PlatformException catch (error) {
       _record(name, 'notification_off', '$reason; ${error.code}');
+    }
+  }
+
+  /// Asks for location permission (while using the app) for keeping the
+  /// app running with location while Catty works. Answers `authorized`,
+  /// `denied`, `restricted` or `unsupported`.
+  Future<String> requestLocationPermission() async {
+    if (_disposed || !_supported) return 'unsupported';
+    try {
+      return await _channel.invokeMethod<String>('requestLocation') ??
+          'unsupported';
+    } on MissingPluginException {
+      return 'unsupported';
+    } on PlatformException {
+      return 'unsupported';
     }
   }
 
