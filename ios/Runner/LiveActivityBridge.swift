@@ -326,7 +326,8 @@ enum CattyNotifications {
       content.title = arguments["title"] as? String ?? ""
       content.body = arguments["body"] as? String ?? ""
       // Silent when the Dynamic Island already played the alert sound.
-      content.sound = arguments["silent"] as? Bool == true ? nil : .default
+      let silent = arguments["silent"] as? Bool ?? false
+      content.sound = silent ? nil : UNNotificationSound.default
       if let session = arguments["sessionId"] as? String {
         content.userInfo = ["sessionId": session]
       }
