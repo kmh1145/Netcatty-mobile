@@ -1,4 +1,14 @@
 const englishTranslations = <String, String>{
+  '后台运行':
+      'Background work',
+  '后台仍在运行':
+      'Still running in background',
+  '系统允许继续运行':
+      'iOS allows it to keep running',
+  '只能再运行约 30 秒':
+      'Only about 30 s more',
+  '已切到后台 / 剩余时间':
+      'In background / time left',
   'Catty 提醒记录': 'Catty alert log',
   '还没有记录。Catty 回答、等待确认或切到后台时会记在这里':
       'Nothing yet. Entries appear when Catty replies, waits for approval or the app goes to the background',

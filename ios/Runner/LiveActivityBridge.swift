@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Flutter
 import Foundation
 import UIKit
@@ -33,6 +34,29 @@ enum LiveActivityBridge {
       case "clearNotifications":
         CattyNotifications.clear()
         result(nil)
+        return
+      case "cattyWorkBegin":
+        let arguments = call.arguments as? [String: Any] ?? [:]
+        result(CattyBackgroundWork.shared.begin(
+          title: arguments["title"] as? String ?? "Catty",
+          subtitle: arguments["subtitle"] as? String ?? ""
+        ))
+        return
+      case "cattyWorkProgress":
+        let arguments = call.arguments as? [String: Any] ?? [:]
+        CattyBackgroundWork.shared.progress(
+          title: arguments["title"] as? String ?? "Catty",
+          subtitle: arguments["subtitle"] as? String ?? ""
+        )
+        result(nil)
+        return
+      case "cattyWorkEnd":
+        CattyBackgroundWork.shared.end()
+        result(nil)
+        return
+      case "backgroundTimeRemaining":
+        let remaining = UIApplication.shared.backgroundTimeRemaining
+        result(remaining > 1e9 ? -1 : remaining)
         return
       default:
         break
@@ -278,5 +302,103 @@ enum CattyNotifications {
     let center = UNUserNotificationCenter.current()
     center.removeDeliveredNotifications(withIdentifiers: identifiers)
     center.removePendingNotificationRequests(withIdentifiers: identifiers)
+  }
+}
+
+/// Keeps the app running while Catty works after the user leaves the app.
+/// iOS no longer reliably keeps a silent-audio app alive, so a Catty run
+/// started in the foreground asks for a continued-processing task (iOS 26+,
+/// made for user-initiated work; the system shows its progress) and falls
+/// back to the usual ~30 s background task.
+final class CattyBackgroundWork {
+  static let shared = CattyBackgroundWork()
+
+  private var task: AnyObject?
+  private var pendingIdentifier: String?
+  private var fallback: UIBackgroundTaskIdentifier = .invalid
+  private var completed: Int64 = 0
+
+  /// `$(PRODUCT_BUNDLE_IDENTIFIER).catty.` from Info.plist, so a re-signed
+  /// app with another bundle id still uses the permitted prefix.
+  private var prefix: String {
+    let permitted = Bundle.main.object(
+      forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"
+    ) as? [String] ?? []
+    if let entry = permitted.first(where: { $0.hasSuffix(".catty.*") }) {
+      return String(entry.dropLast())
+    }
+    return "\(Bundle.main.bundleIdentifier ?? "app").catty."
+  }
+
+  /// Returns what was obtained, for the Catty alert log.
+  func begin(title: String, subtitle: String) -> String {
+    end()
+    completed = 0
+    var status = "ios<26"
+    if #available(iOS 26.0, *) {
+      let identifier = prefix + UUID().uuidString
+      let registered = BGTaskScheduler.shared.register(
+        forTaskWithIdentifier: identifier,
+        using: .main
+      ) { [weak self] task in
+        guard let self, let work = task as? BGContinuedProcessingTask,
+              self.pendingIdentifier == identifier else {
+          task.setTaskCompleted(success: true)
+          return
+        }
+        self.task = work
+        work.progress.totalUnitCount = 100
+        work.progress.completedUnitCount = self.completed
+        work.expirationHandler = { [weak self, weak work] in
+          if let self, self.task === work { self.task = nil }
+          work?.setTaskCompleted(success: false)
+        }
+      }
+      if registered {
+        let request = BGContinuedProcessingTaskRequest(
+          identifier: identifier,
+          title: title,
+          subtitle: subtitle
+        )
+        request.strategy = .fail
+        do {
+          try BGTaskScheduler.shared.submit(request)
+          pendingIdentifier = identifier
+          return "continued"
+        } catch {
+          status = "submit: \(error.localizedDescription)"
+        }
+      } else {
+        status = "register refused"
+      }
+    }
+    fallback = UIApplication.shared.beginBackgroundTask(withName: "Catty") { [weak self] in
+      self?.endFallback()
+    }
+    return fallback == .invalid ? status : "\(status); background task"
+  }
+
+  func progress(title: String, subtitle: String) {
+    completed = min(completed + 5, 95)
+    if #available(iOS 26.0, *), let work = task as? BGContinuedProcessingTask {
+      work.updateTitle(title, subtitle: subtitle)
+      work.progress.completedUnitCount = completed
+    }
+  }
+
+  func end() {
+    pendingIdentifier = nil
+    if #available(iOS 26.0, *), let work = task as? BGContinuedProcessingTask {
+      work.progress.completedUnitCount = work.progress.totalUnitCount
+      work.setTaskCompleted(success: true)
+    }
+    task = nil
+    endFallback()
+  }
+
+  private func endFallback() {
+    guard fallback != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(fallback)
+    fallback = .invalid
   }
 }

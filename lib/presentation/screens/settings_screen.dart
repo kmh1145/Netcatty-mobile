@@ -1179,6 +1179,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('切到后台', 'background'),
     ('回到 App', 'foreground'),
     ('测试提醒', 'test'),
+    ('后台运行', 'work'),
+    ('后台仍在运行', 'heartbeat'),
   ];
 
   static const _cattyOutcomeLabels = [
@@ -1193,6 +1195,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('Catty 处理中', 'running'),
     ('Catty 等待确认', 'approval'),
     ('Catty 空闲', 'none'),
+    ('系统允许继续运行', 'continued'),
+    ('只能再运行约 30 秒', 'limited'),
+    ('已切到后台 / 剩余时间', 'alive'),
   ];
 
   static String _label(List<(String, String)> labels, String code) {

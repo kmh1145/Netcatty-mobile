@@ -198,6 +198,7 @@ class LiveActivityController {
   /// for approval still shows it.
   void cattyStatus(CattyAlert status) {
     if (_disposed || !_supported) return;
+    _trackWork(status);
     final ongoing = status.kind == 'running' || status.kind == 'approval';
     final changed = _catty?.kind != status.kind;
     _catty = ongoing ? status : null;
@@ -227,12 +228,85 @@ class LiveActivityController {
     ));
   }
 
+  bool _working = false;
+  Timer? _heartbeat;
+  DateTime? _backgroundAt;
+
+  /// Asks iOS to keep the app running while Catty works (see
+  /// CattyBackgroundWork in LiveActivityBridge.swift) and reports progress.
+  void _trackWork(CattyAlert status) {
+    final ongoing = status.kind == 'running' || status.kind == 'approval';
+    final details = {'title': status.title, 'subtitle': _clip(status.body, 80)};
+    if (ongoing && !_working) {
+      _working = true;
+      unawaited(_beginWork(details));
+    } else if (ongoing) {
+      unawaited(_invokeQuietly('cattyWorkProgress', details));
+    } else if (_working) {
+      _working = false;
+      unawaited(_invokeQuietly('cattyWorkEnd'));
+    }
+  }
+
+  Future<void> _beginWork(Map<String, String> details) async {
+    try {
+      final result =
+          await _channel.invokeMethod<String>('cattyWorkBegin', details);
+      final continued = result == 'continued';
+      _record('work', continued ? 'continued' : 'limited',
+          continued ? '' : result ?? '');
+    } on MissingPluginException {
+      // Older iOS builds.
+    } on PlatformException catch (error) {
+      _record('work', 'limited', error.code);
+    }
+  }
+
+  /// While Catty works in the background, one log line (replaced every
+  /// 20 s) shows the app is still running and how much time iOS grants.
+  Future<void> _beat() async {
+    if (_disposed || !_background || _catty == null) return;
+    final since = _backgroundAt == null
+        ? 0
+        : DateTime.now().difference(_backgroundAt!).inSeconds;
+    var remaining = '';
+    try {
+      final value =
+          await _channel.invokeMethod<num>('backgroundTimeRemaining');
+      if (value != null) remaining = value < 0 ? '∞' : '${value.round()}s';
+    } on MissingPluginException {
+      // Older iOS builds.
+    } on PlatformException {
+      // Unknown.
+    }
+    final entry = CattyAlertLog(
+      DateTime.now(),
+      'heartbeat',
+      'alive',
+      '${since}s${remaining.isEmpty ? '' : ' / $remaining'}',
+    );
+    final log = alertLog.value;
+    alertLog.value = [
+      entry,
+      ...(log.isNotEmpty && log.first.event == 'heartbeat'
+          ? log.skip(1)
+          : log),
+    ].take(12).toList(growable: false);
+  }
+
   /// The app moved to the background (true) or came back (false). Reported
   /// both by Flutter's lifecycle and by iOS directly; repeats are ignored.
   void setBackground(bool background) {
     if (_disposed || !_supported || background == _background) return;
     _background = background;
+    _heartbeat?.cancel();
+    _heartbeat = null;
     if (background) {
+      _backgroundAt = DateTime.now();
+      _heartbeat = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => unawaited(_beat()),
+      );
       final catty = _catty;
       _record('background', catty?.kind ?? 'none');
       if (catty != null && _alertsOn) {
@@ -307,10 +381,10 @@ class LiveActivityController {
   Future<void> requestNotificationPermission() =>
       _invokeQuietly('requestNotifications');
 
-  Future<void> _invokeQuietly(String method) async {
+  Future<void> _invokeQuietly(String method, [Object? arguments]) async {
     if (_disposed || !_supported) return;
     try {
-      await _channel.invokeMethod<void>(method);
+      await _channel.invokeMethod<void>(method, arguments);
     } on MissingPluginException {
       // Older iOS builds.
     } on PlatformException {
@@ -378,6 +452,7 @@ class LiveActivityController {
     _disposed = true;
     _debounce?.cancel();
     _refresh?.cancel();
+    _heartbeat?.cancel();
     alertLog.dispose();
   }
 }
