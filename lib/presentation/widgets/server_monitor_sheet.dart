@@ -3,10 +3,13 @@ import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart
 
 import '../../domain/models/server_stats.dart';
 import '../../infrastructure/ssh/server_monitor_service.dart';
+import '../../infrastructure/ssh/server_network_service.dart';
 import '../../infrastructure/ssh/server_process_service.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
+import '../screens/network_connections_screen.dart';
 import '../screens/process_list_screen.dart';
 import 'host_system_icon.dart';
+import 'network_widgets.dart';
 import 'process_widgets.dart';
 import 'server_network_chart.dart';
 
@@ -24,6 +27,9 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   late final ProcessMonitor processes =
       widget.session.processMonitor ??= ProcessMonitor(widget.session);
   bool _watchingProcesses = false;
+  late final NetworkMonitor network =
+      widget.session.networkMonitor ??= NetworkMonitor(widget.session);
+  bool _watchingNetwork = false;
   final expanded = <String>{};
   ServerStats? get stats => monitor.stats;
   Object? get error => monitor.error;
@@ -41,6 +47,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   void dispose() {
     monitor.removeListener(_updated);
     if (_watchingProcesses) processes.removeListener(_updated);
+    if (_watchingNetwork) network.removeListener(_updated);
     super.dispose();
   }
 
@@ -61,13 +68,30 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   void _syncProcessWatch() {
     final wanted = widget.session.isSsh &&
         (expanded.contains('cpu') || expanded.contains('memory'));
-    if (wanted == _watchingProcesses) return;
-    _watchingProcesses = wanted;
-    if (wanted) {
-      processes.addListener(_updated);
-    } else {
-      processes.removeListener(_updated);
+    if (wanted != _watchingProcesses) {
+      _watchingProcesses = wanted;
+      if (wanted) {
+        processes.addListener(_updated);
+      } else {
+        processes.removeListener(_updated);
+      }
     }
+    // Connections are sampled only while the network details are open.
+    final wantNetwork = widget.session.isSsh && expanded.contains('network');
+    if (wantNetwork != _watchingNetwork) {
+      _watchingNetwork = wantNetwork;
+      if (wantNetwork) {
+        network.addListener(_updated);
+      } else {
+        network.removeListener(_updated);
+      }
+    }
+  }
+
+  void _openConnections() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => NetworkConnectionsScreen(session: widget.session),
+    ));
   }
 
   void _openProcesses(ProcessSort sort) {
@@ -311,7 +335,25 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                             Icon(Icons.remove,
                                 color: Theme.of(context).colorScheme.tertiary),
                             const LText('发送'),
+                            const Spacer(),
+                            if (widget.session.isSsh)
+                              TextButton.icon(
+                                key: const ValueKey('monitor-network-toggle'),
+                                onPressed: () => _toggle('network'),
+                                icon: Icon(expanded.contains('network')
+                                    ? Icons.expand_less
+                                    : Icons.expand_more),
+                                label: const LText('连接详情'),
+                              ),
                           ]),
+                          if (widget.session.isSsh)
+                            _animatedDetail(
+                              'network',
+                              NetworkTop(
+                                monitor: network,
+                                onShowAll: _openConnections,
+                              ),
+                            ),
                         ],
                       ),
                     ),

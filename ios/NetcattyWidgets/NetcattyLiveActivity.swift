@@ -44,7 +44,8 @@ private func alertSymbol(_ state: NetcattyActivityAttributes.ContentState) -> St
   switch state.alertKind {
   case "approval": return "exclamationmark.shield.fill"
   case "failed": return "xmark.octagon.fill"
-  default: return "sparkles"
+  case "running": return "sparkles"
+  default: return "checkmark.seal.fill"
   }
 }
 
@@ -53,6 +54,7 @@ private func alertShortLabel(_ state: NetcattyActivityAttributes.ContentState) -
   switch state.alertKind {
   case "approval": return english ? "Approve" : "待确认"
   case "failed": return english ? "Error" : "出错"
+  case "running": return english ? "Working" : "处理中"
   default: return english ? "Done" : "已回答"
   }
 }

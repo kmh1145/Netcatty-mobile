@@ -1,5 +1,6 @@
 import Flutter
 import Foundation
+import UIKit
 import UserNotifications
 #if canImport(ActivityKit)
 import ActivityKit
@@ -58,6 +59,23 @@ enum LiveActivityBridge {
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+    // Tell Dart about background / foreground directly, so Catty's state
+    // reaches the Dynamic Island even if a Flutter lifecycle event is missed.
+    let center = NotificationCenter.default
+    center.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { _ in
+      channel.invokeMethod("background", arguments: nil)
+    }
+    center.addObserver(
+      forName: UIApplication.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { _ in
+      channel.invokeMethod("foreground", arguments: nil)
     }
     if #available(iOS 16.2, *) {
       // Nothing is connected right after launch: drop activities left behind

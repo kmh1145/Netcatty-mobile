@@ -613,14 +613,15 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
             commandRunner: session.sshClient == null
                 ? null
                 : SshAgentCommandRunner(() => session.sshClient),
-            onBackgroundAlert: (kind, title, body) => unawaited(
-              ref.read(liveActivityControllerProvider).alert(CattyAlert(
+            onBackgroundAlert: (kind, title, body) {
+              if (!mounted) return;
+              ref.read(liveActivityControllerProvider).cattyStatus(CattyAlert(
                     kind: kind,
                     title: title,
                     body: body,
                     sessionId: session.id,
-                  )),
-            ),
+                  ));
+            },
             onApprovalModeChanged: (mode) async {
               final current = await repository.loadSettings();
               await ref.read(settingsControllerProvider.notifier).update(

@@ -561,11 +561,16 @@ void _agentTests() {
       expect(find.byKey(const ValueKey('ai-agent-step')), findsOneWidget);
       expect(find.text(allow ? 'exit 0' : '已拒绝'), findsOneWidget);
       expect(calls, 2);
-      // The host turns these into Dynamic Island alerts in the background.
-      expect(alerts, [
+      // The host turns these into Dynamic Island states and alerts.
+      expect(alerts.first, 'running|Catty 正在处理|restart nginx');
+      expect(alerts.where((alert) => !alert.startsWith('running|')), [
         'approval|Catty 等你确认命令|systemctl restart nginx',
         'done|Catty 已回答|$expected',
       ]);
+      if (allow) {
+        expect(alerts,
+            contains('running|Catty 正在执行命令|systemctl restart nginx'));
+      }
     });
   }
 

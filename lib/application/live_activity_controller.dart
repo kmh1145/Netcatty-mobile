@@ -34,6 +34,24 @@ class CattyAlert {
   final String sessionId;
 }
 
+/// One line of the Catty alert log shown in Settings → Dynamic Island, so a
+/// missing alert can be traced: what happened and what the app did.
+class CattyAlertLog {
+  const CattyAlertLog(this.time, this.event, this.outcome, [this.detail = '']);
+
+  final DateTime time;
+
+  /// `running`, `approval`, `done`, `failed`, `idle`, `background`,
+  /// `foreground` or `test`.
+  final String event;
+
+  /// `remembered` (app on screen), `disabled`, `island` (alert with sound),
+  /// `island_quiet`, `notified`, `notification_off`, `island_failed`,
+  /// `cleared` or `none`.
+  final String outcome;
+  final String detail;
+}
+
 /// Builds the payload sent to the iOS Live Activity, or null when no activity
 /// should be shown.
 Map<String, Object?>? buildLiveActivityPayload({
@@ -119,6 +137,19 @@ class LiveActivityController {
         schedule();
       }
     });
+    // iOS reports background / foreground itself as well, in case the
+    // Flutter lifecycle misses a transition.
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'background':
+          setBackground(true);
+        case 'foreground':
+          setBackground(false);
+      }
+    });
+    final state = WidgetsBinding.instance.lifecycleState;
+    _background =
+        state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
     // Clears an activity left over from a previous launch.
     schedule();
   }
@@ -135,50 +166,139 @@ class LiveActivityController {
   String? _lastSent;
   bool _sentEnd = false;
   bool _disposed = false;
+  /// What the Dynamic Island shows for Catty (only while in background).
   CattyAlert? _alert;
+
+  /// Catty's ongoing state (running / approval), shown on leaving the app.
+  CattyAlert? _catty;
+  bool _background = false;
 
   bool get _supported => !kIsWeb && Platform.isIOS;
 
-  /// Shows a Catty event in the Dynamic Island with sound, or as a
-  /// notification when no Live Activity is running. Ignored while the app is
-  /// on screen, where the chat itself shows it.
-  Future<void> alert(CattyAlert alert) async {
-    if (_disposed || !_supported) return;
-    if (!_ref.read(settingsControllerProvider).aiBackgroundAlerts) return;
-    final state = WidgetsBinding.instance.lifecycleState;
-    if (state == null ||
-        state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive) {
-      return;
-    }
-    _alert = alert;
-    _debounce?.cancel();
-    final shown = await _sync(force: true, ping: true);
-    if (!shown) {
-      try {
-        await _channel.invokeMethod<bool>('notify', {
-          'kind': alert.kind,
-          'title': alert.title,
-          'body': _clip(alert.body, 180),
-          'sessionId': alert.sessionId,
-        });
-      } on MissingPluginException {
-        // Older iOS builds.
-      } on PlatformException {
-        // Notifications are off.
-      }
-    }
+  bool get _alertsOn =>
+      _ref.read(settingsControllerProvider).aiBackgroundAlerts;
+
+  /// Recent Catty alert events, newest first.
+  final alertLog = ValueNotifier<List<CattyAlertLog>>(const []);
+  String _lastSyncError = '';
+
+  void _record(String event, String outcome, [String detail = '']) {
+    alertLog.value = [
+      CattyAlertLog(DateTime.now(), event, outcome, detail),
+      ...alertLog.value,
+    ].take(12).toList(growable: false);
   }
 
-  /// Back in the app: the Dynamic Island returns to the session view and
-  /// delivered Catty notifications are removed.
-  void clearAlert() {
+  /// Catty's state from the chat sheet: `running`, `approval`, `done`,
+  /// `failed` or `idle`. While the app is in the background the Dynamic
+  /// Island shows it; `approval`, `done` and `failed` expand it with a sound
+  /// (or post a notification when no Live Activity runs). In the foreground
+  /// it is only remembered, so leaving the app while Catty works or waits
+  /// for approval still shows it.
+  void cattyStatus(CattyAlert status) {
     if (_disposed || !_supported) return;
+    final ongoing = status.kind == 'running' || status.kind == 'approval';
+    final changed = _catty?.kind != status.kind;
+    _catty = ongoing ? status : null;
+    if (!_alertsOn) {
+      if (changed) _record(status.kind, 'disabled');
+      return;
+    }
+    if (!_background) {
+      // Running updates are frequent; log only changes of state.
+      if (changed && status.kind != 'idle') {
+        _record(status.kind, 'remembered');
+      }
+      return;
+    }
+    if (status.kind == 'idle') {
+      if (_alert != null) {
+        _alert = null;
+        schedule();
+      }
+      _record('idle', 'cleared');
+      return;
+    }
+    unawaited(_show(
+      status,
+      ping: status.kind != 'running',
+      log: changed || status.kind != 'running',
+    ));
+  }
+
+  /// The app moved to the background (true) or came back (false). Reported
+  /// both by Flutter's lifecycle and by iOS directly; repeats are ignored.
+  void setBackground(bool background) {
+    if (_disposed || !_supported || background == _background) return;
+    _background = background;
+    if (background) {
+      final catty = _catty;
+      _record('background', catty?.kind ?? 'none');
+      if (catty != null && _alertsOn) {
+        unawaited(_show(catty, ping: catty.kind == 'approval'));
+      }
+      return;
+    }
+    _record('foreground', 'cleared');
+    // Back in the app: the island returns to the session view and
+    // delivered Catty notifications are removed.
     if (_alert != null) {
       _alert = null;
       schedule();
     }
     unawaited(_invokeQuietly('clearNotifications'));
+  }
+
+  /// Settings test: alerts after five seconds, enough to leave the app.
+  Future<void> testAlert(CattyAlert alert) async {
+    if (_disposed || !_supported) return;
+    await Future<void>.delayed(const Duration(seconds: 5));
+    await _show(alert, ping: true, event: 'test');
+    if (!_background && _alert == alert) {
+      // Still in the app: do not leave the test in the island.
+      _alert = null;
+      schedule();
+    }
+  }
+
+  Future<void> _show(
+    CattyAlert alert, {
+    required bool ping,
+    String? event,
+    bool log = true,
+  }) async {
+    if (_disposed) return;
+    final name = event ?? alert.kind;
+    _alert = alert;
+    _debounce?.cancel();
+    _lastSyncError = '';
+    final shown = await _sync(force: true, ping: ping);
+    if (shown) {
+      if (log) _record(name, ping ? 'island' : 'island_quiet');
+      return;
+    }
+    final reason = _lastSyncError.isEmpty
+        ? (_ref.read(settingsControllerProvider).liveActivityEnabled
+            ? 'no activity'
+            : 'live activity off')
+        : _lastSyncError;
+    if (!ping) {
+      if (log) _record(name, 'island_failed', reason);
+      return;
+    }
+    try {
+      final posted = await _channel.invokeMethod<bool>('notify', {
+        'kind': alert.kind,
+        'title': alert.title,
+        'body': _clip(alert.body, 180),
+        'sessionId': alert.sessionId,
+      });
+      _record(name, posted == true ? 'notified' : 'notification_off', reason);
+    } on MissingPluginException {
+      _record(name, 'island_failed', reason);
+    } on PlatformException catch (error) {
+      _record(name, 'notification_off', '$reason; ${error.code}');
+    }
   }
 
   /// Asks once for notification permission, used when Live Activities are
@@ -243,10 +363,12 @@ class LiveActivityController {
     } on MissingPluginException {
       // Older iOS builds without the widget extension.
       return false;
-    } on PlatformException {
+    } on PlatformException catch (error) {
       // ActivityKit refused (disabled in Settings, or requested while the app
       // was in the background); the next change retries.
       _lastSent = null;
+      _lastSyncError = [error.code, if (error.message != null) error.message]
+          .join(': ');
       return false;
     }
   }
@@ -255,5 +377,6 @@ class LiveActivityController {
     _disposed = true;
     _debounce?.cancel();
     _refresh?.cancel();
+    alertLog.dispose();
   }
 }

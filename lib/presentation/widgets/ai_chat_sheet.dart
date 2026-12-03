@@ -64,9 +64,9 @@ class AiChatSheet extends StatefulWidget {
   final AgentCommandRunner? commandRunner;
   final Future<void> Function(String mode)? onApprovalModeChanged;
 
-  /// Catty finished (`done`), failed (`failed`) or waits for approval
-  /// (`approval`). The host shows it in the Dynamic Island when the app is
-  /// in the background and ignores it otherwise.
+  /// Catty's state for the Dynamic Island: `running`, `approval` (waits for
+  /// the user), `done`, `failed`, or `idle` (stopped or closed). The host
+  /// tracks it and shows it once the app is in the background.
   final void Function(String kind, String title, String body)?
       onBackgroundAlert;
 
@@ -75,6 +75,9 @@ class AiChatSheet extends StatefulWidget {
 }
 
 class _AiChatSheetState extends State<AiChatSheet> {
+  /// Last command reported to the Dynamic Island, so each step is sent once.
+  String? _reportedCommand;
+
   late final List<AiChatMessage> _messages;
   late String _selectedModel;
   late String _selectedReasoningEffort;
@@ -175,6 +178,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
 
   @override
   void dispose() {
+    if (_sending) widget.onBackgroundAlert?.call('idle', '', '');
     _decide(false);
     _operation?.cancel();
     _progressTimer?.cancel();
@@ -208,6 +212,9 @@ class _AiChatSheetState extends State<AiChatSheet> {
         _input.clear();
       });
       _notifyMessagesChanged();
+      final working = localized('Catty 正在处理');
+      widget.onBackgroundAlert
+          ?.call('running', working, _alertPreview(prompt));
       Future<AiChatMessage> suggest() => widget.service.sendMessage(
             request: _filter(prompt),
             history: history,
@@ -254,7 +261,9 @@ class _AiChatSheetState extends State<AiChatSheet> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
-      if (error is! AiCancelled) {
+      if (error is AiCancelled) {
+        widget.onBackgroundAlert?.call('idle', '', '');
+      } else {
         final failed = localized('Catty 出错了');
         widget.onBackgroundAlert
             ?.call('failed', failed, _alertPreview('$error'));
@@ -294,6 +303,14 @@ class _AiChatSheetState extends State<AiChatSheet> {
         if (!mounted || token.isCancelled) return;
         setState(() => _liveSteps = steps);
         _scrollToBottom();
+        final last = steps.isEmpty ? null : steps.last;
+        if (last != null &&
+            last.status == AiAgentStepStatus.running &&
+            last.command != _reportedCommand) {
+          _reportedCommand = last.command;
+          final running = localized('Catty 正在执行命令');
+          widget.onBackgroundAlert?.call('running', running, last.command);
+        }
       },
       readTerminal: () =>
           _includeContext ? (_contextOverride ?? widget.terminalContext()) : '',
@@ -358,6 +375,10 @@ class _AiChatSheetState extends State<AiChatSheet> {
       decision.future,
       token.whenCancelled.then((_) => false),
     ]);
+    if (!token.isCancelled) {
+      final working = localized('Catty 正在处理');
+      widget.onBackgroundAlert?.call('running', working, '');
+    }
     if (mounted) {
       setState(() {
         _awaitingStep = null;
