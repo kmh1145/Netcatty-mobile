@@ -166,6 +166,7 @@ class LiveActivityController {
   String? _lastSent;
   bool _sentEnd = false;
   bool _disposed = false;
+
   /// What the Dynamic Island shows for Catty (only while in background).
   CattyAlert? _alert;
 
@@ -367,8 +368,8 @@ class LiveActivityController {
       // ActivityKit refused (disabled in Settings, or requested while the app
       // was in the background); the next change retries.
       _lastSent = null;
-      _lastSyncError = [error.code, if (error.message != null) error.message]
-          .join(': ');
+      _lastSyncError =
+          [error.code, if (error.message != null) error.message].join(': ');
       return false;
     }
   }

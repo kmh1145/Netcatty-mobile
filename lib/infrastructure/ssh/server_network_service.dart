@@ -101,7 +101,8 @@ class NetworkSnapshot {
   List<NetworkGroup> byPort() {
     final groups = <String, NetworkGroup>{};
     for (final connection in connections) {
-      final key = '${connection.inbound ? 'in' : 'out'}:${connection.servicePort}';
+      final key =
+          '${connection.inbound ? 'in' : 'out'}:${connection.servicePort}';
       final group = groups.putIfAbsent(
         key,
         () => NetworkGroup(
@@ -191,9 +192,8 @@ class NetworkMonitor extends ChangeNotifier {
       if (!_stopped) {
         notifyListeners();
         _timer?.cancel();
-        _timer = hasListeners
-            ? Timer(interval, () => unawaited(refresh()))
-            : null;
+        _timer =
+            hasListeners ? Timer(interval, () => unawaited(refresh())) : null;
       }
     }
   }

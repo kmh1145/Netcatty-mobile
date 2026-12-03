@@ -568,8 +568,8 @@ void _agentTests() {
         'done|Catty 已回答|$expected',
       ]);
       if (allow) {
-        expect(alerts,
-            contains('running|Catty 正在执行命令|systemctl restart nginx'));
+        expect(
+            alerts, contains('running|Catty 正在执行命令|systemctl restart nginx'));
       }
     });
   }

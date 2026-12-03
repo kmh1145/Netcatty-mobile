@@ -213,8 +213,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
       });
       _notifyMessagesChanged();
       final working = localized('Catty 正在处理');
-      widget.onBackgroundAlert
-          ?.call('running', working, _alertPreview(prompt));
+      widget.onBackgroundAlert?.call('running', working, _alertPreview(prompt));
       Future<AiChatMessage> suggest() => widget.service.sendMessage(
             request: _filter(prompt),
             history: history,

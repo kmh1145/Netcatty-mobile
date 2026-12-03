@@ -1,102 +1,57 @@
 const englishTranslations = <String, String>{
-  'Catty 提醒记录':
-      'Catty alert log',
+  'Catty 提醒记录': 'Catty alert log',
   '还没有记录。Catty 回答、等待确认或切到后台时会记在这里':
       'Nothing yet. Entries appear when Catty replies, waits for approval or the app goes to the background',
-  'Catty 处理中':
-      'Catty working',
-  '等待确认命令':
-      'Waiting for approval',
-  'Catty 出错':
-      'Catty failed',
-  'Catty 已停止':
-      'Catty stopped',
-  '切到后台':
-      'App to background',
-  '回到 App':
-      'Back in the app',
-  '测试提醒':
-      'Test alert',
-  '在前台，已记下':
-      'App on screen, remembered',
-  '后台提醒已关闭':
-      'Background alerts are off',
-  '已在灵动岛提醒':
-      'Alerted in the Dynamic Island',
-  '灵动岛已更新':
-      'Dynamic Island updated',
-  '已发系统通知':
-      'Notification sent',
-  '灵动岛不可用，通知也未授权':
-      'No Dynamic Island and notifications not allowed',
-  '灵动岛更新失败':
-      'Dynamic Island update failed',
-  '已清除提醒':
-      'Alert cleared',
-  'Catty 等待确认':
-      'Catty waiting for approval',
-  'Catty 空闲':
-      'Catty idle',
-  '连接数':
-      'Connections',
-  '连接明细':
-      'Connections',
-  '来源':
-      'Peers',
-  '这些连接已经断开':
-      'These connections have closed',
-  '长按一条连接可复制对端 IP':
-      'Long-press a connection to copy the remote IP',
+  'Catty 处理中': 'Catty working',
+  '等待确认命令': 'Waiting for approval',
+  'Catty 出错': 'Catty failed',
+  'Catty 已停止': 'Catty stopped',
+  '切到后台': 'App to background',
+  '回到 App': 'Back in the app',
+  '测试提醒': 'Test alert',
+  '在前台，已记下': 'App on screen, remembered',
+  '后台提醒已关闭': 'Background alerts are off',
+  '已在灵动岛提醒': 'Alerted in the Dynamic Island',
+  '灵动岛已更新': 'Dynamic Island updated',
+  '已发系统通知': 'Notification sent',
+  '灵动岛不可用，通知也未授权': 'No Dynamic Island and notifications not allowed',
+  '灵动岛更新失败': 'Dynamic Island update failed',
+  '已清除提醒': 'Alert cleared',
+  'Catty 等待确认': 'Catty waiting for approval',
+  'Catty 空闲': 'Catty idle',
+  '连接数': 'Connections',
+  '连接明细': 'Connections',
+  '来源': 'Peers',
+  '这些连接已经断开': 'These connections have closed',
+  '长按一条连接可复制对端 IP': 'Long-press a connection to copy the remote IP',
   '服务器没有 ss 命令（iproute2），无法读取连接详情':
       'The server has no ss command (iproute2), so connection details are unavailable',
-  '吞吐最高的端口':
-      'Busiest ports',
-  '连接最多的端口':
-      'Ports with the most connections',
-  '全部连接':
-      'All connections',
-  '没有已建立的 TCP 连接':
-      'No established TCP connections',
-  '吞吐最高的来源 IP':
-      'Busiest remote IPs',
-  '连接最多的来源 IP':
-      'Remote IPs with the most connections',
+  '吞吐最高的端口': 'Busiest ports',
+  '连接最多的端口': 'Ports with the most connections',
+  '全部连接': 'All connections',
+  '没有已建立的 TCP 连接': 'No established TCP connections',
+  '吞吐最高的来源 IP': 'Busiest remote IPs',
+  '连接最多的来源 IP': 'Remote IPs with the most connections',
   '这台服务器的 ss 不提供每条连接的字节数，只能按连接数排序':
       'This server\'s ss reports no per-connection byte counts, so entries are sorted by connection count',
-  'TCP 连接':
-      'TCP connections',
-  '监听端口':
-      'Listening ports',
-  '没有匹配的连接':
-      'No matching connections',
-  '网络连接':
-      'Network connections',
-  '来源 IP':
-      'Remote IPs',
-  '搜索 IP、端口或进程':
-      'Search IP, port or process',
-  '只能显示连接数':
-      'Connection counts only',
-  '网络连接仅支持 SSH 连接':
-      'Network connections need an SSH connection',
-  '读取网络连接超时':
-      'Reading network connections timed out',
-  '连接详情':
-      'Connections',
-  'Catty 正在处理':
-      'Catty is working',
-  'Catty 正在执行命令':
-      'Catty is running a command',
-  'Catty 提醒测试':
-      'Catty alert test',
+  'TCP 连接': 'TCP connections',
+  '监听端口': 'Listening ports',
+  '没有匹配的连接': 'No matching connections',
+  '网络连接': 'Network connections',
+  '来源 IP': 'Remote IPs',
+  '搜索 IP、端口或进程': 'Search IP, port or process',
+  '只能显示连接数': 'Connection counts only',
+  '网络连接仅支持 SSH 连接': 'Network connections need an SSH connection',
+  '读取网络连接超时': 'Reading network connections timed out',
+  '连接详情': 'Connections',
+  'Catty 正在处理': 'Catty is working',
+  'Catty 正在执行命令': 'Catty is running a command',
+  'Catty 提醒测试': 'Catty alert test',
   '先连接一台服务器，点这里后 5 秒内切到后台，灵动岛应弹出提醒':
       'Connect to a server first, tap here and leave the app within 5 seconds; the Dynamic Island should show an alert',
-  '测试 Catty 提醒':
-      'Test Catty alert',
-  '看到这条说明灵动岛提醒正常':
-      'If you can see this, Dynamic Island alerts work',
-  '请在 5 秒内切到后台':
-      'Leave the app within 5 seconds',
+  '测试 Catty 提醒': 'Test Catty alert',
+  '看到这条说明灵动岛提醒正常': 'If you can see this, Dynamic Island alerts work',
+  '请在 5 秒内切到后台': 'Leave the app within 5 seconds',
   'CPU 为启动以来平均值': 'CPU is averaged since start',
   'CPU 为进程启动以来的平均占用': 'CPU is the average since each process started',
   'CPU 占用最高的进程': 'Top processes by CPU',
