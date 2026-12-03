@@ -1,6 +1,5 @@
 const englishTranslations = <String, String>{
-  '灵动岛已更新（保活音频已暂停）':
-      'Dynamic Island updated (keep-alive audio paused)',
+  '灵动岛已更新（保活音频已暂停）': 'Dynamic Island updated (keep-alive audio paused)',
   '已在灵动岛提醒，另发静音通知': 'Shown in the Dynamic Island, plus a silent notification',
   '切到后台后，Catty 回答完成、出错或等你确认命令时，在灵动岛和系统通知里提醒你':
       'While the app is in the background, Catty tells you in the Dynamic Island and with a notification when it replies, fails or needs approval',
