@@ -271,8 +271,7 @@ class LiveActivityController {
         : DateTime.now().difference(_backgroundAt!).inSeconds;
     var remaining = '';
     try {
-      final value =
-          await _channel.invokeMethod<num>('backgroundTimeRemaining');
+      final value = await _channel.invokeMethod<num>('backgroundTimeRemaining');
       if (value != null) remaining = value < 0 ? '∞' : '${value.round()}s';
     } on MissingPluginException {
       // Older iOS builds.
@@ -288,9 +287,7 @@ class LiveActivityController {
     final log = alertLog.value;
     alertLog.value = [
       entry,
-      ...(log.isNotEmpty && log.first.event == 'heartbeat'
-          ? log.skip(1)
-          : log),
+      ...(log.isNotEmpty && log.first.event == 'heartbeat' ? log.skip(1) : log),
     ].take(12).toList(growable: false);
   }
 
