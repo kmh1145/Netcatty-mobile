@@ -190,6 +190,10 @@ class LiveActivityController {
   final alertLog = ValueNotifier<List<CattyAlertLog>>(const []);
   String _lastSyncError = '';
 
+  /// Whether the last update paused the keep-alive audio so iOS applies it
+  /// (see LiveActivityAudioYield in LiveActivityBridge.swift).
+  bool _lastPaused = false;
+
   void _record(String event, String outcome, [String detail = '']) {
     alertLog.value = [
       CattyAlertLog(DateTime.now(), event, outcome, detail),
@@ -280,9 +284,11 @@ class LiveActivityController {
         ? 0
         : DateTime.now().difference(_backgroundAt!).inSeconds;
     var remaining = '';
+    var audio = '';
     try {
       final value = await _channel.invokeMethod<num>('backgroundTimeRemaining');
       if (value != null) remaining = value < 0 ? '∞' : '${value.round()}s';
+      audio = await _channel.invokeMethod<String>('keepAliveAudio') ?? '';
     } on MissingPluginException {
       // Older iOS builds.
     } on PlatformException {
@@ -292,7 +298,11 @@ class LiveActivityController {
       DateTime.now(),
       'heartbeat',
       'alive',
-      '${since}s${remaining.isEmpty ? '' : ' / $remaining'}',
+      [
+        '${since}s',
+        if (remaining.isNotEmpty) remaining,
+        if (audio.isNotEmpty) 'audio $audio',
+      ].join(' / '),
     );
     final log = alertLog.value;
     alertLog.value = [
@@ -343,16 +353,23 @@ class LiveActivityController {
     _debounce?.cancel();
     _lastSyncError = '';
     final shown = await _sync(force: true, ping: ping);
+    final paused = shown && _lastPaused;
     // iOS ignores Live Activity updates from an app kept running by
-    // background audio once it has been in the background for a moment;
-    // only updates made while leaving the app reach the Dynamic Island.
-    // Later alerts therefore also go out as notifications.
+    // background audio, so in the background the audio pauses around each
+    // update. Whether iOS applied it cannot be checked, so alerts later in
+    // the background also go out as notifications: silent when the island
+    // already played the sound.
     final since = _backgroundAt == null
         ? Duration.zero
         : DateTime.now().difference(_backgroundAt!);
     final late = _background && since > const Duration(seconds: 3);
     if (shown && !(ping && late)) {
-      if (log) _record(name, ping ? 'island' : 'island_quiet');
+      if (log) {
+        _record(
+          name,
+          ping ? 'island' : (paused ? 'island_paused' : 'island_quiet'),
+        );
+      }
       return;
     }
     final reason = _lastSyncError.isEmpty
@@ -370,11 +387,14 @@ class LiveActivityController {
         'title': alert.title,
         'body': _showDetails ? _clip(alert.body, 180) : '',
         'sessionId': alert.sessionId,
+        'silent': paused,
       });
       _record(
         name,
         posted == true
-            ? (shown ? 'island_notified' : 'notified')
+            ? (paused
+                ? 'island_paused_notified'
+                : (shown ? 'island_notified' : 'notified'))
             : 'notification_off',
         shown ? '' : reason,
       );
@@ -437,12 +457,18 @@ class LiveActivityController {
         (_) => unawaited(_sync(force: true)),
       );
       final encoded = jsonEncode(payload);
-      if (!force && encoded == _lastSent) return true;
+      final changed = encoded != _lastSent;
+      _lastPaused = false;
+      if (!force && !changed) return true;
       _lastSent = encoded;
-      await _channel.invokeMethod<void>(
-        'sync',
-        ping ? {...payload, 'alert': true} : payload,
-      );
+      // In the background only real changes pause the keep-alive audio,
+      // not the periodic refresh.
+      final reply = await _channel.invokeMethod<Object?>('sync', {
+        ...payload,
+        if (ping) 'alert': true,
+        if (_background && (ping || changed)) 'yieldAudio': true,
+      });
+      _lastPaused = reply == 'yielded';
       return true;
     } on MissingPluginException {
       // Older iOS builds without the widget extension.

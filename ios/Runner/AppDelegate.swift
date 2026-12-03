@@ -45,6 +45,12 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+    // Terminal PiP needs the audio session active; Live Activity updates
+    // reach the island while PiP runs anyway.
+    sshBackgroundAudioKeeper.canYield = { [weak self] in
+      self?.isTerminalPictureInPictureActive != true
+    }
+    LiveActivityBridge.audioYield = sshBackgroundAudioKeeper
     liveActivityChannel = LiveActivityBridge.register(
       messenger: engineBridge.applicationRegistrar.messenger()
     )
@@ -169,11 +175,20 @@ import UIKit
   }
 }
 
-private final class SshBackgroundAudioKeeper {
+private final class SshBackgroundAudioKeeper: LiveActivityAudioYield {
   private var engine = AVAudioEngine()
   private var sourceNode: AVAudioSourceNode?
   private var desiredActive = false
   private var observers: [NSObjectProtocol] = []
+
+  /// Whether the audio may step aside for a Live Activity update.
+  var canYield: () -> Bool = { true }
+  /// Paused for Live Activity updates (see LiveActivityAudioYield).
+  private var yielding = false
+  private var yieldHolds = 0
+  private var yieldTask: UIBackgroundTaskIdentifier = .invalid
+  private var resumeWork: DispatchWorkItem?
+  private var resumeAttempts = 0
 
   init() {
     let center = NotificationCenter.default
@@ -229,7 +244,7 @@ private final class SshBackgroundAudioKeeper {
   }
 
   private func start() {
-    guard desiredActive else { return }
+    guard desiredActive, !yielding else { return }
     let session = AVAudioSession.sharedInstance()
     do {
       try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -272,6 +287,101 @@ private final class SshBackgroundAudioKeeper {
         options: [.notifyOthersOnDeactivation]
       )
     }
+  }
+
+  // MARK: Live Activity updates
+
+  var keepAliveState: String {
+    if !desiredActive { return "off" }
+    if yielding { return "paused" }
+    return engine.isRunning ? "playing" : "stopped"
+  }
+
+  func pauseForLiveActivity() -> Bool {
+    guard desiredActive, canYield(),
+          UIApplication.shared.applicationState != .active else { return false }
+    if yielding {
+      resumeWork?.cancel()
+      resumeWork = nil
+      yieldHolds += 1
+      return true
+    }
+    guard engine.isRunning else { return false }
+    // Without background time the app would be suspended once the audio
+    // stops, dropping the SSH connections: then keep the audio instead.
+    if yieldTask == .invalid {
+      yieldTask = UIApplication.shared.beginBackgroundTask(
+        withName: "Update the Dynamic Island"
+      ) { [weak self] in
+        self?.expireYield()
+      }
+    }
+    guard yieldTask != .invalid else { return false }
+    resumeWork?.cancel()
+    resumeWork = nil
+    yielding = true
+    yieldHolds = 1
+    resumeAttempts = 0
+    engine.stop()
+    let session = AVAudioSession.sharedInstance()
+    try? session.setActive(false)
+    try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+    return true
+  }
+
+  func resumeAfterLiveActivity() {
+    guard yielding, yieldHolds > 0 else { return }
+    yieldHolds -= 1
+    guard yieldHolds == 0 else { return }
+    // Leave ActivityKit a moment to apply the update before audio returns;
+    // updates arriving meanwhile reuse the pause.
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.resumeWork = nil
+      self.yielding = false
+      self.restoreAfterYield()
+    }
+    resumeWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+  }
+
+  /// Restarts the silent audio, retrying for a few seconds, and only then
+  /// gives back the background time.
+  private func restoreAfterYield() {
+    guard !yielding else { return }
+    if desiredActive && !engine.isRunning {
+      if resumeAttempts >= 2 {
+        engine.stop()
+        engine = AVAudioEngine()
+        sourceNode = nil
+      }
+      start()
+    }
+    if !desiredActive || engine.isRunning || resumeAttempts >= 6 {
+      endYieldTask()
+      return
+    }
+    resumeAttempts += 1
+    DispatchQueue.main.asyncAfter(
+      deadline: .now() + 0.5 * Double(resumeAttempts)
+    ) { [weak self] in
+      self?.restoreAfterYield()
+    }
+  }
+
+  private func expireYield() {
+    resumeWork?.cancel()
+    resumeWork = nil
+    yielding = false
+    yieldHolds = 0
+    start()
+    endYieldTask()
+  }
+
+  private func endYieldTask() {
+    guard yieldTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(yieldTask)
+    yieldTask = .invalid
   }
 
   private func rebuildAndResume() {

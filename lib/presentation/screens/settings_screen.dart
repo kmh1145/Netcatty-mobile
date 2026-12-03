@@ -694,7 +694,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 后台提醒'),
                       subtitle: const LText(
-                        '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：刚切走时在灵动岛显示，之后用系统通知（iOS 不允许后台 App 随时更新灵动岛）',
+                        '切到后台后，Catty 回答完成、出错或等你确认命令时，在灵动岛和系统通知里提醒你',
                       ),
                       value: ref
                           .watch(settingsControllerProvider)
@@ -1177,6 +1177,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('已发系统通知', 'notified'),
     ('灵动岛不可用，通知也未授权', 'notification_off'),
     ('已发系统通知（灵动岛在后台不会更新）', 'island_notified'),
+    ('灵动岛已更新（临时暂停保活音频）', 'island_paused'),
+    ('已在灵动岛提醒，另发静音通知', 'island_paused_notified'),
     ('灵动岛更新失败', 'island_failed'),
     ('已清除提醒', 'cleared'),
     ('Catty 处理中', 'running'),

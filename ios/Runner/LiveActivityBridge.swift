@@ -15,6 +15,9 @@ import ActivityKit
 ///   notify(…)     – Catty alert as a notification when no activity runs
 ///   requestNotifications() / clearNotifications()
 enum LiveActivityBridge {
+  /// The SSH keep-alive audio (AppDelegate.swift).
+  static weak var audioYield: LiveActivityAudioYield?
+
   static func register(messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(
       name: "app.netcatty.mobile/live_activity",
@@ -58,6 +61,9 @@ enum LiveActivityBridge {
         let remaining = UIApplication.shared.backgroundTimeRemaining
         result(remaining > 1e9 ? -1 : remaining)
         return
+      case "keepAliveAudio":
+        result(LiveActivityBridge.audioYield?.keepAliveState ?? "none")
+        return
       default:
         break
       }
@@ -73,8 +79,14 @@ enum LiveActivityBridge {
         }
         let state = NetcattyLiveActivityManager.contentState(from: arguments)
         let alert = (arguments["alert"] as? Bool ?? false) && !state.alertKind.isEmpty
+        let yieldAudio = arguments["yieldAudio"] as? Bool ?? false
         Task { @MainActor in
-          NetcattyLiveActivityManager.shared.sync(state, alert: alert, completion: result)
+          NetcattyLiveActivityManager.shared.sync(
+            state,
+            alert: alert,
+            yieldAudio: yieldAudio,
+            completion: result
+          )
         }
       case "end":
         Task { @MainActor in
@@ -176,9 +188,12 @@ final class NetcattyLiveActivityManager {
     )
   }
 
+  /// Answers nil, or "yielded" when the keep-alive audio was paused for the
+  /// update (see LiveActivityAudioYield).
   func sync(
     _ state: NetcattyActivityAttributes.ContentState,
     alert: Bool = false,
+    yieldAudio: Bool = false,
     completion: @escaping FlutterResult
   ) {
     enqueue { [weak self] in
@@ -188,6 +203,15 @@ final class NetcattyLiveActivityManager {
         staleDate: Date().addingTimeInterval(Self.staleAfter)
       )
       if let activity = self.liveActivity() {
+        let audio = LiveActivityBridge.audioYield
+        let yielded = yieldAudio && (audio?.pauseForLiveActivity() ?? false)
+        if yielded {
+          // Give iOS a moment to notice that the audio stopped.
+          try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        defer {
+          if yielded { audio?.resumeAfterLiveActivity() }
+        }
         if alert {
           // Expands the Dynamic Island (or lights the Lock Screen) with sound.
           let configuration = AlertConfiguration(
@@ -199,7 +223,7 @@ final class NetcattyLiveActivityManager {
         } else {
           await activity.update(content)
         }
-        completion(nil)
+        completion(yielded ? "yielded" : nil)
         return
       }
       if alert {
@@ -257,9 +281,29 @@ final class NetcattyLiveActivityManager {
   }
 }
 
-/// Catty alerts as local notifications, for when no Live Activity runs
-/// (turned off, or older iOS). Never prompts by itself: permission is asked
-/// for while the app is in the foreground.
+/// Implemented by the silent keep-alive audio in AppDelegate.swift.
+///
+/// iOS drops Live Activity updates from an app that stays running in the
+/// background by playing `.playback` audio (FB11683922, FB11781760): the
+/// update call succeeds, but the Dynamic Island keeps its old state until
+/// the app is opened again. Updates from a background task are applied, so
+/// around such an update the audio steps aside for a moment while a
+/// background task keeps the app running, then it resumes.
+protocol LiveActivityAudioYield: AnyObject {
+  /// Pauses the keep-alive audio for an update made in the background;
+  /// false when nothing was paused (in the foreground, audio not running,
+  /// or iOS granted no background time).
+  func pauseForLiveActivity() -> Bool
+  /// Called after the update; the audio resumes shortly after the last one.
+  func resumeAfterLiveActivity()
+  /// "playing", "paused", "stopped" or "off", for the Catty alert log.
+  var keepAliveState: String { get }
+}
+
+/// Catty alerts as local notifications, for when the Dynamic Island cannot
+/// show them (Live Activities off, older iOS, or an update iOS ignored in
+/// the background). Never prompts by itself: permission is asked for while
+/// the app is in the foreground.
 enum CattyNotifications {
   private static let identifiers = ["catty-done", "catty-failed", "catty-approval"]
 
@@ -281,7 +325,8 @@ enum CattyNotifications {
       let content = UNMutableNotificationContent()
       content.title = arguments["title"] as? String ?? ""
       content.body = arguments["body"] as? String ?? ""
-      content.sound = .default
+      // Silent when the Dynamic Island already played the alert sound.
+      content.sound = arguments["silent"] as? Bool == true ? nil : .default
       if let session = arguments["sessionId"] as? String {
         content.userInfo = ["sessionId": session]
       }
