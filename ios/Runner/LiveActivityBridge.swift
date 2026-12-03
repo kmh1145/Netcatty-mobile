@@ -1,4 +1,3 @@
-import BackgroundTasks
 import CoreLocation
 import Flutter
 import Foundation
@@ -13,8 +12,11 @@ import ActivityKit
 ///                   with `alert: true` the update expands the island and plays
 ///                   a sound (Catty finished or needs approval)
 ///   end()         – remove it
-///   notify(…)     – Catty alert as a notification when no activity runs
+///   notify(…)     – Catty alert as a notification when the island cannot
+///                   update
 ///   requestNotifications() / clearNotifications()
+///   requestLocation() – "while using" location permission
+///   cattyKeepAlive(on, delay) – background location while Catty works
 enum LiveActivityBridge {
   /// The SSH keep-alive audio (AppDelegate.swift).
   static weak var keepAliveAudio: KeepAliveAudioControl?
@@ -39,35 +41,19 @@ enum LiveActivityBridge {
         CattyNotifications.clear()
         result(nil)
         return
-      case "cattyWorkBegin":
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        result(CattyBackgroundWork.shared.begin(
-          title: arguments["title"] as? String ?? "Catty",
-          subtitle: arguments["subtitle"] as? String ?? "",
-          useLocation: arguments["location"] as? Bool ?? false
-        ))
-        return
       case "requestLocation":
         CattyLocationKeeper.shared.requestPermission(completion: result)
         return
-      case "cattyWorkProgress":
+      case "cattyKeepAlive":
         let arguments = call.arguments as? [String: Any] ?? [:]
-        CattyBackgroundWork.shared.progress(
-          title: arguments["title"] as? String ?? "Catty",
-          subtitle: arguments["subtitle"] as? String ?? ""
-        )
-        result(nil)
-        return
-      case "cattyWorkEnd":
-        CattyBackgroundWork.shared.endSoon()
-        result(nil)
-        return
-      case "backgroundTimeRemaining":
-        let remaining = UIApplication.shared.backgroundTimeRemaining
-        result(remaining > 1e9 ? -1 : remaining)
-        return
-      case "keepAliveAudio":
-        result(LiveActivityBridge.keepAliveAudio?.keepAliveState ?? "none")
+        if arguments["on"] as? Bool ?? false {
+          result(CattyLocationKeeper.shared.start())
+        } else {
+          CattyLocationKeeper.shared.stop(
+            after: (arguments["delay"] as? NSNumber)?.doubleValue ?? 0
+          )
+          result(nil)
+        }
         return
       default:
         break
@@ -187,8 +173,8 @@ final class NetcattyLiveActivityManager {
     )
   }
 
-  /// Answers nil, or "paused" when the keep-alive audio was paused during
-  /// the update (see KeepAliveAudioControl).
+  /// Answers nil, or "live" when the app runs for location, so iOS applies
+  /// the update even in the background (see CattyLocationKeeper).
   func sync(
     _ state: NetcattyActivityAttributes.ContentState,
     alert: Bool = false,
@@ -201,7 +187,7 @@ final class NetcattyLiveActivityManager {
         staleDate: Date().addingTimeInterval(Self.staleAfter)
       )
       if let activity = self.liveActivity() {
-        let paused = LiveActivityBridge.keepAliveAudio?.keepAliveState == "paused"
+        let live = CattyLocationKeeper.shared.isRunning
         if alert {
           // Expands the Dynamic Island (or lights the Lock Screen) with sound.
           let configuration = AlertConfiguration(
@@ -213,7 +199,7 @@ final class NetcattyLiveActivityManager {
         } else {
           await activity.update(content)
         }
-        completion(paused ? "paused" : nil)
+        completion(live ? "live" : nil)
         return
       }
       if alert {
@@ -277,20 +263,18 @@ final class NetcattyLiveActivityManager {
 /// background by playing `.playback` audio (FB11683922, FB11781760): the
 /// update call succeeds, but the Dynamic Island keeps its old state until
 /// the app is opened again. Pausing the audio for a moment around each
-/// update did not help on iOS 26+. Updates from apps running a Background
-/// Tasks task are supported, so while Catty's continued-processing task
-/// keeps the app running the audio stops, and resumes when the task ends.
+/// update does not help on current iOS; an app running for location may
+/// update it. So while background location keeps the app running for
+/// Catty, the audio stops, and it resumes when location stops.
 protocol KeepAliveAudioControl: AnyObject {
   /// Stops (true) or resumes (false) the silent audio for [reason]; it
   /// plays again once no reason is left, retrying under a background task.
   func setSuspended(_ suspend: Bool, reason: String)
-  /// "playing", "paused", "stopped" or "off", for the Catty alert log.
-  var keepAliveState: String { get }
 }
 
 /// Catty alerts as local notifications, for when the Dynamic Island cannot
-/// show them (Live Activities off, older iOS, or an update iOS ignored in
-/// the background). Never prompts by itself: permission is asked for while
+/// show them (Live Activities off, older iOS, or the app in the background
+/// without location, where iOS ignores Live Activity updates). Never prompts by itself: permission is asked for while
 /// the app is in the foreground.
 enum CattyNotifications {
   private static let identifiers = ["catty-done", "catty-failed", "catty-approval"]
@@ -313,9 +297,7 @@ enum CattyNotifications {
       let content = UNMutableNotificationContent()
       content.title = arguments["title"] as? String ?? ""
       content.body = arguments["body"] as? String ?? ""
-      // Silent when the Dynamic Island already played the alert sound.
-      let silent = arguments["silent"] as? Bool ?? false
-      content.sound = silent ? nil : UNNotificationSound.default
+      content.sound = .default
       if let session = arguments["sessionId"] as? String {
         content.userInfo = ["sessionId": session]
       }
@@ -339,135 +321,6 @@ enum CattyNotifications {
   }
 }
 
-/// Keeps the app running while Catty works after the user leaves the app.
-/// iOS no longer reliably keeps a silent-audio app alive, so a Catty run
-/// started in the foreground asks for a continued-processing task (iOS 26+,
-/// made for user-initiated work; the system shows its progress) and falls
-/// back to the usual ~30 s background task.
-final class CattyBackgroundWork {
-  static let shared = CattyBackgroundWork()
-
-  private var task: AnyObject?
-  private var pendingIdentifier: String?
-  private var fallback: UIBackgroundTaskIdentifier = .invalid
-  private var completed: Int64 = 0
-  private var pendingEnd: DispatchWorkItem?
-
-  /// Task identifiers must start with the app's actual bundle id and match
-  /// an entry of BGTaskSchedulerPermittedIdentifiers in Info.plist. A
-  /// re-signed app (Sideloadly appends the team id to the bundle id) only
-  /// matches the broader `$(PRODUCT_BUNDLE_IDENTIFIER).*`, so the actual
-  /// bundle id is tried first, then the one the app was built with.
-  private var prefixes: [String] {
-    var result = ["\(Bundle.main.bundleIdentifier ?? "app").catty."]
-    let permitted = Bundle.main.object(
-      forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"
-    ) as? [String] ?? []
-    for entry in permitted where entry.hasSuffix(".catty.*") {
-      let prefix = String(entry.dropLast())
-      if !result.contains(prefix) { result.append(prefix) }
-    }
-    return result
-  }
-
-  /// Returns what was obtained, for the Catty alert log.
-  func begin(title: String, subtitle: String, useLocation: Bool) -> String {
-    end()
-    let location = useLocation ? "; location \(CattyLocationKeeper.shared.start())" : ""
-    completed = 0
-    var status = "ios<26"
-    if #available(iOS 26.0, *) {
-      let permitted = Bundle.main.object(
-        forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"
-      ) as? [String] ?? []
-      status = "register refused (\(Bundle.main.bundleIdentifier ?? "?"); "
-        + "permitted: \(permitted.joined(separator: ", ")))"
-      for prefix in prefixes {
-        let identifier = prefix + UUID().uuidString
-        let registered = BGTaskScheduler.shared.register(
-          forTaskWithIdentifier: identifier,
-          using: .main
-        ) { [weak self] task in
-          guard let self, let work = task as? BGContinuedProcessingTask,
-                self.pendingIdentifier == identifier else {
-            task.setTaskCompleted(success: true)
-            return
-          }
-          self.task = work
-          work.progress.totalUnitCount = 100
-          work.progress.completedUnitCount = self.completed
-          // The task keeps the app running now; without the keep-alive
-          // audio, its Live Activity updates reach the Dynamic Island.
-          LiveActivityBridge.keepAliveAudio?.setSuspended(true, reason: "task")
-          work.expirationHandler = { [weak self, weak work] in
-            if let self, self.task === work {
-              self.task = nil
-              LiveActivityBridge.keepAliveAudio?.setSuspended(false, reason: "task")
-            }
-            work?.setTaskCompleted(success: false)
-          }
-        }
-        guard registered else { continue }
-        let request = BGContinuedProcessingTaskRequest(
-          identifier: identifier,
-          title: title,
-          subtitle: subtitle
-        )
-        request.strategy = .fail
-        do {
-          try BGTaskScheduler.shared.submit(request)
-          pendingIdentifier = identifier
-          return "continued" + location
-        } catch {
-          status = "submit: \(error.localizedDescription)"
-          break
-        }
-      }
-    }
-    fallback = UIApplication.shared.beginBackgroundTask(withName: "Catty") { [weak self] in
-      self?.endFallback()
-    }
-    return (fallback == .invalid ? status : "\(status); background task") + location
-  }
-
-  func progress(title: String, subtitle: String) {
-    completed = min(completed + 5, 95)
-    if #available(iOS 26.0, *), let work = task as? BGContinuedProcessingTask {
-      work.updateTitle(title, subtitle: subtitle)
-      work.progress.completedUnitCount = completed
-    }
-  }
-
-  /// Ends a few seconds later, so the final Dynamic Island update (answer
-  /// done, failed) is still made while the task runs.
-  func endSoon() {
-    pendingEnd?.cancel()
-    let work = DispatchWorkItem { [weak self] in self?.end() }
-    pendingEnd = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
-  }
-
-  func end() {
-    pendingEnd?.cancel()
-    pendingEnd = nil
-    pendingIdentifier = nil
-    LiveActivityBridge.keepAliveAudio?.setSuspended(false, reason: "task")
-    CattyLocationKeeper.shared.stop()
-    if #available(iOS 26.0, *), let work = task as? BGContinuedProcessingTask {
-      work.progress.completedUnitCount = work.progress.totalUnitCount
-      work.setTaskCompleted(success: true)
-    }
-    task = nil
-    endFallback()
-  }
-
-  private func endFallback() {
-    guard fallback != .invalid else { return }
-    UIApplication.shared.endBackgroundTask(fallback)
-    fallback = .invalid
-  }
-}
-
 /// Keeps the app running with low-accuracy background location while Catty
 /// works (opt-in). Unlike silent audio, an app running for location may
 /// update its Live Activity from the background. Updates must start in the
@@ -477,7 +330,8 @@ final class CattyLocationKeeper: NSObject, CLLocationManagerDelegate {
   static let shared = CattyLocationKeeper()
 
   private let manager = CLLocationManager()
-  private var running = false
+  private(set) var isRunning = false
+  private var pendingStop: DispatchWorkItem?
   private var permissionCompletions: [FlutterResult] = []
 
   private override init() {
@@ -533,9 +387,11 @@ final class CattyLocationKeeper: NSObject, CLLocationManagerDelegate {
 
   /// Answers "started", or why not ("denied", "undetermined", …).
   func start() -> String {
+    pendingStop?.cancel()
+    pendingStop = nil
     guard status == "authorized" else { return status }
-    if !running {
-      running = true
+    if !isRunning {
+      isRunning = true
       manager.allowsBackgroundLocationUpdates = true
       manager.showsBackgroundLocationIndicator = true
       manager.startUpdatingLocation()
@@ -544,9 +400,25 @@ final class CattyLocationKeeper: NSObject, CLLocationManagerDelegate {
     return "started"
   }
 
-  func stop() {
-    guard running else { return }
-    running = false
+  /// Stops after [delay] seconds, so a last Dynamic Island update (answer
+  /// done, waiting for approval) is still applied; a new start cancels it.
+  func stop(after delay: Double) {
+    pendingStop?.cancel()
+    pendingStop = nil
+    guard isRunning else { return }
+    guard delay > 0 else {
+      stop()
+      return
+    }
+    let work = DispatchWorkItem { [weak self] in self?.stop() }
+    pendingStop = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func stop() {
+    pendingStop = nil
+    guard isRunning else { return }
+    isRunning = false
     manager.stopUpdatingLocation()
     manager.allowsBackgroundLocationUpdates = false
     LiveActivityBridge.keepAliveAudio?.setSuspended(false, reason: "location")

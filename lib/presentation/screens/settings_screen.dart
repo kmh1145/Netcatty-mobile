@@ -694,7 +694,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 后台提醒'),
                       subtitle: const LText(
-                        '切到后台后，Catty 回答完成、出错或等你确认命令时，在灵动岛和系统通知里提醒你',
+                        '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：开启下面的定位时在灵动岛提醒，否则发系统通知',
                       ),
                       value: ref
                           .watch(settingsControllerProvider)
@@ -706,7 +706,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 处理时用定位保持后台'),
                       subtitle: const LText(
-                        'iOS 会丢弃靠后台音频运行的 App 发出的灵动岛更新。开启后 Catty 处理期间改用低精度定位保持运行，灵动岛能在后台实时变成「待确认」「已回答」。需要定位权限，后台时状态栏会显示定位图标；不记录、不上传位置',
+                        'iOS 只允许用定位运行的 App 在后台更新灵动岛。开启后仅在 Catty 处理期间使用低精度定位，状态栏会显示定位图标；不记录、不上传位置',
                       ),
                       value: ref
                           .watch(settingsControllerProvider)
@@ -722,8 +722,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             _note('需要 iOS 16.2 以上；只在 App 切到后台时显示，点一下回到对应的终端'),
-            _groupLabel('Catty 提醒记录'),
-            _cattyAlertLog(),
           ]),
         _SettingsSection.language => _page('语言', [
             _group([
@@ -1118,106 +1116,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'en' => 'English',
         _ => '简体中文',
       };
-
-  /// Recent Catty alert events, so a missing alert can be traced.
-  Widget _cattyAlertLog() {
-    final log = ref.read(liveActivityControllerProvider).alertLog;
-    return ValueListenableBuilder<List<CattyAlertLog>>(
-      valueListenable: log,
-      builder: (context, entries, _) {
-        final small = Theme.of(context).textTheme.bodySmall;
-        if (entries.isEmpty) {
-          return _note('还没有记录。Catty 回答、等待确认或切到后台时会记在这里');
-        }
-        String two(int value) => value.toString().padLeft(2, '0');
-        return Card(
-          key: const ValueKey('catty-alert-log'),
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final entry in entries)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${two(entry.time.hour)}:${two(entry.time.minute)}:${two(entry.time.second)}',
-                          style: small?.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            [
-                              localized(_cattyEventLabel(entry.event)),
-                              localized(_cattyOutcomeLabel(entry.outcome)),
-                              if (entry.detail.isNotEmpty) entry.detail,
-                            ].join(' · '),
-                            style: small,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  // Chinese label first on each line (the localization check reads lines).
-  static const _cattyEventLabels = [
-    ('Catty 处理中', 'running'),
-    ('等待确认命令', 'approval'),
-    ('Catty 已回答', 'done'),
-    ('Catty 出错', 'failed'),
-    ('Catty 已停止', 'idle'),
-    ('切到后台', 'background'),
-    ('回到 App', 'foreground'),
-    ('后台运行', 'work'),
-    ('后台仍在运行', 'heartbeat'),
-  ];
-
-  static const _cattyOutcomeLabels = [
-    ('在前台，已记下', 'remembered'),
-    ('后台提醒已关闭', 'disabled'),
-    ('已在灵动岛提醒', 'island'),
-    ('灵动岛已更新', 'island_quiet'),
-    ('已发系统通知', 'notified'),
-    ('灵动岛不可用，通知也未授权', 'notification_off'),
-    ('已发系统通知（灵动岛在后台不会更新）', 'island_notified'),
-    ('灵动岛已更新（保活音频已暂停）', 'island_paused'),
-    ('已在灵动岛提醒，另发静音通知', 'island_paused_notified'),
-    ('灵动岛更新失败', 'island_failed'),
-    ('已清除提醒', 'cleared'),
-    ('Catty 处理中', 'running'),
-    ('Catty 等待确认', 'approval'),
-    ('Catty 空闲', 'none'),
-    ('系统允许继续运行', 'continued'),
-    ('只能再运行约 30 秒', 'limited'),
-    ('用定位保持运行', 'located'),
-    ('已切到后台 / 剩余时间', 'alive'),
-  ];
-
-  static String _label(List<(String, String)> labels, String code) {
-    for (final (label, key) in labels) {
-      if (key == code) return label;
-    }
-    return code;
-  }
-
-  static String _cattyEventLabel(String event) =>
-      _label(_cattyEventLabels, event);
-
-  static String _cattyOutcomeLabel(String outcome) =>
-      _label(_cattyOutcomeLabels, outcome);
 
   Future<void> _setBackgroundAlerts(bool value) async {
     final current = await ref.read(vaultRepositoryProvider).loadSettings();

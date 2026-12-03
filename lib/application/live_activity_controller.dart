@@ -34,24 +34,6 @@ class CattyAlert {
   final String sessionId;
 }
 
-/// One line of the Catty alert log shown in Settings → Dynamic Island, so a
-/// missing alert can be traced: what happened and what the app did.
-class CattyAlertLog {
-  const CattyAlertLog(this.time, this.event, this.outcome, [this.detail = '']);
-
-  final DateTime time;
-
-  /// `running`, `approval`, `done`, `failed`, `idle`, `background`,
-  /// `foreground`, `work` or `heartbeat`.
-  final String event;
-
-  /// `remembered` (app on screen), `disabled`, `island` (alert with sound),
-  /// `island_quiet`, `notified`, `notification_off`, `island_failed`,
-  /// `cleared` or `none`.
-  final String outcome;
-  final String detail;
-}
-
 /// Builds the payload sent to the iOS Live Activity, or null when no activity
 /// should be shown.
 Map<String, Object?>? buildLiveActivityPayload({
@@ -186,134 +168,52 @@ class LiveActivityController {
   bool get _showDetails =>
       _ref.read(settingsControllerProvider).liveActivityShowCommand;
 
-  /// Recent Catty alert events, newest first.
-  final alertLog = ValueNotifier<List<CattyAlertLog>>(const []);
-  String _lastSyncError = '';
+  /// Whether the last update was made while the app ran for location, so
+  /// iOS applied it even in the background (see CattyLocationKeeper in
+  /// LiveActivityBridge.swift).
+  bool _lastLive = false;
 
-  /// Whether the keep-alive audio was paused during the last update, so iOS
-  /// applies it (see KeepAliveAudioControl in LiveActivityBridge.swift).
-  bool _lastPaused = false;
-
-  void _record(String event, String outcome, [String detail = '']) {
-    alertLog.value = [
-      CattyAlertLog(DateTime.now(), event, outcome, detail),
-      ...alertLog.value,
-    ].take(_logSize).toList(growable: false);
-  }
-
-  static const _logSize = 30;
+  /// Whether background location keeps the app running for Catty.
+  bool _keepAlive = false;
+  DateTime? _backgroundAt;
 
   /// Catty's state from the chat sheet: `running`, `approval`, `done`,
   /// `failed` or `idle`. While the app is in the background the Dynamic
   /// Island shows it; `approval`, `done` and `failed` expand it with a sound
-  /// (or post a notification when no Live Activity runs). In the foreground
-  /// it is only remembered, so leaving the app while Catty works or waits
-  /// for approval still shows it.
+  /// (or post a notification when the island cannot update). In the
+  /// foreground it is only remembered, so leaving the app while Catty works
+  /// or waits for approval still shows it.
   void cattyStatus(CattyAlert status) {
     if (_disposed || !_supported) return;
-    _trackWork(status);
     final ongoing = status.kind == 'running' || status.kind == 'approval';
-    final changed = _catty?.kind != status.kind;
     _catty = ongoing ? status : null;
-    if (!_alertsOn) {
-      if (changed) _record(status.kind, 'disabled');
-      return;
-    }
-    if (!_background) {
-      // Running updates are frequent; log only changes of state.
-      if (changed && status.kind != 'idle') {
-        _record(status.kind, 'remembered');
-      }
-      return;
-    }
+    _updateKeepAlive(status.kind);
+    if (!_alertsOn || !_background) return;
     if (status.kind == 'idle') {
       if (_alert != null) {
         _alert = null;
         schedule();
       }
-      _record('idle', 'cleared');
       return;
     }
-    unawaited(_show(
-      status,
-      ping: status.kind != 'running',
-      log: changed || status.kind != 'running',
-    ));
+    unawaited(_show(status, ping: status.kind != 'running'));
   }
 
-  bool _working = false;
-  Timer? _heartbeat;
-  DateTime? _backgroundAt;
-
-  /// Asks iOS to keep the app running while Catty works (see
-  /// CattyBackgroundWork in LiveActivityBridge.swift) and reports progress.
-  void _trackWork(CattyAlert status) {
-    final ongoing = status.kind == 'running' || status.kind == 'approval';
-    final details = {
-      'title': status.title,
-      'subtitle': _showDetails ? _clip(status.body, 80) : '',
-      'location': _alertsOn &&
-          _ref.read(settingsControllerProvider).aiBackgroundLocation,
-    };
-    if (ongoing && !_working) {
-      _working = true;
-      unawaited(_beginWork(details));
-    } else if (ongoing) {
-      unawaited(_invokeQuietly('cattyWorkProgress', details));
-    } else if (_working) {
-      _working = false;
-      unawaited(_invokeQuietly('cattyWorkEnd'));
-    }
-  }
-
-  Future<void> _beginWork(Map<String, Object> details) async {
-    try {
-      final result =
-          await _channel.invokeMethod<String>('cattyWorkBegin', details) ?? '';
-      final outcome = result.contains('location started')
-          ? 'located'
-          : (result.startsWith('continued') ? 'continued' : 'limited');
-      _record('work', outcome, result == 'continued' ? '' : result);
-    } on MissingPluginException {
-      // Older iOS builds.
-    } on PlatformException catch (error) {
-      _record('work', 'limited', error.code);
-    }
-  }
-
-  /// While Catty works in the background, one log line (replaced every
-  /// 20 s) shows the app is still running and how much time iOS grants.
-  Future<void> _beat() async {
-    if (_disposed || !_background || _catty == null) return;
-    final since = _backgroundAt == null
-        ? 0
-        : DateTime.now().difference(_backgroundAt!).inSeconds;
-    var remaining = '';
-    var audio = '';
-    try {
-      final value = await _channel.invokeMethod<num>('backgroundTimeRemaining');
-      if (value != null) remaining = value < 0 ? '∞' : '${value.round()}s';
-      audio = await _channel.invokeMethod<String>('keepAliveAudio') ?? '';
-    } on MissingPluginException {
-      // Older iOS builds.
-    } on PlatformException {
-      // Unknown.
-    }
-    final entry = CattyAlertLog(
-      DateTime.now(),
-      'heartbeat',
-      'alive',
-      [
-        '${since}s',
-        if (remaining.isNotEmpty) remaining,
-        if (audio.isNotEmpty) 'audio $audio',
-      ].join(' / '),
-    );
-    final log = alertLog.value;
-    alertLog.value = [
-      entry,
-      ...(log.isNotEmpty && log.first.event == 'heartbeat' ? log.skip(1) : log),
-    ].take(_logSize).toList(growable: false);
+  /// iOS drops Live Activity updates from an app kept running in the
+  /// background by audio, but applies them while it runs for location. With
+  /// the opt-in setting, location runs while Catty works; it stops a little
+  /// after Catty finishes or starts waiting for approval (nothing changes
+  /// until you come back), once the alert has reached the island.
+  void _updateKeepAlive(String kind) {
+    final want = kind == 'running' &&
+        _alertsOn &&
+        _ref.read(settingsControllerProvider).aiBackgroundLocation;
+    if (want == _keepAlive) return;
+    _keepAlive = want;
+    unawaited(_invokeQuietly('cattyKeepAlive', {
+      'on': want,
+      'delay': kind == 'approval' ? 10.0 : 4.0,
+    }));
   }
 
   /// The app moved to the background (true) or came back (false). Reported
@@ -321,22 +221,14 @@ class LiveActivityController {
   void setBackground(bool background) {
     if (_disposed || !_supported || background == _background) return;
     _background = background;
-    _heartbeat?.cancel();
-    _heartbeat = null;
     if (background) {
       _backgroundAt = DateTime.now();
-      _heartbeat = Timer.periodic(
-        const Duration(seconds: 20),
-        (_) => unawaited(_beat()),
-      );
       final catty = _catty;
-      _record('background', catty?.kind ?? 'none');
       if (catty != null && _alertsOn) {
         unawaited(_show(catty, ping: catty.kind == 'approval'));
       }
       return;
     }
-    _record('foreground', 'cleared');
     // Back in the app: the island returns to the session view and
     // delivered Catty notifications are removed.
     if (_alert != null) {
@@ -346,68 +238,25 @@ class LiveActivityController {
     unawaited(_invokeQuietly('clearNotifications'));
   }
 
-  Future<void> _show(
-    CattyAlert alert, {
-    required bool ping,
-    String? event,
-    bool log = true,
-  }) async {
+  Future<void> _show(CattyAlert alert, {required bool ping}) async {
     if (_disposed) return;
-    final name = event ?? alert.kind;
     _alert = alert;
     _debounce?.cancel();
-    _lastSyncError = '';
     final shown = await _sync(force: true, ping: ping);
-    final paused = shown && _lastPaused;
-    // iOS ignores Live Activity updates from an app kept running by
-    // background audio; while Catty's background task runs the audio is
-    // paused so they apply. Whether iOS applied one cannot be checked, so
-    // alerts later in the background also go out as notifications: silent
-    // when the audio was paused and the island should have played the sound.
+    if (!ping || _disposed) return;
+    // Updates reach the island while leaving the app, or later while the
+    // app runs for location; otherwise the alert goes out as a notification.
     final since = _backgroundAt == null
         ? Duration.zero
         : DateTime.now().difference(_backgroundAt!);
     final late = _background && since > const Duration(seconds: 3);
-    if (shown && !(ping && late)) {
-      if (log) {
-        _record(
-          name,
-          ping ? 'island' : (paused ? 'island_paused' : 'island_quiet'),
-        );
-      }
-      return;
-    }
-    final reason = _lastSyncError.isEmpty
-        ? (_ref.read(settingsControllerProvider).liveActivityEnabled
-            ? 'no activity'
-            : 'live activity off')
-        : _lastSyncError;
-    if (!ping) {
-      if (log) _record(name, 'island_failed', reason);
-      return;
-    }
-    try {
-      final posted = await _channel.invokeMethod<bool>('notify', {
-        'kind': alert.kind,
-        'title': alert.title,
-        'body': _showDetails ? _clip(alert.body, 180) : '',
-        'sessionId': alert.sessionId,
-        'silent': paused,
-      });
-      _record(
-        name,
-        posted == true
-            ? (paused
-                ? 'island_paused_notified'
-                : (shown ? 'island_notified' : 'notified'))
-            : 'notification_off',
-        shown ? '' : reason,
-      );
-    } on MissingPluginException {
-      _record(name, 'island_failed', reason);
-    } on PlatformException catch (error) {
-      _record(name, 'notification_off', '$reason; ${error.code}');
-    }
+    if (shown && (!late || _lastLive)) return;
+    await _invokeQuietly('notify', {
+      'kind': alert.kind,
+      'title': alert.title,
+      'body': _showDetails ? _clip(alert.body, 180) : '',
+      'sessionId': alert.sessionId,
+    });
   }
 
   /// Asks for location permission (while using the app) for keeping the
@@ -477,24 +326,22 @@ class LiveActivityController {
         (_) => unawaited(_sync(force: true)),
       );
       final encoded = jsonEncode(payload);
-      _lastPaused = false;
+      _lastLive = false;
       if (!force && encoded == _lastSent) return true;
       _lastSent = encoded;
       final reply = await _channel.invokeMethod<Object?>(
         'sync',
         ping ? {...payload, 'alert': true} : payload,
       );
-      _lastPaused = reply == 'paused';
+      _lastLive = reply == 'live';
       return true;
     } on MissingPluginException {
       // Older iOS builds without the widget extension.
       return false;
-    } on PlatformException catch (error) {
+    } on PlatformException {
       // ActivityKit refused (disabled in Settings, or requested while the app
       // was in the background); the next change retries.
       _lastSent = null;
-      _lastSyncError =
-          [error.code, if (error.message != null) error.message].join(': ');
       return false;
     }
   }
@@ -503,7 +350,10 @@ class LiveActivityController {
     _disposed = true;
     _debounce?.cancel();
     _refresh?.cancel();
-    _heartbeat?.cancel();
-    alertLog.dispose();
+    if (_keepAlive) {
+      unawaited(_channel
+          .invokeMethod<void>('cattyKeepAlive', {'on': false, 'delay': 0.0})
+          .catchError((Object _) {}));
+    }
   }
 }

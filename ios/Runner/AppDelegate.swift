@@ -186,8 +186,8 @@ private final class SshBackgroundAudioKeeper: KeepAliveAudioControl {
 
   /// Whether the audio may stop while Catty's background task runs.
   var canSuspend: () -> Bool = { true }
-  /// Why the audio is stopped: Catty's continued-processing task or
-  /// background location keeps the app running (see KeepAliveAudioControl).
+  /// Why the audio is stopped: background location keeps the app running
+  /// for Catty (see KeepAliveAudioControl).
   private var suspensions = Set<String>()
   private var suspended: Bool { !suspensions.isEmpty }
   private var restoreTask: UIBackgroundTaskIdentifier = .invalid
@@ -292,13 +292,7 @@ private final class SshBackgroundAudioKeeper: KeepAliveAudioControl {
     }
   }
 
-  // MARK: Catty background work
-
-  var keepAliveState: String {
-    if !desiredActive { return "off" }
-    if suspended { return "paused" }
-    return engine.isRunning ? "playing" : "stopped"
-  }
+  // MARK: Catty background location
 
   func setSuspended(_ suspend: Bool, reason: String) {
     if suspend {
