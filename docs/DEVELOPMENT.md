@@ -49,6 +49,21 @@ flutter run
 dart format --output=none --set-exit-if-changed lib test
 ```
 
+### 依赖：vendored 的 xterm2
+
+终端模拟器 `xterm2` 不从 pub.dev 解析，而是以 vendored 形式放在 `packages/xterm2`（来源 5.2.0，MIT）。本地改动只有输入法联想开关，记录在 `packages/xterm2/VENDORED.md`。格式检查范围仍是 `lib test`，`analysis_options.yaml` 排除了 `packages/**`。升级时复制新版 `lib/`、`LICENSE` 和 `pubspec.yaml`，再按 `VENDORED.md` 重新应用本地改动。
+
+### Windows 上的本地运行
+
+Dart 运行时可能无法在系统临时目录下创建文件（`拒绝访问`），此时 `flutter test` 在启动阶段报告 “cannot access the file or directory”。把临时目录指向工作区内的目录，并把 pub 缓存指向本地目录即可。Flutter SDK、pub 缓存和临时目录都可以放在已忽略的 `.tooling/` 下：
+
+```bash
+ROOT="$(cygpath -m "$(pwd)")"
+mkdir -p .tooling/tmp
+export TMPDIR="$ROOT/.tooling/tmp" TMP="$ROOT/.tooling/tmp" TEMP="$ROOT/.tooling/tmp"
+export PUB_CACHE="$ROOT/.tooling/pub-cache"
+```
+
 只运行相关测试示例：
 
 ```bash
@@ -127,6 +142,16 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `ssh_identity_test.dart` | 主机私钥装配、空口令归一化与私钥类型识别 |
 | `sftp_terminal_usability_test.dart` | SFTP 递归传输、进度、零拷贝、快捷键与 PiP 文本 |
 | `system_management_service_test.dart` | 进程、Docker、Compose、服务、Caddy、tmux 命令与解析 |
+| `ssh_key_passphrase_test.dart` | 加密私钥的口令询问、内存缓存、格式检查与后台解密 |
+| `ssh_address_test.dart` | IPv6 字面量、HTTP CONNECT 与 SOCKS5 的地址编码 |
+| `terminal_stream_decoding_test.dart` | SSH/Telnet 输出按流解码多字节字符，Telnet 命令过滤 |
+| `terminal_keyboard_toggle_test.dart` | 点击终端弹出键盘的开关、键盘按钮与快捷键栏布局 |
+| `ai_agent_test.dart` | 命令风险分级与各权限模式的确认规则 |
+| `server_process_test.dart` / `server_network_test.dart` | 进程与网络连接的采集命令、增量计算与解析 |
+| `monitor_details_test.dart` | 监控面板缓存读数、详情展开、按需采样与后台暂停 |
+| `live_activity_test.dart` | 提示符后的命令提取、灵动岛载荷与深链 |
+| `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
+| `glass_tab_bar_test.dart` | 悬浮标签栏的选中与指示器布局 |
 | `mobile_v1_features_test.dart` | 关键移动端功能回归 |
 
 协议解析、Shell 参数转义、模型序列化和控制器状态转换优先写单元测试。触屏布局问题应补充固定窗口尺寸的 Widget Test，并使用 `tester.takeException()` 检查 RenderFlex Overflow。
@@ -145,6 +170,9 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 桌面端兼容的三方合并、加密共同 base、删除墓碑和 PC 删除数据不复活回归
 - 自动同步开关、修改防抖、前台刷新、失败重试及同步期间继续编辑
 - 保险库导入/导出
+- 点击主机直接连接、长按查看详情，以及设置里的切换开关
+- 加密私钥未保存口令时的输入弹窗、错误口令重试和取消
+- Catty Agent 在各权限模式下的确认、拒绝和停止
 
 ### Android
 
@@ -154,6 +182,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 窄屏双栏 SFTP 工具栏不越界
 - 画中画进入、退出和终端方向
 - 使用 CI 签名 APK 覆盖安装上一版本
+- 连接瞬间失败（例如纯 IPv4 网络连接 IPv6 主机、本地代理拒绝）时不再闪退
 
 ### iOS
 
@@ -164,10 +193,12 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 大文件 SFTP 时界面保持响应，进度平稳更新
 - 前后台切换后的 SSH 状态和系统回收提示
 - 系统键盘与第三方输入法的回车键各提交一次，不出现重复执行
+- 灵动岛与锁屏实时活动：连接信息、「显示最近命令」开关、点按回到对应终端
+- 重签含小组件扩展的 IPA 并覆盖安装
 
 ## 分支与提交
 
-- 新功能和较大的 Bug 修复使用独立分支，通过 PR 和 CI 合并。由 DSH Agent 创建的仓库分支统一使用 `dsh/` 前缀，例如 `dsh/ios-terminal-enter-fix`；`codex/` 是历史遗留前缀，不要继续使用。
+- 新功能和较大的 Bug 修复使用独立分支，通过 PR 和 CI 合并。由 ZCode Agent 创建的仓库分支统一使用 `zcode/` 前缀，例如 `zcode/merge-wxte-fork`；`dsh/`、`codex/` 是此前 Agent 使用的前缀，不要继续使用。
 - 很小且边界明确的文档、版本或维护修改，可按维护者要求直接在 `main` 完成，避免为每个微小改动积累分支。
 - 一个 PR 只包含一个可解释的目标；不要使用 `git add -A` 把附件、构建产物或用户未提交修改一并加入。
 - PR 合并后删除远端功能分支。
@@ -183,7 +214,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 2. 格式检查
 3. `flutter analyze`
 4. `flutter test`
-5. 使用持久 Android 签名构建通用 APK，以及 `arm64-v8a`、`armeabi-v7a`、`x86_64` 三个分架构 APK
+5. 使用持久 Android 签名构建通用 APK，以及 `arm64-v8a`、`armeabi-v7a`、`x86_64` 三个分架构 APK；签名 Secrets 缺失时（例如来自 fork 的 PR）回退为调试签名并继续
 6. 上传仅包含 APK 的 Artifact
 
 需要的 Secrets：
@@ -194,9 +225,12 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 
 ### ios Job
 
-1. 无签名构建 Release iOS App
-2. 打包 `netcatty-mobile-vX.Y.Z-ios-unsigned.ipa`
-3. 上传仅包含 IPA 的 Artifact
+1. 在 `macos-latest` 上无签名构建 Release iOS App，其中包含 `NetcattyWidgets` 小组件扩展
+2. 检查 `Runner.app/PlugIns/NetcattyWidgets.appex` 存在，缺失则失败
+3. 打包 `netcatty-mobile-vX.Y.Z-ios-unsigned.ipa`
+4. 上传仅包含 IPA 的 Artifact
+
+Release 只由维护者按下面的「Release 流程」手动创建：CI 不自动发布，推送 `vX.Y.Z` 标签也不会触发构建。
 
 Android 通用安装包命名为 `netcatty-mobile-vX.Y.Z-android.apk`，分架构包分别追加 `-arm64-v8a`、`-armeabi-v7a`、`-x86_64`。现代实体设备优先提供 `arm64-v8a`，无法确认架构时使用通用包。Artifact 默认保留 30 天，Artifact 名称还会追加 Actions Run Number 以便区分同版本的不同构建。CI 的 Android `versionCode` 使用 Actions Run Number，以保证同一签名下可覆盖升级；正式 Release 的用户可见版本和安装包文件名均由 `pubspec.yaml` 的 Build Name 决定。
 

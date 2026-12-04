@@ -36,6 +36,8 @@ flowchart LR
 
 不要在 Widget 中复制控制器已有的状态。需要跨页面共享或需要在页面销毁后继续存在的状态，应放到 `application` 层。
 
+`LiveActivityController`（`application/live_activity_controller.dart`）不是 StateNotifier：它监听会话与设置，把数据镜像到 iOS 实时活动（见下文）。`home_navigation.dart` 保存底部标签页和 SFTP 跳转请求，`host_sorting.dart` 负责主机列表的名称、最近连接和手动排序。
+
 ## Vault 与凭据
 
 `VaultData` 聚合以下数据：
@@ -55,6 +57,8 @@ flowchart LR
 - iOS：Keychain，设备绑定的可访问级别
 
 导出保险库 JSON 是明确的明文迁移操作，可能包含凭据，不能作为日常备份自动写入公共目录。
+
+保险库的修改在 `VaultController` 中串行执行：每个修改等待前一个保存完成后再读取保险库，避免并发编辑用旧快照互相覆盖。连接后的系统识别结果通过 `recordSystemInfo` 写回当前存储的主机，与 `lastConnectedAt` 一样属于本机遥测：不更新 `updatedAt`，也不调度云上传。凭据加载用一次 `readAll()` 批量读取系统安全存储，保存时跳过未变化的条目。
 
 ## SSH 与终端生命周期
 
@@ -86,6 +90,12 @@ sequenceDiagram
 
 连接能力包括密码、私钥、keyboard-interactive、跳板机、HTTP/SOCKS5 代理、主机指纹确认、启动命令和环境变量。Telnet 使用独立的 option 协商路径。Mosh 目前只有保留入口，没有移动端 UDP 原生运行时。
 
+终端模拟器 `Terminal`、`TerminalView` 与 `CustomTextEdit` 来自仓库内 vendored 的 `packages/xterm2`（pub.dev 5.2.0 加一个默认关闭的输入法联想开关，见 `packages/xterm2/VENDORED.md`），不再从 pub.dev 解析。
+
+私钥由 `loadHostIdentities` 装配，并且在打开任何 Socket 之前完成，口令弹窗不会与服务器的认证超时竞争。未加密的私钥直接解析；加密私钥在未保存口令或口令错误时通过 `KeyPassphraseHandler` 询问用户（最多 5 次），用户输入的口令只缓存在本次进程的内存中。解密在后台 isolate 中执行。PKCS#8 和 PuTTY 私钥会被拒绝并给出转换提示，因为 dartssh2 只支持 OpenSSH、RSA 和 EC 三种 PEM。
+
+SSH 与 Telnet 输出用流式 `Utf8Decoder` 解码，跨包的多字节字符不再显示成替换符；Telnet 的协商命令由 `TelnetStreamFilter` 过滤。主机名里带方括号的 IPv6 字面量会被剥离，并在 HTTP CONNECT 和 SOCKS5 握手中按相应格式编码。`shell_command_capture.dart` 在按下回车时读取光标行的命令，只用于 iOS 实时活动。
+
 ## 后台与画中画
 
 `ConnectionPlatformService` 通过 `app.netcatty.mobile/connection` 通道通知原生端是否存在活动 SSH 会话。
@@ -99,6 +109,16 @@ sequenceDiagram
 - iOS 使用 `AVSampleBufferDisplayLayer` 生成 960×540 终端文本帧，并通过 `AVPictureInPictureController` 展示。渲染坐标系或像素缓冲格式变化时必须在真机检查方向与文字镜像。
 
 画中画是可视化和提高活跃度的辅助能力，不应在文档或 UI 中承诺 iOS 永久保活。
+
+## iOS 实时活动（灵动岛 / 锁屏）
+
+`LiveActivityController` 把打开的终端会话镜像到 iOS 实时活动，在其他平台是空操作。
+
+- 数据经 `app.netcatty.mobile/live_activity` 通道交给 `LiveActivityBridge.swift`，由 ActivityKit 展示。界面在 `NetcattyWidgets` 扩展目标中（`NetcattyLiveActivity.swift`，Bundle ID `app.netcatty.mobile.LiveActivity`）。扩展不联网，数据全部来自主应用。
+- 载荷包含最多 6 个会话的名称与连接状态，以及当前会话的 `用户名@地址` 和连接时间。最后一条命令和 Catty 提醒正文只有在 `liveActivityShowCommand` 开启时才包含。
+- 每 4 分钟刷新一次，避免 App 被系统终止后活动继续显示为实时连接。点按活动通过 `netcatty:///session/<id>` 回到对应终端；`app.dart` 消费这个深链，并且只切换到已存在的会话。
+- Catty 在后台运行或等待确认时显示提醒并响铃；App 在后台且无法更新活动时改发系统通知。
+- 可选的「Catty 处理时用定位保持后台」开启后，`CattyLocationKeeper` 申请「使用期间」定位权限，并以 3 公里精度启动定位更新，让 iOS 允许后台更新活动。位置回调是空实现，位置不记录、不上传。定位运行期间静音保活音频暂停。
 
 ## SFTP 与本地文件
 
@@ -147,7 +167,9 @@ FileTransferService
 - 网络收发吞吐、系统负载、运行时间
 - 每核心 CPU 差分、型号/架构/频率；内存空闲/可用/缓存及 Swap；已挂载分区使用；已建立 TCP 连接数
 
-每个 `ActiveTerminalSession` 持有独立的 `SessionMonitor`。`SessionController` 在连接完成后立即启动，随后每 3 秒采样且不重叠请求，缓存最近 60 个样本。监控弹窗只订阅缓存，关闭弹窗不停止采集；断开、关闭会话或 Controller 销毁时停止定时器。重连使用新会话/新采样器，避免沿用旧计数差分。新增详细指标主要由 Linux `/proc`、`df`、`ss` 提供，缺少字段时使用空值，不自动申请提权。
+每个 `ActiveTerminalSession` 持有独立的 `SessionMonitor`。`SessionController` 在连接完成后启动；监控面板在屏幕上时每 3 秒采样，否则每 15 秒，App 进入后台时暂停。采样不重叠，缓存最近 60 个样本。监控弹窗只订阅缓存，关闭弹窗不停止采集；断开、关闭会话或 Controller 销毁时停止定时器。重连使用新会话/新采样器，避免沿用旧计数差分。新增详细指标主要由 Linux `/proc`、`df`、`ss` 提供，缺少字段时使用空值，不自动申请提权。
+
+`ProcessMonitor` 与 `NetworkMonitor`（`server_process_service.dart`、`server_network_service.dart`）同样挂在会话上：用 `ps -eo`（不支持时回退到 `/proc`）和 `ss -Htnpi` 采集进程与已建立的连接，用前后两个采样点的差分计算 CPU 占用和每条连接的收发速率。结束、强制结束和暂停进程都有二次确认；权限不足时只回退到 `sudo -n`，不会发起提权询问。
 
 资源详情以高度与透明度动画展开/收起，尊重系统减少动画设置。`ServerNetworkChart` 显示三分钟时间轴；触摸/横向拖动选择最近的真实采样点并展示本地采样时间和收发速率，接触期间冻结图表快照，松开/取消后恢复实时数据。网络累计量直接来自 `NET` 原始接口计数（不是 SSH 会话流量，也不是对三分钟曲线积分），缺失时显示未知，网卡重置可能让累计值归零。
 
@@ -155,14 +177,15 @@ FileTransferService
 
 ## 系统管理
 
-`SystemManagementService` 将远程命令输出转换为 `domain/models/system_management.dart` 中的模型。UI 由 `SystemManagementSheet` 和六组 Panel 组成：
+`SystemManagementService` 将远程命令输出转换为 `domain/models/system_management.dart` 中的模型。UI 由 `SystemManagementSheet` 和五组 Panel 组成：
 
-- `ProcessManagerPanel`
 - `DockerManagerPanel`
 - `DockerComposePanel`
 - `ServiceManagerPanel`
 - `CaddyManagerPanel`
 - `TmuxManagerPanel`
+
+「进程」标签页使用 `process_list_screen.dart` 中的 `ProcessListView`，与性能监控共用同一套实时进程视图（`server_process_service.dart`）。
 
 Docker、服务与 Caddy 管理调用会探测直接访问、免密 sudo 和需要密码的 sudo。服务面板自动识别 systemd/OpenRC，并提供启动、停止、重启和开机自启管理。Caddy 面板先通过 `command -v caddy` 检测安装状态；Netcatty 创建的站点直接写入主 Caddyfile，每段配置使用 `netcatty-begin` / `netcatty-end` 标记和元数据，用户可在同一个文件中查看或继续手动维护。增删操作使用主配置备份和同目录临时文件，依次执行 `caddy fmt`、`caddy validate` 和 `caddy reload`，任一步失败都会恢复完整主配置后尝试重新加载旧配置。列表仅解析带 Netcatty 标记的配置块，不解析或删除用户已有的复杂手写站点。破坏性操作（KILL、删除容器/镜像、Compose Down、删除反代站点等）必须保留二次确认。远程命令参数要经过 Shell 转义，解析逻辑应配套单元测试。
 
@@ -179,6 +202,8 @@ Docker、服务与 Caddy 管理调用会探测直接访问、免密 sudo 和需�
 5. 将 Base64 字段写入 `{meta, payload}`。
 
 仓库包含由另一运行时产生的兼容向量。修改 KDF、Nonce、Tag 拼接方式、JSON 结构或字符编码时，必须保留旧格式解密能力并补充跨运行时测试。
+
+加解密和 PBKDF2 在后台 isolate 中执行；`NetcattyCrypto` 在内存中缓存最近 4 个派生密钥（按密码、salt 和迭代次数区分，不写入磁盘）。Gist 读取携带 `If-None-Match`，内容未变化（304）时直接使用上次下载的副本；单次响应上限为 32 MB。
 
 旧版 v1 使用桌面端 Git 风格三方合并：`base` 为上次成功同步的快照，`local` 为手机当前数据，`remote` 为本次云端数据。实体按 ID（`groupConfigs` 按 path）比较；单侧删除且另一侧未修改时删除生效，删除与编辑冲突保留编辑，双方同时编辑时优先本地。v1 首次同步没有 base 时按 ID 并集合并，并使用 `syncMeta.deletions` 抑制旧设备残留。
 
@@ -198,6 +223,10 @@ Gist、WebDAV、S3 都在上传后重新读取验证。v2 验证远端版本向�
 
 设置页“立即同步”调用同一个 `AutoSyncController.synchronizeNow()` 协调器，手动与自动请求共享进行中的 Future。无论自动同步是否启用，都先等待 `VaultController.ready()` 补齐凭据，再拍摄独立快照；期间的新编辑按字段增量重新应用，保留远端其他字段的修改。应用结果前重新附加最新的 `knownHosts` 与 `lastConnectedAt`。自动同步默认关闭，开启后维持 10 秒编辑防抖、启动/前台刷新及每 5 分钟远端检查；云端应用事件不触发本地修改循环。
 
+## AI 助手与 Catty Agent
+
+AI 的使用方式、权限模式和隐私边界见 `AI_ASSISTANT.md`。实现上，`AiAgent` 通过工具调用循环工作：模型可以调用 `run_command` 和 `read_terminal`，每条命令先由 `command_risk.dart` 在本机分级（查看 / 修改 / 高危），再按 `aiApprovalMode` 决定是否询问用户。命令在同一会话的 SSH 连接上另开 exec 通道运行，不经过用户的终端。风险分级是安全网而不是沙箱：在默认的「只读自动」模式下，判定为「查看」的命令不经确认执行。服务商配置和聊天历史保存在本机安全存储，不进入保险库和云同步。
+
 ## 更新检查
 
 `UpdateCheckService` 调用 GitHub REST API 的 `releases/latest` 端点，读取最新正式 Release 的 `tag_name` 和 `html_url`。设置页使用 `package_info_plus` 获取当前应用版本，忽略 Tag 的 `v` 前缀和 Build Metadata 后进行语义版本比较：
@@ -211,7 +240,7 @@ Gist、WebDAV、S3 都在上传后重新读取验证。v2 验证远端版本向�
 
 ## 主题与资源
 
-`presentation/theme.dart` 保存桌面端迁移的主题预设；发行版和 Docker 图标分别位于 `assets/distro` 与 `assets/docker`。主题颜色会同时影响应用组件、终端和 iOS PiP 文本帧。
+`presentation/theme.dart` 提供 8 套主题，各有浅色与深色，每套带 16 色终端配色（`TerminalPalette`）；`ThemeData` 按（亮度，ID）缓存。旧版本的主题 ID 回退到第一套。界面字体为 DM Sans 与 Lora（SIL OFL，许可文本通过 `LicenseRegistry` 展示），中文回退到系统字体。发行版图标位于 `assets/distro_png`，Docker 图标位于 `assets/docker`。主题颜色会同时影响应用组件、终端和 iOS PiP 文本帧。
 
 新增资源后必须：
 

@@ -17,6 +17,8 @@ Netcatty-mobile/
 │  ├─ domain/                    数据模型和序列化
 │  ├─ infrastructure/            网络、协议、存储与平台适配
 │  └─ presentation/              页面、主题和组件
+├─ packages/
+│  └─ xterm2/                    vendored 的终端模拟器（pub.dev 5.2.0 加本地改动）
 ├─ test/                          单元测试与 Widget Test
 ├─ pubspec.yaml                   版本、依赖和资源声明
 └─ README.md                      面向用户的项目入口
@@ -40,7 +42,8 @@ Netcatty-mobile/
 | --- | --- | --- |
 | `models/host.dart` | `HostProfile`、`SshKeyProfile`、`CommandSnippet`、`ProxyProfile` | 保留原始 Map 的未知字段；认证字段与安全存储键保持一致 |
 | `models/vault.dart` | `VaultData` | 桌面/移动兼容的顶层保险库；新增字段需要兼容旧数据 |
-| `models/settings.dart` | `AppSettings`、`SyncConnection`、`TerminalCustomKey` | 默认快捷键、AI 多模型列表与隐私开关迁移要有版本化测试 |
+| `models/settings.dart` | `AppSettings`、`SyncConnection`、`TerminalCustomKey` | 默认快捷键、主机排序与点击行为、实时活动、Catty 权限模式等新增字段的迁移要有版本化测试 |
+| `models/server_process.dart` | 进程列表与信号定义 | 与 `server_process_service.dart` 的采集输出一一对应 |
 | `models/server_stats.dart` | `ServerSystemInfo`、`ServerStats` | 容忍远程采集缺字段 |
 | `models/system_management.dart` | 进程、Docker、Compose、tmux 模型和枚举 | 与远程输出解析及 UI 操作保持一一对应 |
 
@@ -60,6 +63,9 @@ Netcatty-mobile/
 | `session_controller.dart` | Pending 连接、活动终端、标签、分屏、关闭与连接平台状态 |
 | `settings_controller.dart` | 主题、视图、终端快捷键等设置的保存 |
 | `port_forward_controller.dart` | SSH 本地转发、动态 SOCKS5 的活动状态与停止 |
+| `live_activity_controller.dart` | 把会话与 Catty 状态镜像到 iOS 实时活动，处理深链和后台提醒 |
+| `home_navigation.dart` | 底部标签页状态与 SFTP 跳转请求 |
+| `host_sorting.dart` | 主机按名称、最近连接或手动顺序排序 |
 
 如果一个异步状态必须在多个页面间一致，应由 Controller 持有。仅属于弹窗或单个列表请求的短生命周期状态可以留在 StatefulWidget。
 
@@ -70,9 +76,12 @@ Netcatty-mobile/
 | 文件 | 职责 |
 | --- | --- |
 | `ssh/ssh_service.dart` | SSH/Telnet 连接、认证、主机指纹、代理、跳板机、Shell 和端口转发底层 |
-| `ssh/ssh_identity.dart` | 主机身份的私钥装配、空口令归一化与私钥类型识别 |
+| `ssh/ssh_identity.dart` | 主机身份的私钥装配、加密私钥的口令询问与内存缓存、不支持的私钥格式提示 |
 | `ssh/terminal_input_filter.dart` | 终端输出管线：工具栏一次性修饰状态与 iOS 软键盘回车重复上报的折叠 |
+| `ssh/shell_command_capture.dart` | 按下回车时读取光标行的命令，供 iOS 实时活动使用 |
 | `ssh/server_monitor_service.dart` | 系统识别与 CPU/内存/磁盘/网络/负载采集 |
+| `ssh/server_process_service.dart` | `ProcessMonitor`：进程列表、CPU 与内存增量计算、经确认的信号和优先级操作 |
+| `ssh/server_network_service.dart` | `NetworkMonitor`：已建立连接的实时吞吐、来源地址与对应进程 |
 | `ssh/sftp_service.dart` | `FileTransferService`、远程/本地文件实现、递归传输、进度和 iOS 有界并发 |
 | `ssh/file_selection.dart` | 多选剪贴板、内部/直传/中转路由、临时目录发布、冲突检查和移动前验证 |
 | `ssh/server_transfer_commands.dart` | 服务器 cp/mv、SFTP 直传命令、安全路径引用与非交互严格认证选项 |
@@ -91,7 +100,7 @@ Netcatty-mobile/
 | `storage/vault_repository.dart` | SharedPreferences、安全存储、Vault/设置/同步连接的持久化 |
 | `storage/background_image_service.dart` | 自定义背景复制、便携路径引用、旧 App 容器绝对路径迁移和清理 |
 | `storage/vault_export_service.dart` | 保险库 JSON 选择路径、保存和取消处理 |
-| `sync/netcatty_crypto.dart` | 桌面兼容 PBKDF2 + AES-GCM 加密格式 |
+| `sync/netcatty_crypto.dart` | 桌面兼容 PBKDF2 + AES-GCM 加密格式；派生与加解密在后台 isolate 执行，并缓存最近的派生密钥 |
 | `sync/cloud_sync_service.dart` | WebDAV/Gist/S3 读写与回读验证、加密基线/待确认副本、Gist 发现；返回结果由统一协调器应用 |
 | `sync/convergent_sync_adapter.dart` | 桌面 v2 副本的增量写入、因果寄存器合并、物化与格式一致性验证 |
 | `sync/sync_safety.dart` | 与桌面端相同的数据异常缩减保护 |
@@ -104,7 +113,10 @@ Netcatty-mobile/
 
 | 文件 | 职责 |
 | --- | --- |
-| `ai/ai_service.dart` | OpenAI 兼容聊天、流式解析/取消、参数降级、摘要请求、命令建议解析 |
+| `ai/ai_service.dart` | OpenAI 兼容聊天、流式解析/取消、参数降级、摘要请求、命令建议解析，以及 Agent 工具调用在 Chat Completions 与 Responses API 之间的自动适配 |
+| `ai/ai_agent.dart` | Catty Agent 循环、工具定义、独立 SSH exec 执行通道与步数上限 |
+| `ai/ai_agent_step.dart` | 执行权限模式、命令风险级别、步骤状态与历史保存 |
+| `ai/command_risk.dart` | 命令风险分级（查看 / 修改 / 高危） |
 | `ai/ai_reply_parser.dart` | 完整回复的 JSON / Markdown 命令识别，始终经用户确认后发往当前终端 |
 | `ai/ai_workspace.dart` | 本机安全存储的多服务商配置、近期历史/摘要和脱敏，不进入云同步 |
 
@@ -121,6 +133,8 @@ Netcatty-mobile/
 | `screens/sftp_screen.dart` / `sftp_screen_pane.dart` | 单/双栏来源选择、文件操作、跨服务复制、续传和传输进度 |
 | `screens/snippets_screen.dart` | 命令片段列表、新增、编辑和发送 |
 | `screens/settings_screen.dart` / `settings_screen_dialogs.dart` | 云同步与自动同步、GitHub 登录、主题、自定义背景、语言、安全键盘、导入导出与应用版本 |
+| `screens/process_list_screen.dart` | 完整进程页：搜索、排序、信号与优先级操作 |
+| `screens/network_connections_screen.dart` | 网络连接页：按端口、来源 IP 和单条连接查看实时速率 |
 
 ### 通用组件
 
@@ -136,6 +150,11 @@ Netcatty-mobile/
 | `widgets/server_network_chart.dart` | 吞吐折线图、三分钟时间轴、触摸采样浮窗与拖动交互 |
 | `widgets/sftp_editor.dart` | 远程文本编辑、自适应行号、自动换行、双指字体缩放、代码高亮及普通/全词/正则文件内搜索 |
 | `widgets/port_forward_sheet.dart` | 端口转发配置和活动转发列表 |
+| `widgets/process_widgets.dart` | 进程卡片、进程页行操作与信号、优先级的确认弹窗 |
+| `widgets/network_widgets.dart` | 网络详情卡片与连接列表 |
+| `widgets/glass.dart` | 悬浮标签栏与玻璃质感按钮 |
+| `widgets/context_menu.dart` | 长按上下文菜单 |
+| `widgets/ai_approval.dart` | Catty 权限模式的名称、说明和图标 |
 | `widgets/empty_state.dart` | 通用空状态 |
 
 ### 系统管理组件
@@ -143,7 +162,6 @@ Netcatty-mobile/
 ```text
 presentation/widgets/system_management/
 ├─ system_management_sheet.dart   进程 / Docker / 服务 / Caddy / tmux 顶层 Tab
-├─ process_manager_panel.dart      进程筛选、排序、详情与信号操作
 ├─ docker_manager_panel.dart       容器 / 镜像管理
 ├─ docker_compose_panel.dart       Compose 项目与常用操作
 ├─ docker_image_badge.dart         镜像品牌识别与图标
@@ -155,7 +173,7 @@ presentation/widgets/system_management/
 
 ### 主题
 
-`presentation/theme.dart` 保存 `NetcattyThemePreset` 列表和 Material Theme 生成逻辑。新增主题时检查主题搜索、选择卡片、终端颜色、错误色和文字对比度。
+`presentation/theme.dart` 保存 8 套 `NetcattyThemePreset`（各有浅色与深色，带终端配色）和 Material Theme 生成逻辑。新增主题时检查主题选择卡片、终端颜色、错误色和文字对比度。
 
 ### 本地化
 
@@ -168,7 +186,7 @@ presentation/widgets/system_management/
 | 文件 | 职责 |
 | --- | --- |
 | `MainActivity.kt` | 注册连接、存储和 PiP MethodChannel，通知权限与 PiP 状态 |
-| `SshKeepAliveService.kt` | 活动 SSH 会话的前台服务通知 |
+| `SshKeepAliveService.kt` | 活动 SSH 会话的前台服务通知；启动与停止状态机避免 `startForegroundService()` 后立即 `stopService()` 导致的闪退 |
 | `DocumentTreeChannel.kt` | SAF 目录挂载、权限持久化、列出、缓存桥接、创建、重命名和删除 |
 
 `AndroidManifest.xml` 声明网络、通知、前台服务、PiP 和 `ssh://` Intent。增加原生能力时同时检查 Android 版本条件、运行时权限、导出属性和后台限制。
@@ -181,7 +199,10 @@ Release 签名由 `android/app/build.gradle.kts` 读取环境变量；签名文�
 | --- | --- |
 | `ios/Runner/AppDelegate.swift` | Background Task、PiP 通道、终端帧渲染和 AVPictureInPictureController |
 | `ios/Runner/SceneDelegate.swift` | Flutter Scene 生命周期入口 |
-| `ios/Runner/Info.plist` | 文件共享、URL Scheme、PiP/音频背景模式、方向与隐私描述 |
+| `ios/Runner/Info.plist` | 文件共享、URL Scheme、PiP/音频与定位后台模式、Live Activities、方向与隐私描述 |
+| `ios/Runner/LiveActivityBridge.swift` | 实时活动桥接：ActivityKit 活动、系统通知和 Catty 定位保活 |
+| `ios/Runner/NetcattyActivityAttributes.swift` | 主应用与小组件共享的 ActivityKit 属性 |
+| `ios/NetcattyWidgets/NetcattyLiveActivity.swift` | 灵动岛和锁屏实时活动的界面 |
 
 iOS 本地目录由 Dart 的 `LocalFileTransferService` 使用 App Documents 实现，不使用 Android SAF。修改 `Info.plist` 的文件共享键后要在“文件”App 真机验证。
 
@@ -189,11 +210,12 @@ iOS 本地目录由 Dart 的 `LocalFileTransferService` 使用 App Documents 实
 
 ```text
 assets/
-├─ distro/    系统/发行版 SVG 图标
-└─ docker/    Docker 镜像品牌 SVG 图标
+├─ distro_png/  系统/发行版图标（PNG）
+├─ docker/      Docker 镜像品牌 SVG 图标
+└─ fonts/       DM Sans 与 Lora 字体及 OFL 许可文本
 ```
 
-`pubspec.yaml` 当前声明整个 `assets/`、`assets/distro/` 和 `assets/docker/`。不要把用户截图、密钥或下载缓存放入运行时 Assets；README 截图属于 `docs/images/`。
+`pubspec.yaml` 当前声明整个 `assets/`、`assets/distro_png/`、`assets/docker/` 和两份字体许可文本。`assets/distro/` 下的旧 SVG 图标已不再声明为资源。不要把用户截图、密钥或下载缓存放入运行时 Assets；README 截图属于 `docs/images/`。
 
 ## Tests
 
@@ -212,6 +234,9 @@ assets/
 - Vault 导出
 - Vault 多设备合并、删除墓碑与终端软键盘修饰键
 - 终端软键盘输入、iOS 回车重复上报折叠与工具栏修饰键
+- 加密私钥口令询问、IPv6 地址编码与输出流式解码
+- Catty Agent 的风险分级与各权限模式的确认规则
+- 进程与网络连接采集、主机排序、实时活动载荷
 - 中英文文案覆盖
 
 新增远程命令解析器或数据迁移时，应先加入纯 Dart 测试；新增布局修复时加入固定屏幕尺寸的 Widget Test。
@@ -221,6 +246,7 @@ assets/
 | 路径 | 职责 |
 | --- | --- |
 | `.github/workflows/mobile.yml` | PR/main 自动分析、测试、Android 签名 APK、iOS 无签名 IPA |
+| `packages/xterm2/VENDORED.md` | vendored xterm2 的来源与本地改动说明 |
 | `README.md` | 用户功能、截图、下载与快速开发入口 |
 | `docs/ARCHITECTURE.md` | 依赖与数据流 |
 | `docs/DEVELOPMENT.md` | 环境、测试、CI 和发布 |
@@ -240,3 +266,4 @@ assets/
 | 增加系统管理操作 | `system_management.dart` → `system_management_service.dart` → Panel → 服务测试 |
 | 修改后台/PiP | Dart 平台服务 → Android MainActivity/Service → iOS AppDelegate → 双平台 CI/真机 |
 | 发布版本 | `pubspec.yaml` → README/Docs → 完整验证 → main CI → Tag/Release |
+| 修改终端模拟器或输入法行为 | 先读 `packages/xterm2/VENDORED.md` → `packages/xterm2` → 终端相关测试 |
