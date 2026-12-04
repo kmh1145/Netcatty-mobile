@@ -152,6 +152,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `live_activity_test.dart` | 提示符后的命令提取、灵动岛载荷与深链 |
 | `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
 | `glass_tab_bar_test.dart` | 悬浮标签栏的选中与指示器布局 |
+| `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史与根路由接线 |
 | `mobile_v1_features_test.dart` | 关键移动端功能回归 |
 
 协议解析、Shell 参数转义、模型序列化和控制器状态转换优先写单元测试。触屏布局问题应补充固定窗口尺寸的 Widget Test，并使用 `tester.takeException()` 检查 RenderFlex Overflow。
@@ -183,6 +184,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 画中画进入、退出和终端方向
 - 使用 CI 签名 APK 覆盖安装上一版本
 - 连接瞬间失败（例如纯 IPv4 网络连接 IPv6 主机、本地代理拒绝）时不再闪退
+- 系统返回键：终端全屏时先退出全屏；其他标签页回到上一个标签页；保险库页有会话时退到后台且会话保持，无会话时退出
 
 ### iOS
 

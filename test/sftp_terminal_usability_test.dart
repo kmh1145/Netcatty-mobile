@@ -14,7 +14,7 @@ import 'package:netcatty_mobile/infrastructure/ssh/file_selection.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/zip_selection.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/ssh_service.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/terminal_picture_in_picture_service.dart';
-import 'package:netcatty_mobile/presentation/home_shell.dart';
+import 'package:netcatty_mobile/application/home_navigation.dart';
 import 'package:netcatty_mobile/presentation/screens/sftp_screen.dart';
 import 'package:netcatty_mobile/presentation/widgets/terminal_special_keys.dart';
 import 'package:shared_preferences/shared_preferences.dart';

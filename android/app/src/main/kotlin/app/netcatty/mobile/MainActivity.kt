@@ -39,6 +39,9 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "beginBackgroundGrace", "endBackgroundGrace" -> result.success(null)
+                // Back on the Vault tab with open sessions: keep the Activity
+                // (and with it the Flutter engine holding the SSH sockets).
+                "moveToBackground" -> result.success(moveTaskToBack(true))
                 else -> result.notImplemented()
             }
         }

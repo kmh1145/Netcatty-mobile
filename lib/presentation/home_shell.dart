@@ -1,11 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/home_navigation.dart';
 import '../application/settings_controller.dart';
-import '../infrastructure/ssh/terminal_picture_in_picture_service.dart';
 import 'localization/localized_widgets.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sftp_screen.dart';
@@ -14,6 +11,7 @@ import 'screens/terminal_screen.dart';
 import 'screens/vault_screen.dart';
 import 'widgets/custom_background.dart';
 import 'widgets/glass.dart';
+import 'widgets/home_back_scope.dart';
 
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
@@ -39,18 +37,7 @@ class HomeShell extends ConsumerWidget {
       index,
       terminalFullscreen || terminalPictureInPicture,
     );
-    return PopScope(
-      canPop: !hideNavigation,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && hideNavigation) {
-          if (terminalPictureInPicture) {
-            ref.read(terminalPictureInPictureProvider.notifier).state = false;
-            unawaited(TerminalPictureInPictureService.stop());
-          } else {
-            ref.read(terminalFullscreenProvider.notifier).state = false;
-          }
-        }
-      },
+    return HomeBackScope(
       child: Scaffold(
         // Pages scroll under the floating glass tab bar. The terminal keeps
         // its own layout (it stops above the bar) unless a background image
@@ -125,6 +112,3 @@ class HomeShell extends ConsumerWidget {
         ],
       );
 }
-
-bool shouldHideHomeNavigation(int tabIndex, bool terminalFullscreen) =>
-    tabIndex == 1 && terminalFullscreen;

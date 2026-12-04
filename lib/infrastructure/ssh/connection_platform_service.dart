@@ -28,4 +28,17 @@ class ConnectionPlatformService {
       // No-op outside iOS.
     }
   }
+
+  /// Moves the app behind other apps without finishing its Activity, so the
+  /// Flutter engine and its SSH sessions stay alive. Android only.
+  static Future<bool> moveToBackground() async {
+    try {
+      return await _channel.invokeMethod<bool>('moveToBackground') ?? false;
+    } on MissingPluginException {
+      // Desktop, iOS and test builds have no task to move.
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 }

@@ -36,7 +36,15 @@ flowchart LR
 
 不要在 Widget 中复制控制器已有的状态。需要跨页面共享或需要在页面销毁后继续存在的状态，应放到 `application` 层。
 
-`LiveActivityController`（`application/live_activity_controller.dart`）不是 StateNotifier：它监听会话与设置，把数据镜像到 iOS 实时活动（见下文）。`home_navigation.dart` 保存底部标签页和 SFTP 跳转请求，`host_sorting.dart` 负责主机列表的名称、最近连接和手动排序。
+`LiveActivityController`（`application/live_activity_controller.dart`）不是 StateNotifier：它监听会话与设置，把数据镜像到 iOS 实时活动（见下文）。`home_navigation.dart` 保存底部标签页、标签页历史和系统返回键的动作判定，以及 SFTP 跳转请求；`host_sorting.dart` 负责主机列表的名称、最近连接和手动排序。
+
+五个主页面是 `HomeShell` 里 `IndexedStack` 的标签页，不是独立路由，因此系统返回键由 `HomeBackScope`（`widgets/home_back_scope.dart`）在根路由上处理。压在它上面的页面和弹窗照常退出：
+
+1. 终端全屏或画中画：先退出全屏或停止画中画。
+2. 其他主标签页：回到上一个标签页，没有历史则回保险库。历史由 `TabHistory` 记录，选择保险库标签页会清空它。
+3. 保险库页：有打开的会话时通过 `moveToBackground` 把应用退到后台，Activity 和 Flutter 引擎都保留，SSH 连接不断开；没有会话时才结束应用。
+
+会话存活在跟随 Activity 创建和销毁的 Flutter 引擎里，所以只要有会话标签页打开，就不能让返回键结束 Activity。
 
 ## Vault 与凭据
 

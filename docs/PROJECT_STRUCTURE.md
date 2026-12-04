@@ -64,7 +64,7 @@ Netcatty-mobile/
 | `settings_controller.dart` | 主题、视图、终端快捷键等设置的保存 |
 | `port_forward_controller.dart` | SSH 本地转发、动态 SOCKS5 的活动状态与停止 |
 | `live_activity_controller.dart` | 把会话与 Catty 状态镜像到 iOS 实时活动，处理深链和后台提醒 |
-| `home_navigation.dart` | 底部标签页状态与 SFTP 跳转请求 |
+| `home_navigation.dart` | 底部标签页状态、标签页历史、系统返回键的动作判定与 SFTP 跳转请求 |
 | `host_sorting.dart` | 主机按名称、最近连接或手动顺序排序 |
 
 如果一个异步状态必须在多个页面间一致，应由 Controller 持有。仅属于弹窗或单个列表请求的短生命周期状态可以留在 StatefulWidget。
@@ -155,6 +155,7 @@ Netcatty-mobile/
 | `widgets/glass.dart` | 悬浮标签栏与玻璃质感按钮 |
 | `widgets/context_menu.dart` | 长按上下文菜单 |
 | `widgets/ai_approval.dart` | Catty 权限模式的名称、说明和图标 |
+| `widgets/home_back_scope.dart` | 根路由上的系统返回键处理：退出全屏、回到上一个标签页、有会话时退到后台 |
 | `widgets/empty_state.dart` | 通用空状态 |
 
 ### 系统管理组件
@@ -185,7 +186,7 @@ presentation/widgets/system_management/
 
 | 文件 | 职责 |
 | --- | --- |
-| `MainActivity.kt` | 注册连接、存储和 PiP MethodChannel，通知权限与 PiP 状态 |
+| `MainActivity.kt` | 注册连接、存储和 PiP MethodChannel，通知权限与 PiP 状态，以及有会话时把应用退到后台 |
 | `SshKeepAliveService.kt` | 活动 SSH 会话的前台服务通知；启动与停止状态机避免 `startForegroundService()` 后立即 `stopService()` 导致的闪退 |
 | `DocumentTreeChannel.kt` | SAF 目录挂载、权限持久化、列出、缓存桥接、创建、重命名和删除 |
 
