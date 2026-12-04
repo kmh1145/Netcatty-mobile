@@ -1,13 +1,26 @@
 # Netcatty Mobile
-## **由于作者是高三生，最近更新可能会比较慢，有问题先在 issue 里面提出来，后续我有空了再一起修复，目前打算优化一下软件各方面的速度还有UI，到时候直接发个2.0版本。如果急用的话，可以自己fork之后自己修复**
+
+> 这是 [kmh1145/Netcatty-mobile](https://github.com/kmh1145/Netcatty-mobile) 的 Fork，主要面向 iOS 使用，修复了上游 issue 中的若干问题并做了性能与界面优化。安装包见本仓库 [Releases](https://github.com/wxte/Netcatty-mobile/releases/latest)，每个版本的改动见 [docs/releases](docs/releases)。
+
+### 本 Fork 的主要改动
+
+- **连接**：修复连接瞬间失败时 Android 闪退（上游 #38 #40）；IPv6 地址与 HTTP / SOCKS5 代理握手修正。
+- **私钥**：加密私钥未保存口令时弹窗输入，可保存到钥匙串；解密在后台进行（上游 #41）。
+- **终端**：可设置点击终端是否弹出键盘，翻看历史时不再跳回底部（上游 #36）；输入法联想词可正常选择、候选栏不再闪烁；中文等多字节字符不再因分包显示乱码；键盘弹出时终端不再抖动；Telnet 协商修正。
+- **保险库**：首次打开与保存主机不再卡顿；修复重复弹窗与修改被覆盖（上游 #38）；已连接主机显示状态点；系统图标去掉彩色边框。
+- **同步**：加解密移到后台线程并缓存派生密钥；Gist 使用 ETag 增量检查；修正同步文件大小判断；SSH 连接不再触发同步上传。
+- **进程管理**：性能监控里展开 CPU / 内存可看占用最高的进程；完整进程页支持搜索、按 CPU / 内存 / PID / 名称 / 用户排序、暂停 / 继续 / 结束 / 强制结束和调整优先级（参考桌面版系统管理）。
+- **网络详情**：性能监控的网络卡片可展开查看吞吐最高的端口和来源 IP；完整的「网络连接」页按端口、来源 IP、单条连接查看实时收发速率和对应进程，可筛选入站 / 出站、按吞吐或连接数排序、搜索、复制 IP。
+- **灵动岛**：切到后台时显示连接、时长和最近命令；Catty 处理中时显示进度，回答完成、出错或等你确认命令时弹出提醒并响铃（可选用定位保持后台，让灵动岛在后台实时更新；不开时用系统通知提醒）。
+- **其他**：iOS 图标去黑框；启动屏跟随系统深浅色；性能监控按需采样；CI 推送到 main 时自动发布 Release。
 
 Netcatty 的 Android / iOS 移动端实现：一个面向服务器管理、SSH 终端、SFTP 文件管理和远程运维的开源工作台。
 
 项目延续桌面版 Netcatty 的深色工作台设计、Vault 数据模型和 `netcatty-vault.json` 加密同步格式，并针对触屏、多任务、移动文件系统和系统安全存储重新实现交互。
 
-[![Mobile CI](https://github.com/kmh1145/Netcatty-mobile/actions/workflows/mobile.yml/badge.svg)](https://github.com/kmh1145/Netcatty-mobile/actions/workflows/mobile.yml)
-[![Latest Release](https://img.shields.io/github/v/release/kmh1145/Netcatty-mobile)](https://github.com/kmh1145/Netcatty-mobile/releases/latest)
-[![License](https://img.shields.io/github/license/kmh1145/Netcatty-mobile)](LICENSE)
+[![Mobile CI](https://github.com/wxte/Netcatty-mobile/actions/workflows/mobile.yml/badge.svg)](https://github.com/wxte/Netcatty-mobile/actions/workflows/mobile.yml)
+[![Latest Release](https://img.shields.io/github/v/release/wxte/Netcatty-mobile)](https://github.com/wxte/Netcatty-mobile/releases/latest)
+[![License](https://img.shields.io/github/license/wxte/Netcatty-mobile)](LICENSE)
 
 ## 软件特色
 
@@ -126,7 +139,7 @@ Netcatty 的 Android / iOS 移动端实现：一个面向服务器管理、SSH �
 
 ### 系统管理
 
-- **性能监控**：SSH 连接建立后即开始采集并缓存数据；点击 CPU、内存和根分区卡片可通过过渡动画展开每核心占用/CPU 型号、内存与 Swap、各挂载分区使用详情；网络区展示带时间轴的最近约 3 分钟吞吐曲线，按住或拖动可查看具体采样时间与收发速度，并显示累计收发流量和已建立 TCP 连接数（累计值来自服务器网络接口，不是当前 SSH 会话流量）。
+- **性能监控**：SSH 连接建立后即开始采集并缓存数据；点击 CPU、内存和根分区卡片可通过过渡动画展开每核心占用/CPU 型号、内存与 Swap、各挂载分区使用详情；CPU 和内存详情列出占用最高的 5 个进程（CPU 为最近一个采样周期的实时占用，与 top 一致按单核百分比计算），可进入完整进程页搜索、排序和结束进程；网络区展示带时间轴的最近约 3 分钟吞吐曲线，按住或拖动可查看具体采样时间与收发速度，并显示累计收发流量和已建立 TCP 连接数（累计值来自服务器网络接口，不是当前 SSH 会话流量）。
 - **进程**：搜索和排序，查看 CPU/内存、PPID、状态、运行时间、RSS/VSZ；支持 STOP、CONT、TERM、KILL 和 renice。
 - **Docker**：容器与镜像搜索/筛选，start、stop、restart、pause、resume、kill、删除、日志和进入容器终端；权限不足时支持 sudo 回退。
 - **Compose**：发现 Compose 项目，执行启动、停止、重启、拉取镜像、重建、查看日志和删除。
@@ -144,6 +157,7 @@ Netcatty 的 Android / iOS 移动端实现：一个面向服务器管理、SSH �
 - PBKDF2-HMAC-SHA256 600,000 次派生，AES-256-GCM 认证加密
 - 本地普通偏好设置不保存密码、私钥、同步密码、Token 或 API Key
 - Android 禁用明文网络和系统备份；iOS 凭据使用设备 Keychain
+- **Catty Agent 可以像桌面版一样自己处理问题**：调用工具在服务器上执行命令、读取结果、继续排查，直到给出结论或完成任务；命令走同一 SSH 连接上的独立执行通道，不影响当前终端。执行权限可切换为「仅建议 / 每步确认 / 只读自动（默认）/ 完全自动」，删除、格式化、重启等高危命令在任何模式下都要确认，每步命令和输出都可查看。
 - Catty Agent 支持流式聊天与停止、多服务商/模型切换、自动拉取模型和思考强度；面板可拖动至全屏，聊天历史本机保存，长对话自动摘要。可控制终端输出上传、预览上下文、隐藏身份和脱敏；命令确认后在当前终端执行，输出可预览后交给 AI 分析。首次使用有风险提示，新增配置和历史不进入云同步。[使用与安全边界](docs/AI_ASSISTANT.md)
 - 自定义背景图片保存在 App 管理目录并使用可迁移引用，iOS 更新或重新签名后可自动重新定位旧图片
 - 设置页自动检查 GitHub 最新 Release，并显示当前是否为最新版本
@@ -162,7 +176,7 @@ Netcatty 的 Android / iOS 移动端实现：一个面向服务器管理、SSH �
 
 ## 下载与安装
 
-前往仓库的 [Releases](https://github.com/kmh1145/Netcatty-mobile/releases/latest) 页面：
+前往仓库的 [Releases](https://github.com/wxte/Netcatty-mobile/releases/latest) 页面：
 
 - Android：现代手机优先下载体积更小的 `netcatty-mobile-vX.Y.Z-android-arm64-v8a.apk`；旧款 32 位设备使用 `armeabi-v7a`，模拟器等 x86 设备使用 `x86_64`。无法确定架构时下载 `netcatty-mobile-vX.Y.Z-android.apk` 通用包。同一发布签名生成的后续版本可直接覆盖安装。
 - iOS：下载 `netcatty-mobile-vX.Y.Z-ios-unsigned.ipa`，使用 AltStore、SideStore、Sideloadly 等工具以自己的 Apple ID 重签后安装。免费 Apple ID 通常需要每 7 天重新签名。
@@ -170,7 +184,7 @@ Netcatty 的 Android / iOS 移动端实现：一个面向服务器管理、SSH �
 
 Beta 版本会在 Release 页面标记为 Pre-release，不会出现在应用内的正式版更新检查中；需要测试的用户可直接打开 Releases 页面手动下载。
 
-每次推送和 PR 都会触发 [Mobile CI](https://github.com/kmh1145/Netcatty-mobile/actions/workflows/mobile.yml)。成功任务的 Artifacts 中也会提供 Android APK 和可重签 iOS IPA，默认保留 30 天。
+每次推送和 PR 都会触发 [Mobile CI](https://github.com/wxte/Netcatty-mobile/actions/workflows/mobile.yml)。成功任务的 Artifacts 中也会提供 Android APK 和可重签 iOS IPA，默认保留 30 天。
 
 ## 开发
 

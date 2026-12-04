@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,8 +8,12 @@ import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
 import '../../application/home_navigation.dart';
+import '../../application/host_sorting.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/host_editor.dart';
+import '../theme.dart';
+import '../widgets/context_menu.dart';
+import '../widgets/glass.dart';
 import '../widgets/host_system_icon.dart';
 
 class VaultScreen extends ConsumerStatefulWidget {
@@ -19,6 +24,11 @@ class VaultScreen extends ConsumerStatefulWidget {
 }
 
 class _VaultScreenState extends ConsumerState<VaultScreen> {
+  static const _capsule = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(22)),
+    borderSide: BorderSide.none,
+  );
+
   final _search = TextEditingController();
   String? _group;
 
@@ -26,6 +36,17 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(vaultControllerProvider);
     final settings = ref.watch(settingsControllerProvider);
+    final connectedHostIds = ref
+        .watch(
+          sessionControllerProvider.select(
+            (value) => {
+              for (final session in value.sessions)
+                if (session.connected) session.host.id,
+            }.join('\n'),
+          ),
+        )
+        .split('\n')
+        .toSet();
     final viewMode = settings.serverViewMode;
     final vault = state.data;
     final groups = vault?.customGroups ?? const <String>[];
@@ -37,7 +58,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
         }
       });
     }
-    final hosts = (vault?.hosts ?? const <HostProfile>[]).where((host) {
+    final filtered = (vault?.hosts ?? const <HostProfile>[]).where((host) {
       final query = _search.text.toLowerCase();
       final matchesQuery = query.isEmpty ||
           host.label.toLowerCase().contains(query) ||
@@ -45,67 +66,112 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
           host.tags.any((tag) => tag.toLowerCase().contains(query));
       return matchesQuery &&
           (selectedGroup == null || host.group == selectedGroup);
-    }).toList()
-      ..sort((a, b) {
-        if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
-        return a.label.toLowerCase().compareTo(b.label.toLowerCase());
-      });
+    });
+    final hosts = sortHosts(
+      filtered,
+      mode: settings.hostSortMode,
+      manualOrder: settings.hostOrder,
+    );
 
+    // Lists scroll under the floating tab bar and stop just above it.
+    final listBottom = MediaQuery.paddingOf(context).bottom + 12;
     return SafeArea(
+      bottom: false,
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
             child: Row(
               children: [
                 Icon(Icons.pets, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 10),
                 LText(
                   'Netcatty',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  // Serif wordmark, like the "Claude" title in Claude's app.
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontFamily: NetcattyTheme.displayFont,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.3,
+                      ),
                 ),
                 const Spacer(),
                 PopupMenuButton<String>(
+                  key: const ValueKey('vault-view-menu'),
                   tooltip: localized('服务器视图'),
-                  initialValue: viewMode,
-                  onSelected: (value) => ref
-                      .read(settingsControllerProvider.notifier)
-                      .update(settings.copyWith(serverViewMode: value)),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'grid',
-                      child: ListTile(
-                        leading: Icon(Icons.grid_view_outlined),
-                        title: LText('网格视图'),
+                  onSelected: (value) {
+                    final notifier =
+                        ref.read(settingsControllerProvider.notifier);
+                    if (value == 'reorder') {
+                      _reorderHosts();
+                    } else if (value.startsWith('sort:')) {
+                      notifier.update(
+                        settings.copyWith(hostSortMode: value.substring(5)),
+                      );
+                    } else {
+                      notifier.update(settings.copyWith(serverViewMode: value));
+                    }
+                  },
+                  itemBuilder: (_) {
+                    final check = Icon(
+                      Icons.check,
+                      color: Theme.of(context).colorScheme.primary,
+                    );
+                    return [
+                      for (final (label, mode, icon) in const [
+                        ('网格视图', 'grid', Icons.grid_view_outlined),
+                        ('列表视图', 'list', Icons.view_list_outlined),
+                        ('树形视图', 'tree', Icons.account_tree_outlined),
+                      ])
+                        PopupMenuItem(
+                          value: mode,
+                          child: ListTile(
+                            leading: Icon(icon),
+                            title: LText(label),
+                            trailing: viewMode == mode ? check : null,
+                          ),
+                        ),
+                      const PopupMenuDivider(),
+                      for (final (label, mode, icon) in const [
+                        ('按名称排序', 'name', Icons.sort_by_alpha),
+                        ('按最近连接排序', 'recent', Icons.history),
+                        ('自定义顺序', 'manual', Icons.low_priority),
+                      ])
+                        PopupMenuItem(
+                          value: 'sort:$mode',
+                          child: ListTile(
+                            leading: Icon(icon),
+                            title: LText(label),
+                            trailing:
+                                settings.hostSortMode == mode ? check : null,
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        key: ValueKey('vault-reorder'),
+                        value: 'reorder',
+                        child: ListTile(
+                          leading: Icon(Icons.swap_vert),
+                          title: LText('调整顺序…'),
+                        ),
                       ),
-                    ),
-                    PopupMenuItem(
-                      value: 'list',
-                      child: ListTile(
-                        leading: Icon(Icons.view_list_outlined),
-                        title: LText('列表视图'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'tree',
-                      child: ListTile(
-                        leading: Icon(Icons.account_tree_outlined),
-                        title: LText('树形视图'),
-                      ),
-                    ),
-                  ],
-                  icon: Icon(switch (viewMode) {
-                    'list' => Icons.view_list_outlined,
-                    'tree' => Icons.account_tree_outlined,
-                    _ => Icons.grid_view_outlined,
-                  }),
+                    ];
+                  },
+                  // The menu button handles the tap; the glass button is
+                  // only the visual (its own onPressed stays null).
+                  child: GlassIconButton(
+                    icon: Icon(switch (viewMode) {
+                      'list' => Icons.view_list_outlined,
+                      'tree' => Icons.account_tree_outlined,
+                      _ => Icons.grid_view_outlined,
+                    }),
+                  ),
                 ),
-                IconButton(
+                const SizedBox(width: 10),
+                GlassIconButton(
+                  key: const ValueKey('vault-add-host'),
                   tooltip: localized('添加主机'),
                   onPressed: () => _editHost(),
-                  icon: const Icon(Icons.add_circle_outline),
+                  icon: const Icon(Icons.add),
                 ),
               ],
             ),
@@ -119,6 +185,21 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                 prefixIcon: Icon(Icons.search),
                 hintText: '搜索主机、地址或标签',
                 isDense: true,
+                filled: true,
+                fillColor: Theme.of(context)
+                    .colorScheme
+                    .onSurface
+                    .withValues(alpha: 0.055),
+                border: _capsule,
+                enabledBorder: _capsule,
+                focusedBorder: _capsule.copyWith(
+                  borderSide: BorderSide(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.6),
+                  ),
+                ),
               ),
             ),
           ),
@@ -170,34 +251,52 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                             ref.read(vaultControllerProvider.notifier).load(),
                         child: switch (viewMode) {
                           'grid' => GridView.builder(
-                              padding: const EdgeInsets.all(12),
+                              padding:
+                                  EdgeInsets.fromLTRB(12, 8, 12, listBottom),
                               gridDelegate:
-                                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 230,
-                                mainAxisExtent: 148,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 10,
+                                mainAxisExtent: _HostCard.extent(
+                                  context,
+                                  withGroup: hosts.any(
+                                    (host) => host.group?.isNotEmpty == true,
+                                  ),
+                                ),
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
                               ),
                               itemCount: hosts.length,
                               itemBuilder: (_, index) => _HostCard(
                                 host: hosts[index],
-                                onConnect: () => _showHostDetails(hosts[index]),
+                                connected:
+                                    connectedHostIds.contains(hosts[index].id),
+                                onTap: () => _onHostTap(hosts[index]),
+                                onLongPress: (item) =>
+                                    _onHostLongPress(hosts[index], item),
                                 onEdit: () => _editHost(hosts[index]),
                               ),
                             ),
                           'tree' => _HostTree(
                               hosts: hosts,
-                              onConnect: _showHostDetails,
+                              bottomPadding: listBottom,
+                              connectedHostIds: connectedHostIds,
+                              onTap: _onHostTap,
+                              onLongPress: _onHostLongPress,
                               onEdit: _editHost,
                             ),
                           _ => ListView.separated(
-                              padding: const EdgeInsets.all(12),
+                              padding:
+                                  EdgeInsets.fromLTRB(12, 8, 12, listBottom),
                               itemCount: hosts.length,
                               separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: 6),
                               itemBuilder: (_, index) => _HostTile(
                                 host: hosts[index],
-                                onConnect: () => _showHostDetails(hosts[index]),
+                                connected:
+                                    connectedHostIds.contains(hosts[index].id),
+                                onTap: () => _onHostTap(hosts[index]),
+                                onLongPress: (item) =>
+                                    _onHostLongPress(hosts[index], item),
                                 onEdit: () => _editHost(hosts[index]),
                               ),
                             ),
@@ -209,6 +308,174 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     );
   }
 
+  Future<void> _reorderHosts() async {
+    final vault = await ref.read(vaultControllerProvider.notifier).ready();
+    if (!mounted) return;
+    final settings = ref.read(settingsControllerProvider);
+    final working = sortHosts(
+      vault.hosts,
+      mode: settings.hostSortMode,
+      manualOrder: settings.hostOrder,
+    );
+    final order = await showModalBottomSheet<List<String>>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SizedBox(
+          height: MediaQuery.sizeOf(context).height * .85,
+          child: Column(
+            children: [
+              ListTile(
+                title: const LText('调整服务器顺序'),
+                subtitle: const LText('按住右侧手柄拖动；保存后改为自定义顺序'),
+                trailing: TextButton(
+                  onPressed: () => setSheetState(
+                    () => working.sort(
+                      (a, b) => a.label
+                          .toLowerCase()
+                          .compareTo(b.label.toLowerCase()),
+                    ),
+                  ),
+                  child: const LText('按名称重排'),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
+                  itemCount: working.length,
+                  onReorderItem: (oldIndex, newIndex) => setSheetState(() {
+                    final host = working.removeAt(oldIndex);
+                    working.insert(newIndex, host);
+                  }),
+                  itemBuilder: (context, index) {
+                    final host = working[index];
+                    return ListTile(
+                      key: ValueKey('reorder-${host.id}'),
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      leading: HostSystemIcon(host: host, size: 30),
+                      title: LText(host.label),
+                      subtitle: LText(host.hostname),
+                      trailing: ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.drag_handle),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const ValueKey('reorder-save'),
+                    onPressed: () => Navigator.pop(
+                      context,
+                      [for (final host in working) host.id],
+                    ),
+                    child: const LText('保存顺序'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (order == null || !mounted) return;
+    final latest = ref.read(settingsControllerProvider);
+    await ref.read(settingsControllerProvider.notifier).update(
+          latest.copyWith(hostSortMode: 'manual', hostOrder: order),
+        );
+  }
+
+  DateTime? _lastDirectConnect;
+
+  void _onHostTap(HostProfile host) {
+    if (!ref.read(settingsControllerProvider).hostTapConnects) {
+      _showHostDetails(host);
+      return;
+    }
+    // Ignore an accidental double tap opening two sessions.
+    final now = DateTime.now();
+    final last = _lastDirectConnect;
+    if (last != null && now.difference(last) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastDirectConnect = now;
+    _connect(host);
+  }
+
+  Future<void> _onHostLongPress(HostProfile host, BuildContext item) async {
+    HapticFeedback.mediumImpact();
+    final connected = ref
+        .read(sessionControllerProvider)
+        .sessions
+        .any((session) => session.connected && session.host.id == host.id);
+    final action = await showContextMenu<_HostMenu>(
+      context: context,
+      anchor: globalRectOf(item),
+      preview: _HostPreview(host: host, connected: connected),
+      actions: const [
+        ContextMenuAction(
+          value: _HostMenu.connect,
+          label: '连接',
+          icon: Icons.terminal,
+        ),
+        ContextMenuAction(
+          value: _HostMenu.copyIp,
+          label: '复制 IP',
+          icon: Icons.copy_rounded,
+        ),
+        ContextMenuAction(
+          value: _HostMenu.details,
+          label: '查看详情',
+          icon: Icons.info_outline,
+        ),
+        ContextMenuAction(
+          value: _HostMenu.edit,
+          label: '编辑',
+          icon: Icons.edit_outlined,
+        ),
+        ContextMenuAction(
+          value: _HostMenu.delete,
+          label: '删除',
+          icon: Icons.delete_outline,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _HostMenu.connect:
+        _connect(host);
+      case _HostMenu.copyIp:
+        _copyHostIp(host);
+      case _HostMenu.details:
+        _showHostDetails(host);
+      case _HostMenu.edit:
+        _editHost(host);
+      case _HostMenu.delete:
+        _confirmDeleteHost(host);
+    }
+  }
+
+  void _copyHostIp(HostProfile host) {
+    Clipboard.setData(ClipboardData(text: host.hostname));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: LText('已复制 IP'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
   Future<void> _connect(HostProfile host) async {
     ref.read(homeTabProvider.notifier).state = 1;
     try {
@@ -216,13 +483,13 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
             host,
             _verifyHostKey,
             keyboardInteractive: _promptKeyboardInteractive,
+            requestPassphrase: _promptKeyPassphrase,
           );
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: LText('${host.label} 已连接')));
-      }
+      // No "connected" snackbar: it covered the terminal toolbar for four
+      // seconds, and the tab and host list already show the connection.
+      await _savePendingPassphrases();
     } catch (error) {
+      _passphrasesToSave.clear();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -231,13 +498,38 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     }
   }
 
+  /// True while a host details dialog or editor is opening or open. The first
+  /// tap waits for the keychain, and a second tap in that window used to
+  /// stack a second dialog on top of the first.
+  bool _hostDialogBusy = false;
+
   Future<void> _showHostDetails(HostProfile host) async {
+    if (_hostDialogBusy) return;
+    _hostDialogBusy = true;
+    final ({_HostAction action, HostProfile host})? picked;
+    try {
+      picked = await _pickHostAction(host);
+    } finally {
+      _hostDialogBusy = false;
+    }
+    if (!mounted || picked == null) return;
+    switch (picked.action) {
+      case _HostAction.edit:
+        await _editHost(picked.host);
+      case _HostAction.connect:
+        await _connect(picked.host);
+    }
+  }
+
+  Future<({_HostAction action, HostProfile host})?> _pickHostAction(
+    HostProfile host,
+  ) async {
     final vault = await ref.read(vaultControllerProvider.notifier).ready();
     host = vault.hosts.firstWhere(
       (value) => value.id == host.id,
       orElse: () => host,
     );
-    if (!mounted) return;
+    if (!mounted) return null;
     final key = vault.keys.cast<SshKeyProfile?>().firstWhere(
           (value) => value?.id == host.identityFileId,
           orElse: () => null,
@@ -257,7 +549,9 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     final action = await showDialog<_HostAction>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: HostSystemIcon(host: host, size: 52),
+        // AlertDialog stretches its icon to the full width; keep the logo
+        // at its own size instead of a long coloured bar.
+        icon: Center(child: HostSystemIcon(host: host, size: 52)),
         title: LText(host.label),
         content: SizedBox(
           width: 440,
@@ -319,6 +613,15 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
         ),
         actions: [
           TextButton.icon(
+            key: const ValueKey('host-copy-ip'),
+            onPressed: () {
+              Navigator.pop(context);
+              _copyHostIp(host);
+            },
+            icon: const Icon(Icons.copy_rounded),
+            label: const LText('复制 IP'),
+          ),
+          TextButton.icon(
             onPressed: () => Navigator.pop(context, _HostAction.edit),
             icon: const Icon(Icons.edit_outlined),
             label: const LText('编辑'),
@@ -331,12 +634,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
         ],
       ),
     );
-    if (!mounted) return;
-    if (action == _HostAction.edit) {
-      await _editHost(host);
-    } else if (action == _HostAction.connect) {
-      await _connect(host);
-    }
+    if (action == null) return null;
+    return (action: action, host: host);
   }
 
   Future<bool> _verifyHostKey(
@@ -457,7 +756,124 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     );
   }
 
+  /// Passphrases the user asked to remember. They are written to the vault
+  /// only after the connection succeeded, so a mistyped one is never saved.
+  final _passphrasesToSave = <String, String>{};
+
+  Future<String?> _promptKeyPassphrase(
+    SshKeyProfile key, {
+    required bool retry,
+  }) async {
+    if (!mounted) return null;
+    final controller = TextEditingController();
+    var remember = true;
+    var obscure = true;
+    final value = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          icon: const Icon(Icons.key_outlined),
+          title: const LText('输入私钥口令'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LText(key.label),
+              if (retry) ...[
+                const SizedBox(height: 6),
+                LText(
+                  '口令不正确，请重试',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                obscureText: obscure,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                onSubmitted: (text) => Navigator.pop(context, text),
+                decoration: LInputDecoration(
+                  labelText: '口令',
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off,
+                    ),
+                    onPressed: () => setDialogState(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: remember,
+                onChanged: (next) =>
+                    setDialogState(() => remember = next ?? false),
+                title: const LText('保存口令到系统钥匙串'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const LText('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text),
+              child: const LText('解锁'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (value == null || value.isEmpty) return null;
+    if (remember) {
+      _passphrasesToSave[key.id] = value;
+    } else {
+      _passphrasesToSave.remove(key.id);
+    }
+    return value;
+  }
+
+  Future<void> _savePendingPassphrases() async {
+    if (_passphrasesToSave.isEmpty) return;
+    final pending = Map<String, String>.of(_passphrasesToSave);
+    _passphrasesToSave.clear();
+    final controller = ref.read(vaultControllerProvider.notifier);
+    final vault = await controller.ready();
+    await controller.replace(
+      vault.copyWith(
+        keys: [
+          for (final key in vault.keys)
+            if (pending.containsKey(key.id))
+              SshKeyProfile({
+                ...key.data,
+                'passphrase': pending[key.id],
+                'savePassphrase': true,
+              })
+            else
+              key,
+        ],
+      ),
+    );
+  }
+
   Future<void> _editHost([HostProfile? host]) async {
+    if (_hostDialogBusy) return;
+    _hostDialogBusy = true;
+    try {
+      await _openHostEditor(host);
+    } finally {
+      _hostDialogBusy = false;
+    }
+  }
+
+  Future<void> _openHostEditor(HostProfile? host) async {
     final vault = await ref.read(vaultControllerProvider.notifier).ready();
     var resolvedHost = host;
     if (host != null) {
@@ -550,12 +966,18 @@ class _VaultGroupChip extends StatelessWidget {
 class _HostTree extends StatelessWidget {
   const _HostTree({
     required this.hosts,
-    required this.onConnect,
+    required this.onTap,
+    required this.onLongPress,
     required this.onEdit,
+    this.connectedHostIds = const {},
+    this.bottomPadding = 12,
   });
 
+  final double bottomPadding;
   final List<HostProfile> hosts;
-  final ValueChanged<HostProfile> onConnect;
+  final Set<String> connectedHostIds;
+  final ValueChanged<HostProfile> onTap;
+  final void Function(HostProfile host, BuildContext item) onLongPress;
   final ValueChanged<HostProfile> onEdit;
 
   @override
@@ -577,7 +999,7 @@ class _HostTree extends StatelessWidget {
         return a.toLowerCase().compareTo(b.toLowerCase());
       });
     return ListView.builder(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, bottomPadding),
       itemCount: groups.length,
       itemBuilder: (context, index) {
         final group = groups[index];
@@ -589,7 +1011,7 @@ class _HostTree extends StatelessWidget {
             initiallyExpanded: true,
             leading: Icon(
               group == '未分组'
-                  ? Icons.folder_off_outlined
+                  ? Icons.folder_open_outlined
                   : Icons.folder_outlined,
               color: Theme.of(context).colorScheme.primary,
             ),
@@ -597,17 +1019,26 @@ class _HostTree extends StatelessWidget {
             subtitle: LText('${children.length} 台服务器'),
             children: [
               for (final host in children)
-                ListTile(
-                  contentPadding: const EdgeInsets.only(left: 28, right: 8),
-                  onTap: () => onConnect(host),
-                  leading: HostSystemIcon(host: host, size: 38),
-                  title: LText(host.label),
-                  subtitle:
-                      LText('${host.username}@${host.hostname}:${host.port}'),
-                  trailing: IconButton(
-                    tooltip: localized('编辑'),
-                    onPressed: () => onEdit(host),
-                    icon: const Icon(Icons.more_vert),
+                Builder(
+                  builder: (item) => ListTile(
+                    dense: true,
+                    visualDensity: const VisualDensity(vertical: -2),
+                    contentPadding: const EdgeInsets.only(left: 20, right: 4),
+                    onTap: () => onTap(host),
+                    onLongPress: () => onLongPress(host, item),
+                    leading: _HostIcon(
+                      host: host,
+                      size: 34,
+                      connected: connectedHostIds.contains(host.id),
+                    ),
+                    title: LText(host.label),
+                    subtitle:
+                        LText('${host.username}@${host.hostname}:${host.port}'),
+                    trailing: IconButton(
+                      tooltip: localized('编辑'),
+                      onPressed: () => onEdit(host),
+                      icon: const Icon(Icons.more_vert),
+                    ),
                   ),
                 ),
             ],
@@ -618,35 +1049,102 @@ class _HostTree extends StatelessWidget {
   }
 }
 
+/// Host icon with a green dot while a terminal session to it is open.
+class _HostIcon extends StatelessWidget {
+  const _HostIcon({
+    required this.host,
+    required this.size,
+    required this.connected,
+  });
+  final HostProfile host;
+  final double size;
+  final bool connected;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = HostSystemIcon(host: host, size: size);
+    if (!connected) return icon;
+    final dot = size * 0.28;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        icon,
+        Positioned(
+          right: -dot * 0.2,
+          bottom: -dot * 0.2,
+          child: Tooltip(
+            message: localized('已连接'),
+            child: Container(
+              key: ValueKey('host-connected-${host.id}'),
+              width: dot,
+              height: dot,
+              decoration: BoxDecoration(
+                color: const Color(0xff2fb344),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.surface,
+                  width: 2,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _HostCard extends StatelessWidget {
   const _HostCard({
     required this.host,
-    required this.onConnect,
+    required this.onTap,
+    required this.onLongPress,
     required this.onEdit,
+    this.connected = false,
   });
   final HostProfile host;
-  final VoidCallback onConnect;
+  final bool connected;
+  final VoidCallback onTap;
+
+  /// Receives the item's context, to anchor the context menu.
+  final ValueChanged<BuildContext> onLongPress;
   final VoidCallback onEdit;
 
+  /// Card height: icon row + name + address (+ group), scaled with the
+  /// system text size so large accessibility fonts do not overflow.
+  static double extent(BuildContext context, {required bool withGroup}) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return 58 + (withGroup ? 54 : 38) * textScale;
+  }
+
   @override
+  // The press highlight follows the card's rounded corners via the ink
+  // shape, so the card itself needs no clip layer.
   Widget build(BuildContext context) => Card(
-        clipBehavior: Clip.antiAlias,
+        margin: EdgeInsets.zero,
         child: InkWell(
-          onTap: onConnect,
-          onLongPress: onEdit,
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          onLongPress: () => onLongPress(context),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    HostSystemIcon(host: host, size: 40),
+                    _HostIcon(host: host, size: 32, connected: connected),
                     const Spacer(),
-                    if (host.pinned) const Icon(Icons.push_pin, size: 16),
+                    if (host.pinned) const Icon(Icons.push_pin, size: 14),
                     IconButton(
                       onPressed: onEdit,
-                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 32, height: 32),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      iconSize: 20,
                       icon: const Icon(Icons.more_horiz),
                     ),
                   ],
@@ -657,9 +1155,9 @@ class _HostCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 16),
+                      fontWeight: FontWeight.w600, fontSize: 15),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 LText(
                   '${host.username}@${host.hostname}:${host.port}',
                   maxLines: 1,
@@ -669,6 +1167,8 @@ class _HostCard extends StatelessWidget {
                 if (host.group?.isNotEmpty == true)
                   LText(
                     host.group!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.primary,
                       fontSize: 11,
@@ -684,18 +1184,37 @@ class _HostCard extends StatelessWidget {
 class _HostTile extends StatelessWidget {
   const _HostTile({
     required this.host,
-    required this.onConnect,
+    required this.onTap,
+    required this.onLongPress,
     required this.onEdit,
+    this.connected = false,
   });
   final HostProfile host;
-  final VoidCallback onConnect;
+  final bool connected;
+  final VoidCallback onTap;
+
+  /// Receives the item's context, to anchor the context menu.
+  final ValueChanged<BuildContext> onLongPress;
   final VoidCallback onEdit;
   @override
   Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
         child: ListTile(
-          onTap: onConnect,
-          leading: HostSystemIcon(host: host, size: 42),
-          title: LText(host.label),
+          // Without a shape the press highlight was a square band that stuck
+          // out past the card's rounded corners.
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          dense: true,
+          visualDensity: const VisualDensity(vertical: -2),
+          contentPadding: const EdgeInsets.only(left: 12, right: 4),
+          onTap: onTap,
+          onLongPress: () => onLongPress(context),
+          leading: _HostIcon(host: host, size: 36, connected: connected),
+          title: LText(
+            host.label,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           subtitle: LText('${host.username}@${host.hostname}:${host.port}'),
           trailing: IconButton(
             onPressed: onEdit,
@@ -706,6 +1225,65 @@ class _HostTile extends StatelessWidget {
 }
 
 enum _HostAction { connect, edit }
+
+enum _HostMenu { connect, copyIp, details, edit, delete }
+
+/// The lifted card shown above the long-press menu.
+class _HostPreview extends StatelessWidget {
+  const _HostPreview({required this.host, required this.connected});
+
+  final HostProfile host;
+  final bool connected;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final system = host.systemInfo?.prettyName ?? '';
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+        child: Row(
+          children: [
+            _HostIcon(host: host, size: 46, connected: connected),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LText(
+                    host.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  LText(
+                    '${host.username}@${host.hostname}:${host.port}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: small,
+                  ),
+                  if (system.isNotEmpty)
+                    LText(
+                      system,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: small,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _DetailRow extends StatelessWidget {
   const _DetailRow({

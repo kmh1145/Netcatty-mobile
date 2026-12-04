@@ -1,4 +1,32 @@
-# 移动端 AI 助手（第一阶段）
+# 移动端 AI 助手（Catty Agent）
+
+## Agent 模式：自己执行命令（1.11.0）
+
+和桌面版一样，Catty 可以自己在服务器上执行命令、读结果、再决定下一步，直到给出结论或完成任务。比如问“为什么网站打不开”，它会依次查看 nginx 状态、端口监听、最近的错误日志和磁盘空间，再告诉你原因；让它“装上 htop 并确认能用”，它会安装、验证，然后汇报。
+
+- **工作方式**：使用 OpenAI 兼容接口的工具调用（function calling）。模型可调用 `run_command`（执行一条非交互命令，返回退出码、stdout、stderr）和 `read_terminal`（读取你当前终端的近期输出，受“终端输出上传”开关控制）。每轮把结果交回模型继续分析，每次提问最多执行 15 条命令，达到上限后要求模型总结已完成的内容和下一步。
+- **单独的执行通道**：Agent 的命令在当前会话这条 SSH 连接上另开 exec 通道运行（无 TTY、stdin 关闭，默认 60 秒超时、最长 300 秒），不会往你的终端里输入任何东西，也不会打断正在运行的程序；不新建连接、不另连 22 端口，跳板机会话同样适用。输出只保留开头 9000 和结尾 4000 字符交给模型，步骤卡片里保存前 4000 字符。
+- **执行权限**（和桌面版一样可切换；在聊天输入框左侧或「设置 → Catty Agent → 执行权限」中切换）：
+
+  | 模式 | 行为 |
+  | --- | --- |
+  | 仅建议 | 不自己执行，只像以前一样给出命令建议，由你粘贴或执行 |
+  | 每步确认 | 自己执行，但每条命令都先问你 |
+  | **只读自动（默认）** | 查看类命令（`df`、`free`、`ps`、`journalctl`、`systemctl status`、`docker ps`、`cat`、`grep` 等）直接执行；可能修改系统的命令先问你 |
+  | 完全自动 | 自己执行所有命令，只有高危命令先问你；切换时需要二次确认 |
+
+- **风险分级**：每条命令在本机先判定为「查看」「修改」「高危」。判定偏保守：无法确认只读的一律按“修改”处理；管道、`&&`、`;`、`$(…)`、反引号里的每一段都要只读才算只读，写文件的重定向（`>`、`tee`、`sed -i`、`curl -o` 等）算修改。**删除文件、格式化/分区、`dd` 写设备、重启关机、删用户改密码、清空防火墙、卸载软件包、`docker system prune`、`kubectl delete`、`git reset --hard`、`curl … | sh` 等高危命令在任何模式下都要你确认**，确认按钮为红色。分级是安全网，不是沙箱，确认前请看清完整命令。
+- **过程可见**：执行中显示每一步的命令、原因和状态（待确认 / 执行中 / exit N / 超时 / 已拒绝 / 已拦截 / 失败），点开可看输出；完成后步骤保留在这条回复里，随聊天历史保存。拒绝某条命令后，模型会收到“用户拒绝”并改用其他办法或询问你。
+- **停止**：点停止会取消模型请求、关闭正在运行的命令通道；已经执行完的步骤保留在对话中。
+- **脱敏**：命令输出和终端内容与聊天一样先经过隐藏身份和密钥脱敏再发给模型；含 `[HOST]`、`[REDACTED]` 等脱敏占位符或控制字符的命令会被拦截，不会执行。
+- **接口自动适配**：默认走 `/chat/completions`。GPT-5.4 及以后（含 GPT-6）的模型在该接口上不允许“工具调用 + 思考强度”同时使用，会提示改用 `/v1/responses`；Catty 检测到后自动改用 Responses API（保留思考强度，`store: false` 不在服务商侧保存对话），之后同一地址和模型直接走 Responses。中转服务没有 Responses API 时，改为在 Chat Completions 上以 `reasoning_effort: none` 继续调用工具。
+- **自动回退**：模型或服务商确实不支持工具调用时，自动改用建议模式回答，并在提示中附上服务商返回的原因；Telnet 会话没有执行通道，只提供建议模式。换模型后会重新尝试 Agent 模式。
+- **后台运行与提醒**：切到后台时，如果 Catty 正在处理，灵动岛显示「处理中」和当前命令；如果正在等你确认，立刻弹出提醒。之后回答完成、出错或等你确认命令时会提醒你，点一下回到对应会话。iOS 会丢弃靠后台音频保活的 App 发出的灵动岛更新，只允许用定位运行的 App 在后台更新，所以有两种方式：
+  - 打开「设置 → 灵动岛 → Catty 处理时用定位保持后台」（推荐）：Catty 处理期间用低精度定位保持运行，并暂停保活音频，灵动岛实时变成「待确认」「已回答」并响铃，不再另发通知。需要「使用 App 期间」定位权限，后台时状态栏有定位图标，位置不记录、不上传。Catty 开始等你确认后约 10 秒、回答完约 4 秒停止定位，恢复音频保活。
+  - 不开定位：音频照常保活，灵动岛只在切走那一刻更新，之后的提醒用带声音的系统通知（首次打开 Catty 时请求通知权限）。
+
+  「设置 → 灵动岛 → Catty 后台提醒」可以关闭全部提醒。
+
 
 ## 使用方式
 
@@ -12,7 +40,9 @@
 - Markdown 图片只展示说明，不自动加载远程图片；链接只允许 HTTP/HTTPS，打开前展示地址并确认。渲染不执行 HTML 或代码，也不改变原有命令确认流程。
 - “发送内容预览”仅展示可编辑的、经过隐私处理的终端上下文，不展示历史、摘要或当前问题；只是简化预览，对话请求仍保留聊天上下文。
 
-## 执行与输出边界
+## 建议命令的执行与输出边界
+
+以下说明适用于“仅建议”模式和回复中给出的命令按钮（Agent 自己执行的命令见上文）。
 
 命令通过打开助手时绑定的 **当前终端会话 ID** 发送，不再打开独立 SSH exec 通道，不另连默认 22 端口。沿用当前 shell/tmux 的目录和环境，输出留在该终端。
 
@@ -35,10 +65,14 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `lib/infrastructure/ai/ai_service.dart` | Chat Completions、SSE、取消、超时、参数降级 |
+| `lib/infrastructure/ai/ai_service.dart` | Chat Completions、SSE、工具调用请求、取消、超时、参数降级 |
+| `lib/infrastructure/ai/ai_agent.dart` | Agent 循环、工具定义、SSH exec 执行通道、步数上限 |
+| `lib/infrastructure/ai/ai_agent_step.dart` | 执行权限模式、步骤状态与历史保存 |
+| `lib/infrastructure/ai/command_risk.dart` | 命令风险分级（查看 / 修改 / 高危） |
+| `lib/presentation/widgets/ai_approval.dart` | 权限模式的名称、说明和图标 |
 | `lib/infrastructure/ai/ai_reply_parser.dart` | 完整回复中的结构化命令与 Markdown 命令提取 |
 | `lib/infrastructure/ai/ai_workspace.dart` | 安全存储、迁移、风险确认、历史、脱敏 |
-| `lib/presentation/widgets/ai_chat_sheet.dart` | 聊天、隐私、执行确认和快照分析 |
+| `lib/presentation/widgets/ai_chat_sheet.dart` | 聊天、隐私、权限切换、步骤卡片、执行确认和快照分析 |
 | `lib/presentation/widgets/ai_markdown.dart` | Markdown、可选择代码高亮、链接确认与远程图片阻止 |
 | `lib/presentation/widgets/ai_panel.dart` | 首次风险提示、面板拖动和键盘布局 |
 | `lib/presentation/widgets/ai_providers_page.dart` | 服务商新增、编辑、删除和拉取模型 |
@@ -49,7 +83,7 @@
 ## 验证
 
 ```sh
-flutter test test/ai_phase_one_test.dart test/ai_refinements_test.dart test/ai_chat_service_test.dart test/ai_chat_sheet_test.dart test/ai_markdown_test.dart test/ai_settings_test.dart test/terminal_ai_context_test.dart
+flutter test test/ai_agent_test.dart test/ai_phase_one_test.dart test/ai_refinements_test.dart test/ai_chat_service_test.dart test/ai_chat_sheet_test.dart test/ai_markdown_test.dart test/ai_settings_test.dart test/terminal_ai_context_test.dart
 ```
 
-发布前真机验证：第三方接口流式输出、后台/断网停止、非标准端口和跳板机、tmux 当前 pane、交互式命令、历史跨重启、窄屏与大字体、键盘及全屏拖动、拒绝上传。自动测试不使用真实付费模型或用户服务器。
+发布前真机验证：Agent 在各权限模式下的确认与拒绝、长输出与超时、停止后通道关闭、不支持工具调用的模型回退、第三方接口流式输出、后台/断网停止、非标准端口和跳板机、tmux 当前 pane、交互式命令、历史跨重启、窄屏与大字体、键盘及全屏拖动、拒绝上传。自动测试不使用真实付费模型或用户服务器。

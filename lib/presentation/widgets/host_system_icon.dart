@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../domain/models/host.dart';
 import '../../domain/models/server_stats.dart';
@@ -19,7 +18,8 @@ class HostSystemIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final distro = normalizeDistroId(systemInfo?.distro ?? host.distro);
-    final color = _brandColors[distro] ?? Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
+    final color = _brandColors[distro] ?? scheme.primary;
     return Semantics(
       label:
           '${systemInfo?.prettyName ?? host.systemInfo?.prettyName ?? distro} 系统',
@@ -28,15 +28,31 @@ class HostSystemIcon extends StatelessWidget {
         width: size,
         height: size,
         padding: EdgeInsets.all(size * 0.2),
+        // A quiet neutral tile: brand-tinted frames made every row orange,
+        // red or yellow and competed with the host names.
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
+          color: scheme.onSurface.withValues(
+            alpha:
+                Theme.of(context).brightness == Brightness.dark ? 0.08 : 0.05,
+          ),
           borderRadius: BorderRadius.circular(size * 0.27),
-          border: Border.all(color: color.withValues(alpha: 0.32)),
         ),
-        child: SvgPicture.asset(
-          'assets/distro/$distro.svg',
+        // Pre-rendered PNGs (from assets/distro/*.svg): an SVG with a colour
+        // filter was re-drawn through an offscreen layer for every visible
+        // row on every scroll frame. A decoded image is drawn once per frame
+        // and the dark-mode tint is a plain paint filter.
+        child: Image.asset(
+          'assets/distro_png/$distro.png',
           fit: BoxFit.contain,
-          placeholderBuilder: (_) => Icon(
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          // Most logos are plain black shapes and vanish on a dark surface;
+          // render them as one light monochrome tone in dark mode.
+          color: Theme.of(context).brightness == Brightness.dark
+              ? scheme.onSurface.withValues(alpha: 0.88)
+              : null,
+          colorBlendMode: BlendMode.srcIn,
+          errorBuilder: (_, __, ___) => Icon(
             Icons.dns_outlined,
             size: size * 0.55,
             color: color,

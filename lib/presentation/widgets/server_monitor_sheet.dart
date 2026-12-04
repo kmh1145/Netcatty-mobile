@@ -3,8 +3,14 @@ import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart
 
 import '../../domain/models/server_stats.dart';
 import '../../infrastructure/ssh/server_monitor_service.dart';
+import '../../infrastructure/ssh/server_network_service.dart';
+import '../../infrastructure/ssh/server_process_service.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
+import '../screens/network_connections_screen.dart';
+import '../screens/process_list_screen.dart';
 import 'host_system_icon.dart';
+import 'network_widgets.dart';
+import 'process_widgets.dart';
 import 'server_network_chart.dart';
 
 class ServerMonitorSheet extends StatefulWidget {
@@ -18,6 +24,12 @@ class ServerMonitorSheet extends StatefulWidget {
 
 class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   late SessionMonitor monitor;
+  late final ProcessMonitor processes =
+      widget.session.processMonitor ??= ProcessMonitor(widget.session);
+  bool _watchingProcesses = false;
+  late final NetworkMonitor network =
+      widget.session.networkMonitor ??= NetworkMonitor(widget.session);
+  bool _watchingNetwork = false;
   final expanded = <String>{};
   ServerStats? get stats => monitor.stats;
   Object? get error => monitor.error;
@@ -34,6 +46,8 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   @override
   void dispose() {
     monitor.removeListener(_updated);
+    if (_watchingProcesses) processes.removeListener(_updated);
+    if (_watchingNetwork) network.removeListener(_updated);
     super.dispose();
   }
 
@@ -42,9 +56,50 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   }
 
   Future<void> _poll() => monitor.refresh();
-  void _toggle(String key) => setState(() {
-        if (!expanded.remove(key)) expanded.add(key);
-      });
+  void _toggle(String key) {
+    setState(() {
+      if (!expanded.remove(key)) expanded.add(key);
+    });
+    _syncProcessWatch();
+  }
+
+  /// The process table is sampled only while the CPU or memory details
+  /// (which list the top processes) are open.
+  void _syncProcessWatch() {
+    final wanted = widget.session.isSsh &&
+        (expanded.contains('cpu') || expanded.contains('memory'));
+    if (wanted != _watchingProcesses) {
+      _watchingProcesses = wanted;
+      if (wanted) {
+        processes.addListener(_updated);
+      } else {
+        processes.removeListener(_updated);
+      }
+    }
+    // Connections are sampled only while the network details are open.
+    final wantNetwork = widget.session.isSsh && expanded.contains('network');
+    if (wantNetwork != _watchingNetwork) {
+      _watchingNetwork = wantNetwork;
+      if (wantNetwork) {
+        network.addListener(_updated);
+      } else {
+        network.removeListener(_updated);
+      }
+    }
+  }
+
+  void _openConnections() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => NetworkConnectionsScreen(session: widget.session),
+    ));
+  }
+
+  void _openProcesses(ProcessSort sort) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) =>
+          ProcessListScreen(session: widget.session, initialSort: sort),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +240,12 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                         for (final core in value.corePercents.entries)
                           _usage('CPU ${core.key}', core.value,
                               '${core.value.toStringAsFixed(1)}%'),
+                        if (widget.session.isSsh)
+                          TopProcesses(
+                            monitor: processes,
+                            emphasis: ProcessEmphasis.cpu,
+                            onShowAll: () => _openProcesses(ProcessSort.cpu),
+                          ),
                       ])),
                   _animatedDetail(
                       'memory',
@@ -202,6 +263,12 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                                     value.swapTotalBytes *
                                     100,
                             '${_bytes(value.swapUsedBytes)} / ${_bytes(value.swapTotalBytes)}'),
+                        if (widget.session.isSsh)
+                          TopProcesses(
+                            monitor: processes,
+                            emphasis: ProcessEmphasis.memory,
+                            onShowAll: () => _openProcesses(ProcessSort.memory),
+                          ),
                       ])),
                   _animatedDetail(
                       'disk',
@@ -211,6 +278,17 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                           _usage('${disk.device} → ${disk.mount}', disk.percent,
                               '${_bytes(disk.usedBytes)} / ${_bytes(disk.totalBytes)}'),
                       ])),
+                  if (widget.session.isSsh)
+                    Card(
+                      child: ListTile(
+                        key: const ValueKey('monitor-processes'),
+                        leading: const Icon(Icons.view_list_outlined),
+                        title: const LText('进程'),
+                        subtitle: const LText('按 CPU、内存排序，搜索、暂停或结束进程'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _openProcesses(ProcessSort.cpu),
+                      ),
+                    ),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -257,7 +335,25 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                             Icon(Icons.remove,
                                 color: Theme.of(context).colorScheme.tertiary),
                             const LText('发送'),
+                            const Spacer(),
+                            if (widget.session.isSsh)
+                              TextButton.icon(
+                                key: const ValueKey('monitor-network-toggle'),
+                                onPressed: () => _toggle('network'),
+                                icon: Icon(expanded.contains('network')
+                                    ? Icons.expand_less
+                                    : Icons.expand_more),
+                                label: const LText('连接详情'),
+                              ),
                           ]),
+                          if (widget.session.isSsh)
+                            _animatedDetail(
+                              'network',
+                              NetworkTop(
+                                monitor: network,
+                                onShowAll: _openConnections,
+                              ),
+                            ),
                         ],
                       ),
                     ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,8 @@ class TerminalSpecialKeys extends ConsumerStatefulWidget {
     required this.split,
     required this.onSplit,
     this.transparentBackground = false,
+    this.keyboardOpen,
+    this.onShowKeyboard,
   });
 
   final List<String> order;
@@ -42,6 +45,13 @@ class TerminalSpecialKeys extends ConsumerStatefulWidget {
   final bool split;
   final VoidCallback? onSplit;
   final bool transparentBackground;
+
+  /// Whether the active terminal currently holds keyboard focus. When given
+  /// together with [onShowKeyboard], the keyboard button toggles instead of
+  /// only hiding, so the keyboard stays reachable when tapping the terminal
+  /// no longer opens it.
+  final ValueListenable<bool>? keyboardOpen;
+  final VoidCallback? onShowKeyboard;
 
   @override
   ConsumerState<TerminalSpecialKeys> createState() =>
@@ -67,12 +77,10 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
       for (final key in widget.customKeys)
         key.id: _QuickKey(key.label, key.value),
     };
-    final normalized = [
-      ...widget.order.where(definitions.containsKey),
-      ...defaultTerminalQuickKeys.where(
-        (value) => !widget.order.contains(value),
-      ),
-    ];
+    // Keys removed in the editor stay removed; an empty or unusable order
+    // falls back to the defaults.
+    final stored = widget.order.where(definitions.containsKey).toList();
+    final normalized = stored.isEmpty ? defaultTerminalQuickKeys : stored;
     return AnimatedBuilder(
       animation: widget.inputController,
       builder: (context, _) => Material(
@@ -154,14 +162,7 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
                     onPressed: () => _customize(context, normalized),
                     icon: const Icon(Icons.tune, size: 20),
                   ),
-                  IconButton(
-                    key: const ValueKey('terminal-action-hide-keyboard'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: localized('收起键盘'),
-                    onPressed: () =>
-                        FocusManager.instance.primaryFocus?.unfocus(),
-                    icon: const Icon(Icons.keyboard_hide_outlined),
-                  ),
+                  _keyboardButton(),
                 ]
                     .map((button) => Expanded(child: button))
                     .toList(growable: false),
@@ -173,11 +174,35 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
     );
   }
 
+  Widget _keyboardButton() {
+    Widget button(bool open) => IconButton(
+          key: const ValueKey('terminal-action-hide-keyboard'),
+          visualDensity: VisualDensity.compact,
+          tooltip: localized(open ? '收起键盘' : '弹出键盘'),
+          onPressed: open || widget.onShowKeyboard == null
+              ? () => FocusManager.instance.primaryFocus?.unfocus()
+              : widget.onShowKeyboard,
+          icon: Icon(
+            open ? Icons.keyboard_hide_outlined : Icons.keyboard_outlined,
+          ),
+        );
+    final keyboardOpen = widget.keyboardOpen;
+    if (keyboardOpen == null || widget.onShowKeyboard == null) {
+      return button(true);
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: keyboardOpen,
+      builder: (context, open, _) => button(open),
+    );
+  }
+
   Widget _quickKeyGrid(
     List<String> order,
     Map<String, _QuickKey> definitions,
   ) {
-    const columnCount = 6;
+    // Thirteen or fourteen keys (e.g. the defaults plus Ctrl+C) still fit in
+    // two rows instead of leaving one key alone on a third row.
+    final columnCount = order.length > 12 && order.length <= 14 ? 7 : 6;
     const rowHeight = 38.0;
     final rowCount = (order.length / columnCount).ceil();
     return Column(
@@ -229,14 +254,20 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
             minimumSize: Size.zero,
             padding: const EdgeInsets.symmetric(horizontal: 4),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            // Subtle key caps, like the iOS keyboard, so each key reads as a
+            // separate button.
             backgroundColor: selected
                 ? Theme.of(context).colorScheme.primaryContainer
-                : null,
+                : Theme.of(context).colorScheme.onSurface.withValues(
+                      alpha: Theme.of(context).brightness == Brightness.dark
+                          ? 0.09
+                          : 0.055,
+                    ),
             foregroundColor: selected
                 ? Theme.of(context).colorScheme.onPrimaryContainer
                 : Theme.of(context).colorScheme.onSurface,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(9),
             ),
           ),
           child: key.icon == null
@@ -376,6 +407,41 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
                     ),
                   ),
                 ),
+                Builder(
+                  builder: (context) {
+                    final available = _quickKeys.keys
+                        .where((id) => !working.contains(id))
+                        .toList(growable: false);
+                    if (available.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LText(
+                            '点击添加内置按键',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final id in available)
+                                ActionChip(
+                                  key: ValueKey('quick-key-add-$id'),
+                                  avatar: const Icon(Icons.add, size: 16),
+                                  label: LText(_quickKeys[id]!.label),
+                                  onPressed: () =>
+                                      setModalState(() => working.add(id)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
                 const Divider(height: 1),
                 Expanded(
                   child: ReorderableListView.builder(
@@ -396,7 +462,16 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
                             ? const LText('内置按键')
                             : LText('发送：${custom[customIndex].value}'),
                         trailing: customIndex < 0
-                            ? null
+                            ? IconButton(
+                                key: ValueKey('quick-key-remove-$id'),
+                                tooltip: localized('移除'),
+                                onPressed: working.length <= 1
+                                    ? null
+                                    : () => setModalState(
+                                          () => working.remove(id),
+                                        ),
+                                icon: const Icon(Icons.remove_circle_outline),
+                              )
                             : Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

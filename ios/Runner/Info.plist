@@ -40,6 +40,8 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>开启「Catty 处理时用定位保持后台」后，Catty 在后台处理期间用低精度定位让 App 保持运行，灵动岛才能实时更新。不会记录或上传你的位置。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use Face ID to unlock saved Netcatty credentials.</string>
 	<key>UIApplicationSceneManifest</key>
@@ -65,9 +67,14 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>FlutterDeepLinkingEnabled</key>
+	<true/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

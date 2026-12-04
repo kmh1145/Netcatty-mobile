@@ -159,6 +159,47 @@ class _TerminalPictureInPictureHeader extends StatelessWidget {
       );
 }
 
+/// Connects the toolbar keyboard button with the terminal pane that owns
+/// keyboard input (the active tab), which lives deeper in the widget tree.
+class _TerminalKeyboardBridge {
+  final open = ValueNotifier<bool>(false);
+  Object? _owner;
+  VoidCallback? _show;
+  bool _disposed = false;
+
+  void attach(Object owner, VoidCallback show, {required bool focused}) {
+    _owner = owner;
+    _show = show;
+    _publish(focused);
+  }
+
+  void detach(Object owner) {
+    if (!identical(_owner, owner)) return;
+    _owner = null;
+    _show = null;
+    _publish(false);
+  }
+
+  void report(Object owner, bool focused) {
+    if (identical(_owner, owner)) _publish(focused);
+  }
+
+  void show() => _show?.call();
+
+  /// Panes attach and detach while the tree is building or being finalized,
+  /// where rebuilding the toolbar is not allowed, so publish afterwards.
+  void _publish(bool focused) {
+    scheduleMicrotask(() {
+      if (!_disposed) open.value = focused;
+    });
+  }
+
+  void dispose() {
+    _disposed = true;
+    open.dispose();
+  }
+}
+
 class _TerminalPane extends StatefulWidget {
   const _TerminalPane({
     super.key,
@@ -167,12 +208,24 @@ class _TerminalPane extends StatefulWidget {
     required this.secureKeyboard,
     required this.pictureInPicture,
     required this.transparentBackground,
+    this.tapToKeyboard = true,
+    this.imeSuggestions = false,
+    this.keyboard,
   });
   final ActiveTerminalSession session;
   final double fontSize;
   final bool secureKeyboard;
   final bool pictureInPicture;
   final bool transparentBackground;
+
+  /// Whether a tap may open the soft keyboard (setting, upstream #36).
+  final bool tapToKeyboard;
+
+  /// Experimental keyboard-suggestion mode (setting).
+  final bool imeSuggestions;
+
+  /// Set only on the pane that receives toolbar keyboard requests.
+  final _TerminalKeyboardBridge? keyboard;
 
   @override
   State<_TerminalPane> createState() => _TerminalPaneState();
@@ -185,6 +238,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   var _terminalViewKey = GlobalKey<TerminalViewState>();
   final _terminalStackKey = GlobalKey();
   final _scrollController = ScrollController();
+  final _focusNode = FocusNode(debugLabel: 'terminal');
   Offset? _dragPointerToAnchor;
   Timer? _pictureInPictureUpdateTimer;
   Timer? _copyHoldTimer;
@@ -197,6 +251,8 @@ class _TerminalPaneState extends State<_TerminalPane> {
     super.initState();
     _alternateScreen = widget.session.terminal.isUsingAltBuffer;
     widget.session.terminal.addListener(_onTerminalChanged);
+    _focusNode.addListener(_onFocusChanged);
+    widget.keyboard?.attach(this, _showKeyboard, focused: _focusNode.hasFocus);
     if (widget.pictureInPicture) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _sendPipUpdate());
     }
@@ -205,10 +261,16 @@ class _TerminalPaneState extends State<_TerminalPane> {
   @override
   void didUpdateWidget(covariant _TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.secureKeyboard != widget.secureKeyboard) {
+    if (oldWidget.secureKeyboard != widget.secureKeyboard ||
+        oldWidget.imeSuggestions != widget.imeSuggestions) {
       // xterm keeps the platform TextInputConnection alive while the view is
       // mounted. Recreate it so Android and iOS receive the new input type.
       _terminalViewKey = GlobalKey<TerminalViewState>();
+    }
+    if (!identical(oldWidget.keyboard, widget.keyboard)) {
+      oldWidget.keyboard?.detach(this);
+      widget.keyboard
+          ?.attach(this, _showKeyboard, focused: _focusNode.hasFocus);
     }
     if (oldWidget.session.terminal != widget.session.terminal) {
       oldWidget.session.terminal.removeListener(_onTerminalChanged);
@@ -225,11 +287,37 @@ class _TerminalPaneState extends State<_TerminalPane> {
   @override
   void dispose() {
     widget.session.terminal.removeListener(_onTerminalChanged);
+    widget.keyboard?.detach(this);
     _pictureInPictureUpdateTimer?.cancel();
     _copyHoldTimer?.cancel();
     _controller.dispose();
     _scrollController.dispose();
+    _focusNode
+      ..removeListener(_onFocusChanged)
+      ..dispose();
     super.dispose();
+  }
+
+  void _onFocusChanged() => widget.keyboard?.report(this, _focusNode.hasFocus);
+
+  bool get _scrolledToBottom {
+    if (!_scrollController.hasClients) return true;
+    final position = _scrollController.position;
+    return position.pixels >= position.maxScrollExtent - 2;
+  }
+
+  /// Decides, before xterm handles the tap, whether this touch may focus the
+  /// terminal and raise the keyboard. Raising it also jumps to the bottom,
+  /// which made scrolling back to read or copy output frustrating (#36), so
+  /// a tap while scrolled up into history never opens it.
+  void _gateKeyboardForTap() {
+    if (_focusNode.hasFocus) return;
+    _focusNode.canRequestFocus = widget.tapToKeyboard && _scrolledToBottom;
+  }
+
+  void _showKeyboard() {
+    _focusNode.canRequestFocus = true;
+    _terminalViewKey.currentState?.requestKeyboard();
   }
 
   void _onTerminalChanged() {
@@ -274,27 +362,31 @@ class _TerminalPaneState extends State<_TerminalPane> {
     final scheme = Theme.of(context).colorScheme;
     final paneBackground =
         widget.transparentBackground ? Colors.transparent : scheme.surface;
+    // Each theme has its own ANSI palette, tuned for its background (light
+    // themes need darker yellows and whites to stay readable).
+    final ansi = Theme.of(context).extension<TerminalPalette>()?.ansi ??
+        NetcattyTheme.presets(Theme.of(context).brightness).first.ansi;
     final terminalTheme = TerminalTheme(
       cursor: scheme.primary,
       selection: scheme.primary.withValues(alpha: 0.35),
       foreground: scheme.onSurface,
       background: scheme.surface,
-      black: const Color(0xff1d1f21),
-      red: const Color(0xffcc6666),
-      green: const Color(0xffb5bd68),
-      yellow: const Color(0xfff0c674),
-      blue: const Color(0xff81a2be),
-      magenta: const Color(0xffb294bb),
-      cyan: const Color(0xff8abeb7),
-      white: const Color(0xffc5c8c6),
-      brightBlack: const Color(0xff666666),
-      brightRed: const Color(0xffd54e53),
-      brightGreen: const Color(0xffb9ca4a),
-      brightYellow: const Color(0xffe7c547),
-      brightBlue: const Color(0xff7aa6da),
-      brightMagenta: const Color(0xffc397d8),
-      brightCyan: const Color(0xff70c0b1),
-      brightWhite: const Color(0xffeaeaea),
+      black: ansi[0],
+      red: ansi[1],
+      green: ansi[2],
+      yellow: ansi[3],
+      blue: ansi[4],
+      magenta: ansi[5],
+      cyan: ansi[6],
+      white: ansi[7],
+      brightBlack: ansi[8],
+      brightRed: ansi[9],
+      brightGreen: ansi[10],
+      brightYellow: ansi[11],
+      brightBlue: ansi[12],
+      brightMagenta: ansi[13],
+      brightCyan: ansi[14],
+      brightWhite: ansi[15],
       searchHitBackground: scheme.tertiaryContainer,
       searchHitBackgroundCurrent: scheme.primaryContainer,
       searchHitForeground: scheme.onSurface,
@@ -361,6 +453,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
 
   Widget _terminalContent(TerminalTheme theme) => Listener(
         onPointerDown: (event) {
+          _gateKeyboardForTap();
           final mouse = event.kind == PointerDeviceKind.mouse;
           // Switching input devices changes policy; repeated finger gestures do not.
           if (_controller.pointerInput.inputs.contains(PointerInput.tap) !=
@@ -390,23 +483,31 @@ class _TerminalPaneState extends State<_TerminalPane> {
         onPointerUp: (_) => _copyHoldTimer?.cancel(),
         onPointerCancel: (_) => _copyHoldTimer?.cancel(),
         child: RepaintBoundary(
-          child: TerminalView(
-            widget.session.terminal,
-            simulateScroll: false,
-            key: _terminalViewKey,
-            controller: _controller,
-            scrollController: _scrollController,
-            theme: theme,
-            backgroundOpacity: widget.transparentBackground ? 0 : 1,
-            keyboardAppearance: Theme.of(context).brightness,
-            keyboardType: widget.secureKeyboard
-                ? TextInputType.visiblePassword
-                : TextInputType.emailAddress,
-            deleteDetection: true,
-            autofocus: !widget.pictureInPicture,
-            padding: const EdgeInsets.all(8),
-            textStyle: TerminalStyle(
-                fontSize: widget.fontSize, fontFamily: 'monospace'),
+          child: _SettledHeight(
+            child: TerminalView(
+              widget.session.terminal,
+              simulateScroll: false,
+              key: _terminalViewKey,
+              controller: _controller,
+              scrollController: _scrollController,
+              theme: theme,
+              backgroundOpacity: widget.transparentBackground ? 0 : 1,
+              keyboardAppearance: Theme.of(context).brightness,
+              keyboardType: widget.secureKeyboard
+                  ? TextInputType.visiblePassword
+                  // The email type made keyboards offer "@qq.com"-style
+                  // completions; plain text gives ordinary word suggestions.
+                  : widget.imeSuggestions
+                      ? TextInputType.text
+                      : TextInputType.emailAddress,
+              keepImeContext: widget.imeSuggestions && !widget.secureKeyboard,
+              deleteDetection: true,
+              focusNode: _focusNode,
+              autofocus: !widget.pictureInPicture && widget.tapToKeyboard,
+              padding: const EdgeInsets.all(8),
+              textStyle: TerminalStyle(
+                  fontSize: widget.fontSize, fontFamily: 'monospace'),
+            ),
           ),
         ),
       );
@@ -652,4 +753,76 @@ class _TerminalSelectionHandlePainter extends CustomPainter {
   @override
   bool shouldRepaint(_TerminalSelectionHandlePainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// Gives its child a height that only follows the available height once that
+/// has settled. While the keyboard slides in, the available height changes on
+/// nearly every frame; passing each value on made the terminal reflow,
+/// re-scroll and send a new size to the server many times in a row, so the
+/// text jumped up and down. The child is clipped (or shows empty space at the
+/// bottom) for the short time until the height settles.
+class _SettledHeight extends StatefulWidget {
+  const _SettledHeight({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SettledHeight> createState() => _SettledHeightState();
+}
+
+class _SettledHeightState extends State<_SettledHeight> {
+  static const _settleDelay = Duration(milliseconds: 140);
+
+  double? _height;
+  double? _pending;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _track(double available) {
+    final current = _height;
+    if (current == null) {
+      _height = available;
+      return;
+    }
+    if ((available - current).abs() < 0.5) {
+      _timer?.cancel();
+      _pending = null;
+      return;
+    }
+    if (_pending == available) return;
+    _pending = available;
+    _timer?.cancel();
+    _timer = Timer(_settleDelay, () {
+      if (!mounted) return;
+      setState(() {
+        _height = _pending ?? _height;
+        _pending = null;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxHeight;
+        if (!available.isFinite) return widget.child;
+        _track(available);
+        final height = _height!;
+        return ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: height,
+            maxHeight: height,
+            child: widget.child,
+          ),
+        );
+      },
+    );
+  }
 }
