@@ -108,8 +108,7 @@ class AppSettings {
             _sameStrings(
               rawStoredOrder,
               previousMobileDefaultTerminalQuickKeys,
-            ) ||
-            _sameStrings(rawStoredOrder, homeEndDefaultTerminalQuickKeys)
+            )
         ? defaultTerminalQuickKeys
         : storedOrder;
     final selectedAiModel =
@@ -378,25 +377,9 @@ class AppSettings {
   }
 }
 
-/// Two rows of six with the arrow keys as a cross (↑ above ↓). Home and End
-/// gave way to Ctrl+C and | in 1.8.2.
+/// Two rows of six: Esc, Alt, Home, ↑, End and paste above Tab, Ctrl, ←, ↓,
+/// → and Shift.
 const defaultTerminalQuickKeys = <String>[
-  'escape',
-  'alt',
-  'ctrlC',
-  'arrowUp',
-  'pipe',
-  'paste',
-  'tab',
-  'ctrl',
-  'arrowLeft',
-  'arrowDown',
-  'arrowRight',
-  'shift',
-];
-
-/// Defaults up to 1.8.1; migrated to [defaultTerminalQuickKeys].
-const homeEndDefaultTerminalQuickKeys = <String>[
   'escape',
   'alt',
   'home',
@@ -427,7 +410,7 @@ const previousMobileDefaultTerminalQuickKeys = <String>[
 ];
 
 const supportedTerminalQuickKeys = <String>[
-  ...homeEndDefaultTerminalQuickKeys,
+  ...defaultTerminalQuickKeys,
   'ctrlC',
   'ctrlD',
   'ctrlZ',

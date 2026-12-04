@@ -88,7 +88,12 @@ void main() {
       _toolbar(
         keyboardOpen: ValueNotifier(true),
         onShowKeyboard: _ignore,
-        order: const [...defaultTerminalQuickKeys, 'ctrlD'],
+        order: [
+          for (final key in defaultTerminalQuickKeys)
+            if (key != 'home') key,
+          'ctrlC',
+          'ctrlD',
+        ],
         onSend: sent.add,
       ),
     );

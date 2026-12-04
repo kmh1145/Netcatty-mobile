@@ -266,16 +266,28 @@ void main() {
 
     expect(settings.terminalQuickKeys, defaultTerminalQuickKeys);
     expect(settings.terminalQuickKeys, containsAll(['alt', 'ctrl', 'shift']));
-    expect(settings.terminalQuickKeys, containsAll(['ctrlC', 'pipe', 'paste']));
+    expect(settings.terminalQuickKeys, containsAll(['home', 'end', 'paste']));
   });
 
-  test('1.8.1 Home/End defaults migrate to the Ctrl+C layout', () {
+  test('the Ctrl+C default of the wxte fork is kept as a custom order', () {
+    final forkDefault = [
+      'escape',
+      'alt',
+      'ctrlC',
+      'arrowUp',
+      'pipe',
+      'paste',
+      'tab',
+      'ctrl',
+      'arrowLeft',
+      'arrowDown',
+      'arrowRight',
+      'shift',
+    ];
     final settings = AppSettings.fromJson({
-      'terminalQuickKeys': homeEndDefaultTerminalQuickKeys,
+      'terminalQuickKeys': forkDefault,
     });
-    expect(settings.terminalQuickKeys, defaultTerminalQuickKeys);
-    expect(settings.terminalQuickKeys, isNot(contains('home')));
-    expect(settings.terminalQuickKeys, contains('ctrlC'));
+    expect(settings.terminalQuickKeys, forkDefault);
   });
 
   test('previous mobile defaults migrate to the screenshot ordering', () {
@@ -287,9 +299,9 @@ void main() {
     expect(settings.terminalQuickKeys, [
       'escape',
       'alt',
-      'ctrlC',
+      'home',
       'arrowUp',
-      'pipe',
+      'end',
       'paste',
       'tab',
       'ctrl',
@@ -491,7 +503,7 @@ void main() {
       ),
     );
 
-    final firstRow = ['Esc', 'Alt', 'Ctrl+C', '↑', '|'];
+    final firstRow = ['Esc', 'Alt', 'Home', '↑', 'End'];
     final firstRowY = [
       for (final label in firstRow) tester.getCenter(find.text(label)).dy,
       tester.getCenter(find.byTooltip('粘贴')).dy,
@@ -513,7 +525,7 @@ void main() {
       matching: find.byType(TextButton),
     );
     final homeButton = find.ancestor(
-      of: find.text('Ctrl+C'),
+      of: find.text('Home'),
       matching: find.byType(TextButton),
     );
     expect(
