@@ -2,9 +2,7 @@ name: Mobile CI
 
 on:
   push:
-    branches: ['**']
-    # Pushing a vX.Y.Z tag builds everything and publishes a GitHub Release.
-    tags: ['v*']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -47,8 +45,9 @@ jobs:
         shell: bash
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            # Forks have no access to the upstream keystore. Fall back to the
-            # debug key (see android/app/build.gradle.kts) instead of failing.
+            # Pull requests from forks have no access to this repository's
+            # keystore. Fall back to the debug key (see
+            # android/app/build.gradle.kts) instead of failing.
             echo "::warning::Android signing secrets are not configured; APKs will be debug-signed"
             exit 0
           fi
@@ -88,8 +87,8 @@ jobs:
           retention-days: 30
 
   ios:
-    # macos-latest is macOS 26 with a newer Xcode / iOS SDK, closer to the
-    # iOS 27 devices this fork targets, and has more runner capacity.
+    # macos-latest is macOS 26 with a newer Xcode / iOS SDK, closer to
+    # current iOS devices, and has more runner capacity.
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -134,56 +133,3 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 30
-
-  release:
-    # Publishes v<pubspec version> once: on the first push to main that
-    # carries a version without a release (or on a pushed v* tag). Later
-    # pushes with the same version skip this job's publish step.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    needs: [test, ios]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Resolve release tag
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          APP_VERSION="$(awk '/^version:/ { print $2; exit }' pubspec.yaml)"
-          TAG="v${APP_VERSION%%+*}"
-          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$TAG" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match pubspec version $TAG" >&2
-            exit 1
-          fi
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; nothing to publish"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        if: steps.release.outputs.publish == 'true'
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish GitHub Release
-        if: steps.release.outputs.publish == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.release.outputs.tag }}
-        shell: bash
-        run: |
-          ls -l dist
-          NOTES="docs/releases/${TAG}.md"
-          ARGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Netcatty Mobile ${TAG#v}")
-          case "$TAG" in *-*) ARGS+=(--prerelease) ;; esac
-          if [ -f "$NOTES" ]; then
-            ARGS+=(--notes-file "$NOTES")
-          else
-            ARGS+=(--generate-notes)
-          fi
-          gh release create "$TAG" dist/* "${ARGS[@]}"
