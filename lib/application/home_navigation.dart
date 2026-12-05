@@ -9,6 +9,9 @@ const homeTabIndex = 0;
 /// The Terminal tab, the only one that can go fullscreen.
 const terminalTabIndex = 1;
 
+/// The Settings tab, whose sections open in a nested Navigator.
+const settingsTabIndex = 4;
+
 final homeTabProvider = StateProvider<int>((ref) => homeTabIndex);
 
 /// Tabs the user navigated away from, oldest first; see [TabHistory].
@@ -83,6 +86,10 @@ bool shouldHideHomeNavigation(int tabIndex, bool terminalFullscreen) =>
 
 /// What the system Back button does while the home shell is the top route.
 enum HomeBackAction {
+  /// Close a page the tab shows in its own Navigator, such as a Settings
+  /// section.
+  nestedPage,
+
   /// Leave terminal fullscreen or picture-in-picture.
   immersive,
 
@@ -98,9 +105,11 @@ enum HomeBackAction {
 
 HomeBackAction homeBackAction({
   required int tabIndex,
+  required bool nestedPageOpen,
   required bool hideNavigation,
   required bool hasOpenSessions,
 }) {
+  if (nestedPageOpen) return HomeBackAction.nestedPage;
   if (hideNavigation) return HomeBackAction.immersive;
   if (tabIndex != homeTabIndex) return HomeBackAction.previousTab;
   return hasOpenSessions ? HomeBackAction.background : HomeBackAction.exit;

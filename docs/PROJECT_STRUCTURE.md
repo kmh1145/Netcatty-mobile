@@ -155,7 +155,7 @@ Netcatty-mobile/
 | `widgets/glass.dart` | 悬浮标签栏与玻璃质感按钮 |
 | `widgets/context_menu.dart` | 长按上下文菜单 |
 | `widgets/ai_approval.dart` | Catty 权限模式的名称、说明和图标 |
-| `widgets/home_back_scope.dart` | 根路由上的系统返回键处理：退出全屏、回到上一个标签页、有会话时退到后台 |
+| `widgets/home_back_scope.dart` | 根路由上的系统返回键处理：关闭标签页内的子页面、退出全屏、回到上一个标签页、有会话时退到后台 |
 | `widgets/empty_state.dart` | 通用空状态 |
 
 ### 系统管理组件

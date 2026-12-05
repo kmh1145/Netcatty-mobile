@@ -40,9 +40,10 @@ flowchart LR
 
 五个主页面是 `HomeShell` 里 `IndexedStack` 的标签页，不是独立路由，因此系统返回键由 `HomeBackScope`（`widgets/home_back_scope.dart`）在根路由上处理。压在它上面的页面和弹窗照常退出：
 
-1. 终端全屏或画中画：先退出全屏或停止画中画。
-2. 其他主标签页：回到上一个标签页，没有历史则回保险库。历史由 `TabHistory` 记录，选择保险库标签页会清空它。
-3. 保险库页：有打开的会话时通过 `moveToBackground` 把应用退到后台，Activity 和 Flutter 引擎都保留，SSH 连接不断开；没有会话时才结束应用。
+1. 标签页内的子页面：当前标签页在自己的嵌套 `Navigator` 里打开的页面（设置的分区页）先关闭，回到该标签页的首页。系统只询问根 Navigator，所以标签页把嵌套 Navigator 的 key 登记到 `nestedNavigators`，`HomeBackScope` 按当前标签页取用。
+2. 终端全屏或画中画：先退出全屏或停止画中画。
+3. 其他主标签页：回到上一个标签页，没有历史则回保险库。历史由 `TabHistory` 记录，选择保险库标签页会清空它。
+4. 保险库页：有打开的会话时通过 `moveToBackground` 把应用退到后台，Activity 和 Flutter 引擎都保留，SSH 连接不断开；没有会话时才结束应用。
 
 会话存活在跟随 Activity 创建和销毁的 Flutter 引擎里，所以只要有会话标签页打开，就不能让返回键结束 Activity。
 

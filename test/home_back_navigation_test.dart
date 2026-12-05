@@ -3,17 +3,35 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netcatty_mobile/application/home_navigation.dart';
+import 'package:netcatty_mobile/infrastructure/storage/vault_repository.dart';
+import 'package:netcatty_mobile/presentation/screens/settings_screen.dart';
 import 'package:netcatty_mobile/presentation/screens/terminal_screen.dart';
 import 'package:netcatty_mobile/presentation/widgets/home_back_scope.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('homeBackAction', () {
+    test('a page the tab shows in its own Navigator is closed first', () {
+      for (final tab in [0, 1, 2, 3, 4]) {
+        expect(
+          homeBackAction(
+            tabIndex: tab,
+            nestedPageOpen: true,
+            hideNavigation: tab == terminalTabIndex,
+            hasOpenSessions: false,
+          ),
+          HomeBackAction.nestedPage,
+        );
+      }
+    });
+
     test('leaving fullscreen wins over tab navigation', () {
       expect(
         homeBackAction(
           tabIndex: terminalTabIndex,
+          nestedPageOpen: false,
           hideNavigation: true,
           hasOpenSessions: false,
         ),
@@ -26,6 +44,7 @@ void main() {
         expect(
           homeBackAction(
             tabIndex: tab,
+            nestedPageOpen: false,
             hideNavigation: false,
             hasOpenSessions: true,
           ),
@@ -38,6 +57,7 @@ void main() {
       expect(
         homeBackAction(
           tabIndex: homeTabIndex,
+          nestedPageOpen: false,
           hideNavigation: false,
           hasOpenSessions: true,
         ),
@@ -46,6 +66,7 @@ void main() {
       expect(
         homeBackAction(
           tabIndex: homeTabIndex,
+          nestedPageOpen: false,
           hideNavigation: false,
           hasOpenSessions: false,
         ),
@@ -122,6 +143,8 @@ void main() {
       required bool hasOpenSessions,
       required List<MethodCall> appExitCalls,
       required List<MethodCall> connectionCalls,
+      Widget child = const Scaffold(body: Text('home')),
+      VaultRepository? repository,
     }) async {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (
@@ -143,10 +166,10 @@ void main() {
         ProviderScope(
           overrides: [
             hasOpenSessionsProvider.overrideWithValue(hasOpenSessions),
+            if (repository != null)
+              vaultRepositoryProvider.overrideWithValue(repository),
           ],
-          child: const MaterialApp(
-            home: HomeBackScope(child: Scaffold(body: Text('home'))),
-          ),
+          child: MaterialApp(home: HomeBackScope(child: child)),
         ),
       );
       return ProviderScope.containerOf(
@@ -247,6 +270,43 @@ void main() {
       await pressBack(tester);
       expect(container.read(terminalFullscreenProvider), isFalse);
       expect(container.read(homeTabProvider), terminalTabIndex);
+      expect(appExitCalls, isEmpty);
+      expect(connectionCalls, isEmpty);
+    });
+
+    testWidgets('Back on a Settings section returns to the Settings page', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      final appExitCalls = <MethodCall>[];
+      final connectionCalls = <MethodCall>[];
+      final container = await pumpScope(
+        tester,
+        hasOpenSessions: false,
+        appExitCalls: appExitCalls,
+        connectionCalls: connectionCalls,
+        child: const SettingsScreen(),
+        repository: repository,
+      );
+      // Another tab was shown before, so Back has a tab to return to.
+      selectTab(container, 1);
+      selectTab(container, settingsTabIndex);
+      // The page animates while the update check is pending, so settle the
+      // page transitions by time instead of pumpAndSettle.
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('settings-appearance')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(SegmentedButton<String>), findsOneWidget);
+
+      await pressBack(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(container.read(homeTabProvider), settingsTabIndex);
+
+      // With the section closed, Back leaves the tab as on any other one.
+      await pressBack(tester);
+      expect(container.read(homeTabProvider), 1);
       expect(appExitCalls, isEmpty);
       expect(connectionCalls, isEmpty);
     });

@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../application/auto_sync_controller.dart';
+import '../../application/home_navigation.dart';
 import '../../application/live_activity_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
@@ -30,6 +31,7 @@ import '../widgets/keychain_sheet.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/ai_providers_page.dart';
 import '../widgets/github_manual_config.dart';
+import '../widgets/home_back_scope.dart';
 import '../../infrastructure/ai/ai_agent_step.dart';
 import '../widgets/ai_approval.dart';
 
@@ -79,6 +81,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   var _busy = false;
   var _checkingSyncVersions = false;
   _SettingsSection? _section;
+  final _navigatorKey = GlobalKey<NavigatorState>();
   String? _githubUser;
   CloudSyncVersions? _syncVersions;
   Object? _syncVersionsError;
@@ -91,6 +94,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       client: ref.read(httpClientProvider),
     );
     _updateCheck = _checkForUpdates();
+    nestedNavigators[settingsTabIndex] = _navigatorKey;
   }
 
   @override
@@ -108,6 +112,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         customBackgroundPath != _persistedBackgroundPath) {
       unawaited(_backgroundImageService.remove(customBackgroundPath));
     }
+    nestedNavigators.remove(settingsTabIndex);
     _updateCheckService.close();
     endpoint.dispose();
     username.dispose();
@@ -171,10 +176,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final autoSyncState = ref.watch(autoSyncControllerProvider);
     // Sections open as pages of a nested navigator. The pages are rebuilt
     // from this state, so changes show at once, and iOS swipe-back works.
+    // The system Back button is handled by HomeBackScope, which pops this
+    // navigator through _navigatorKey.
     return SafeArea(
       // Lists scroll under the floating tab bar.
       bottom: false,
       child: Navigator(
+        key: _navigatorKey,
         pages: [
           CupertinoPage<void>(
             key: const ValueKey('settings-index'),
