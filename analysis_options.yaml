@@ -4,6 +4,17 @@ analyzer:
   exclude:
     # Vendored third-party packages keep their upstream style.
     - packages/**
+    - build/**
+    - android/**
+    - ios/**
+  errors:
+    # Flutter 3.50 deprecates package:flutter/material.dart and
+    # package:flutter/cupertino.dart in favour of the standalone material_ui
+    # and cupertino_ui packages, which reports on every import. Migrating is
+    # blocked while dependencies such as flutter_markdown_plus still use the
+    # old libraries, so the hint stays off until they catch up. Comment the
+    # next line out before a Flutter upgrade to see what has accumulated.
+    deprecated_member_use: ignore
 
 linter:
   rules:
