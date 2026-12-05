@@ -135,6 +135,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `vault_model_test.dart` | Vault 字段、未知字段无损往返和模型迁移 |
 | `vault_loading_test.dart` | 保险库快照优先显示与后台敏感字段加载 |
 | `netcatty_crypto_test.dart` | 桌面端兼容加密向量与 AES-GCM 格式 |
+| `s3_sync_client_test.dart` | S3 不安全连接模式下流式响应的完整读取 |
 | `github_auth_service_test.dart` | Device Flow、轮询、重试、取消与网络错误 |
 | `update_check_service_test.dart` | GitHub Latest Release 解析、语义版本比较与网络错误 |
 | `vault_export_service_test.dart` | JSON 导出与取消路径 |
