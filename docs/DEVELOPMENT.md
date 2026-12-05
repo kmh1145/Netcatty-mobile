@@ -64,6 +64,8 @@ export TMPDIR="$ROOT/.tooling/tmp" TMP="$ROOT/.tooling/tmp" TEMP="$ROOT/.tooling
 export PUB_CACHE="$ROOT/.tooling/pub-cache"
 ```
 
+Windows 上 `server_transfer_test.dart` 有两个通过本机 Git Bash 运行真实 OpenSSH 命令的用例会失败（子进程以 `0xC0000142` 退出），与代码无关，在 `main` 上同样失败；这两项以 CI 的结果为准。
+
 只运行相关测试示例：
 
 ```bash
@@ -204,6 +206,8 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 很小且边界明确的文档、版本或维护修改，可按维护者要求直接在 `main` 完成，避免为每个微小改动积累分支。
 - 一个 PR 只包含一个可解释的目标；不要使用 `git add -A` 把附件、构建产物或用户未提交修改一并加入。
 - PR 合并后删除远端功能分支。
+- PR 开好后先交给维护者审核，得到明确同意后再合并。
+- 合并 PR 使用 **Create a merge commit**，保留分支上的提交，不要 Squash。
 - 提交信息使用简洁的 Conventional Commit 风格，例如 `feat: add SFTP progress`、`fix: constrain dual-pane toolbar`、`docs: add development guide`。
 
 ## GitHub Actions
@@ -231,6 +235,8 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 2. 检查 `Runner.app/PlugIns/NetcattyWidgets.appex` 存在，缺失则失败
 3. 打包 `netcatty-mobile-vX.Y.Z-ios-unsigned.ipa`
 4. 上传仅包含 IPA 的 Artifact
+
+macOS 构建机紧张时，`ios` Job 可能在队列里等待约 15 分钟后被取消，期间不执行任何步骤。这时用 `gh run rerun <run-id> --failed` 只重排失败的 Job，不要全部重跑。重排后 Run ID 不变，Artifact 按 attempt 分开列出。
 
 Release 只由维护者按下面的「Release 流程」手动创建：CI 不自动发布，推送 `vX.Y.Z` 标签也不会触发构建。
 

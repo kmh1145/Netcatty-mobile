@@ -1,7 +1,5 @@
 # Netcatty Mobile
 
-## **由于作者是高三生，最近更新可能会比较慢，有问题先在 issue 里面提出来，后续我有空了再一起修复，目前打算优化一下软件各方面的速度还有UI，到时候直接发个2.0版本。如果急用的话，可以自己fork之后自己修复**
-
 > 1.5.0 的更新内容合并自 [wxte/Netcatty-mobile](https://github.com/wxte/Netcatty-mobile)，感谢 wxte 的二开。
 
 ### 1.5.0 主要改动
