@@ -53,10 +53,17 @@ class TerminalCustomKey {
 class AppSettings {
   const AppSettings({
     this.themeMode = 'dark',
-    this.uiThemeId = 'tokyo-night',
+    this.uiThemeId = 'claude',
     this.serverViewMode = 'grid',
+    this.hostSortMode = 'name',
+    this.hostOrder = const [],
     this.terminalFontSize = 14,
     this.terminalSecureKeyboard = false,
+    this.terminalTapToKeyboard = true,
+    this.terminalImeSuggestions = true,
+    this.hostTapConnects = true,
+    this.liveActivityEnabled = true,
+    this.liveActivityShowCommand = true,
     this.sftpSyntaxHighlight = true,
     this.customBackgroundEnabled = false,
     this.customBackgroundPath = '',
@@ -69,6 +76,9 @@ class AppSettings {
     this.aiModels = const [defaultAiModel],
     this.aiReasoningEffort = defaultAiReasoningEffort,
     this.aiIncludeTerminalContext = false,
+    this.aiApprovalMode = 'readonly',
+    this.aiBackgroundAlerts = true,
+    this.aiBackgroundLocation = false,
     this.autoSyncEnabled = false,
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
@@ -95,7 +105,10 @@ class AppSettings {
     final storedOrder = rawStoredOrder.where(supported.contains).toList();
     final order = storedOrder.isEmpty ||
             _sameStrings(rawStoredOrder, legacyDefaultTerminalQuickKeys) ||
-            _sameStrings(rawStoredOrder, previousMobileDefaultTerminalQuickKeys)
+            _sameStrings(
+              rawStoredOrder,
+              previousMobileDefaultTerminalQuickKeys,
+            )
         ? defaultTerminalQuickKeys
         : storedOrder;
     final selectedAiModel =
@@ -106,12 +119,24 @@ class AppSettings {
     );
     return AppSettings(
       themeMode: json['themeMode']?.toString() ?? 'dark',
-      uiThemeId: json['uiThemeId']?.toString() ?? 'tokyo-night',
+      uiThemeId: json['uiThemeId']?.toString() ?? 'claude',
       serverViewMode: _serverViewMode(json['serverViewMode']?.toString()),
+      hostSortMode: const {'name', 'recent', 'manual'}
+              .contains(json['hostSortMode']?.toString())
+          ? json['hostSortMode'].toString()
+          : 'name',
+      hostOrder: List<String>.unmodifiable(
+        (json['hostOrder'] as List? ?? const []).map((id) => id.toString()),
+      ),
       terminalFontSize: ((json['terminalFontSize'] as num?)?.toDouble() ?? 14)
           .clamp(minTerminalFontSize, maxTerminalFontSize)
           .toDouble(),
       terminalSecureKeyboard: json['terminalSecureKeyboard'] == true,
+      terminalTapToKeyboard: json['terminalTapToKeyboard'] != false,
+      terminalImeSuggestions: json['terminalImeSuggestions'] != false,
+      hostTapConnects: json['hostTapConnects'] != false,
+      liveActivityEnabled: json['liveActivityEnabled'] != false,
+      liveActivityShowCommand: json['liveActivityShowCommand'] != false,
       sftpSyntaxHighlight: json['sftpSyntaxHighlight'] != false,
       customBackgroundEnabled: json['customBackgroundEnabled'] == true,
       customBackgroundPath: json['customBackgroundPath']?.toString() ?? '',
@@ -134,6 +159,12 @@ class AppSettings {
         json['aiReasoningEffort']?.toString(),
       ),
       aiIncludeTerminalContext: json['aiIncludeTerminalContext'] == true,
+      aiApprovalMode: const {'suggest', 'confirm', 'readonly', 'auto'}
+              .contains(json['aiApprovalMode'])
+          ? json['aiApprovalMode'] as String
+          : 'readonly',
+      aiBackgroundAlerts: json['aiBackgroundAlerts'] != false,
+      aiBackgroundLocation: json['aiBackgroundLocation'] == true,
       autoSyncEnabled: json['autoSyncEnabled'] == true,
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
@@ -143,8 +174,34 @@ class AppSettings {
   final String themeMode;
   final String uiThemeId;
   final String serverViewMode;
+
+  /// Host list order: 'name', 'recent' (last connected first) or 'manual'.
+  final String hostSortMode;
+
+  /// Host ids in the user's manual order (used when [hostSortMode] is
+  /// 'manual'; hosts missing from it follow, sorted by name).
+  final List<String> hostOrder;
   final double terminalFontSize;
   final bool terminalSecureKeyboard;
+
+  /// Whether tapping the terminal opens the soft keyboard. When off, only the
+  /// toolbar keyboard button does (upstream #36).
+  final bool terminalTapToKeyboard;
+
+  /// Keep the typed word in the keyboard's text field so input methods show
+  /// stable suggestions instead of flickering. Turning it off restores the
+  /// upstream xterm behaviour (reset after every key).
+  final bool terminalImeSuggestions;
+
+  /// Tapping a host connects right away; long press opens its details
+  /// (Termius style). When false, tapping opens the details.
+  final bool hostTapConnects;
+
+  /// iOS: show connected servers in the Dynamic Island / Lock Screen.
+  final bool liveActivityEnabled;
+
+  /// iOS: include the last command typed at a shell prompt in that activity.
+  final bool liveActivityShowCommand;
   final bool sftpSyntaxHighlight;
   final bool customBackgroundEnabled;
   final String customBackgroundPath;
@@ -157,6 +214,20 @@ class AppSettings {
   final List<String> aiModels;
   final String aiReasoningEffort;
   final bool aiIncludeTerminalContext;
+
+  /// Catty Agent permission: 'suggest' (only suggests commands), 'confirm'
+  /// (asks before every command), 'readonly' (runs read-only commands on its
+  /// own, asks for changes) or 'auto' (asks only for dangerous commands).
+  final String aiApprovalMode;
+
+  /// Alert in the Dynamic Island (or a notification) when Catty finishes or
+  /// waits for approval while the app is in the background.
+  final bool aiBackgroundAlerts;
+
+  /// While Catty works, keep the app running with low-accuracy background
+  /// location instead of silent audio, so the Dynamic Island updates (iOS
+  /// drops Live Activity updates from background-audio apps).
+  final bool aiBackgroundLocation;
   final bool autoSyncEnabled;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
@@ -165,8 +236,15 @@ class AppSettings {
     String? themeMode,
     String? uiThemeId,
     String? serverViewMode,
+    String? hostSortMode,
+    List<String>? hostOrder,
     double? terminalFontSize,
     bool? terminalSecureKeyboard,
+    bool? terminalTapToKeyboard,
+    bool? terminalImeSuggestions,
+    bool? hostTapConnects,
+    bool? liveActivityEnabled,
+    bool? liveActivityShowCommand,
     bool? sftpSyntaxHighlight,
     bool? customBackgroundEnabled,
     String? customBackgroundPath,
@@ -179,6 +257,9 @@ class AppSettings {
     List<String>? aiModels,
     String? aiReasoningEffort,
     bool? aiIncludeTerminalContext,
+    String? aiApprovalMode,
+    bool? aiBackgroundAlerts,
+    bool? aiBackgroundLocation,
     bool? autoSyncEnabled,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
@@ -187,9 +268,19 @@ class AppSettings {
         themeMode: themeMode ?? this.themeMode,
         uiThemeId: uiThemeId ?? this.uiThemeId,
         serverViewMode: serverViewMode ?? this.serverViewMode,
+        hostSortMode: hostSortMode ?? this.hostSortMode,
+        hostOrder: hostOrder ?? this.hostOrder,
         terminalFontSize: terminalFontSize ?? this.terminalFontSize,
         terminalSecureKeyboard:
             terminalSecureKeyboard ?? this.terminalSecureKeyboard,
+        terminalTapToKeyboard:
+            terminalTapToKeyboard ?? this.terminalTapToKeyboard,
+        terminalImeSuggestions:
+            terminalImeSuggestions ?? this.terminalImeSuggestions,
+        hostTapConnects: hostTapConnects ?? this.hostTapConnects,
+        liveActivityEnabled: liveActivityEnabled ?? this.liveActivityEnabled,
+        liveActivityShowCommand:
+            liveActivityShowCommand ?? this.liveActivityShowCommand,
         sftpSyntaxHighlight: sftpSyntaxHighlight ?? this.sftpSyntaxHighlight,
         customBackgroundEnabled:
             customBackgroundEnabled ?? this.customBackgroundEnabled,
@@ -207,6 +298,9 @@ class AppSettings {
         aiReasoningEffort: aiReasoningEffort ?? this.aiReasoningEffort,
         aiIncludeTerminalContext:
             aiIncludeTerminalContext ?? this.aiIncludeTerminalContext,
+        aiApprovalMode: aiApprovalMode ?? this.aiApprovalMode,
+        aiBackgroundAlerts: aiBackgroundAlerts ?? this.aiBackgroundAlerts,
+        aiBackgroundLocation: aiBackgroundLocation ?? this.aiBackgroundLocation,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
@@ -216,8 +310,15 @@ class AppSettings {
         'themeMode': themeMode,
         'uiThemeId': uiThemeId,
         'serverViewMode': serverViewMode,
+        'hostSortMode': hostSortMode,
+        'hostOrder': hostOrder,
         'terminalFontSize': terminalFontSize,
         'terminalSecureKeyboard': terminalSecureKeyboard,
+        'terminalTapToKeyboard': terminalTapToKeyboard,
+        'terminalImeSuggestions': terminalImeSuggestions,
+        'hostTapConnects': hostTapConnects,
+        'liveActivityEnabled': liveActivityEnabled,
+        'liveActivityShowCommand': liveActivityShowCommand,
         'sftpSyntaxHighlight': sftpSyntaxHighlight,
         'customBackgroundEnabled': customBackgroundEnabled,
         'customBackgroundPath': customBackgroundPath,
@@ -230,6 +331,9 @@ class AppSettings {
         'aiModels': aiModels,
         'aiReasoningEffort': aiReasoningEffort,
         'aiIncludeTerminalContext': aiIncludeTerminalContext,
+        'aiApprovalMode': aiApprovalMode,
+        'aiBackgroundAlerts': aiBackgroundAlerts,
+        'aiBackgroundLocation': aiBackgroundLocation,
         'autoSyncEnabled': autoSyncEnabled,
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':
@@ -273,6 +377,8 @@ class AppSettings {
   }
 }
 
+/// Two rows of six: Esc, Alt, Home, ↑, End and paste above Tab, Ctrl, ←, ↓,
+/// → and Shift.
 const defaultTerminalQuickKeys = <String>[
   'escape',
   'alt',

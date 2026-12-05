@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'application/auto_sync_controller.dart';
+import 'application/home_navigation.dart';
+import 'application/live_activity_controller.dart';
 import 'application/settings_controller.dart';
 import 'application/session_controller.dart';
 import 'infrastructure/ssh/connection_platform_service.dart';
@@ -31,6 +33,8 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
           ref.read(autoSyncControllerProvider.notifier).setEnabled(enabled),
       fireImmediately: true,
     );
+    // Starts mirroring terminal sessions into the iOS Dynamic Island.
+    ref.read(liveActivityControllerProvider);
   }
 
   @override
@@ -40,18 +44,44 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
     super.dispose();
   }
 
+  /// Tapping the Dynamic Island / Lock Screen activity opens
+  /// `netcatty:///session/<id>`: show that terminal. This observer is
+  /// registered before MaterialApp's, and the app has no named routes, so
+  /// every incoming link (also ssh:// ones) is consumed here and never
+  /// reaches the Navigator.
+  @override
+  Future<bool> didPushRouteInformation(
+      RouteInformation routeInformation) async {
+    final id = sessionIdFromDeepLink(routeInformation.uri);
+    if (id == null) return true;
+    final sessions = ref.read(sessionControllerProvider);
+    final index = sessions.sessions.indexWhere((session) => session.id == id);
+    if (index >= 0) {
+      ref.read(sessionControllerProvider.notifier).activate(index);
+    }
+    ref.read(homeTabProvider.notifier).state = 1;
+    return true;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ConnectionPlatformService.endBackgroundGrace();
       ref.read(sessionControllerProvider.notifier).setBackgrounded(false);
       ref.read(autoSyncControllerProvider.notifier).onAppResumed();
+      // A Live Activity can only be started in the foreground; retry here.
+      // Catty alerts shown while away are done once the user is back.
+      ref.read(liveActivityControllerProvider)
+        ..schedule()
+        ..setBackground(false);
     } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       ConnectionPlatformService.beginBackgroundGrace();
       if (state != AppLifecycleState.inactive) {
         ref.read(sessionControllerProvider.notifier).setBackgrounded(true);
+        // Shows Catty's state (e.g. waiting for approval) in the island.
+        ref.read(liveActivityControllerProvider).setBackground(true);
       }
     }
   }
@@ -72,7 +102,17 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
       ),
       (previous, next) => ConnectionPlatformService.setActive(next),
     );
-    final settings = ref.watch(settingsControllerProvider);
+    // Only these fields affect MaterialApp; watching all settings rebuilt it
+    // (and both themes) for every toggle.
+    final settings = ref.watch(
+      settingsControllerProvider.select(
+        (value) => (
+          themeMode: value.themeMode,
+          uiThemeId: value.uiThemeId,
+          language: value.language,
+        ),
+      ),
+    );
     NetcattyLocalizations.use(settings.language);
     final mode = switch (settings.themeMode) {
       'light' => ThemeMode.light,
@@ -85,6 +125,9 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
       theme: NetcattyTheme.build(Brightness.light, settings.uiThemeId),
       darkTheme: NetcattyTheme.build(Brightness.dark, settings.uiThemeId),
       themeMode: mode,
+      // Switch themes instantly: the default 200 ms cross-fade rebuilt every
+      // page (terminals included) on each animation frame.
+      themeAnimationDuration: Duration.zero,
       locale: settings.language == 'en'
           ? const Locale('en')
           : const Locale('zh', 'CN'),
@@ -95,6 +138,11 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
         GlobalCupertinoLocalizations.delegate,
       ],
       home: const HomeShell(),
+      // A cold start from a link sets the engine's initial route to the
+      // link path; always start on the home shell instead.
+      onGenerateInitialRoutes: (_) => [
+        MaterialPageRoute<void>(builder: (_) => const HomeShell()),
+      ],
     );
   }
 }

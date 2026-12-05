@@ -6,7 +6,7 @@ import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
 import 'caddy_manager_panel.dart';
 import 'docker_manager_panel.dart';
-import 'process_manager_panel.dart';
+import '../../screens/process_list_screen.dart';
 import 'service_manager_panel.dart';
 import 'tmux_manager_panel.dart';
 
@@ -113,10 +113,8 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
               child: TabBarView(
                 controller: _tabs,
                 children: [
-                  ProcessManagerPanel(
-                    session: widget.session,
-                    service: _service,
-                  ),
+                  // Same live-CPU process view as the performance monitor.
+                  ProcessListView(session: widget.session),
                   DockerManagerPanel(
                     session: widget.session,
                     service: _service,

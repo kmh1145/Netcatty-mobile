@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../domain/models/settings.dart';
+import 'ai_agent_step.dart';
 import 'ai_reply_parser.dart';
 
 enum AiChatRole { user, assistant }
@@ -14,6 +15,17 @@ class AiCancelled implements Exception {
   const AiCancelled();
   @override
   String toString() => '已停止';
+}
+
+/// The model or provider rejected tool calling; use suggestion mode.
+class AiToolsUnsupported implements Exception {
+  const AiToolsUnsupported([this.detail = '']);
+
+  /// The provider's own error message, for the fallback notice.
+  final String detail;
+
+  @override
+  String toString() => '当前模型不支持工具调用';
 }
 
 class AiCancellation {
@@ -39,17 +51,25 @@ class AiChatMessage {
     required this.role,
     required this.content,
     this.command,
+    this.steps = const [],
   });
 
   final AiChatRole role;
   final String content;
   final String? command;
 
+  /// Commands Catty ran while producing this reply (agent mode).
+  final List<AiAgentStep> steps;
+
   Map<String, String> toApiMessage() => {
         'role': role.name,
-        'content': command?.isNotEmpty == true
-            ? '$content\n\nSuggested command:\n$command'
-            : content,
+        'content': [
+          if (steps.isNotEmpty)
+            'Commands I ran on the server for this reply:\n'
+                '${steps.map((step) => '- `${step.command}` (${step.historyLine})').join('\n')}',
+          content,
+          if (command?.isNotEmpty == true) 'Suggested command:\n$command',
+        ].join('\n\n'),
       };
 }
 
@@ -231,20 +251,7 @@ class AiService {
         }
         return _request(uri, key, fallback, token, onProgress, false);
       }
-      if (RegExp(
-              r'context_length|maximum context|context window|too many tokens',
-              caseSensitive: false)
-          .hasMatch(error)) {
-        throw StateError('AI 上下文超出模型上限，请缩短终端上下文或开始新对话');
-      }
-      final hint = switch (response.statusCode) {
-        401 || 403 => '请检查密钥与访问权限',
-        404 => '请检查 API 地址与模型名称',
-        429 => '请求过于频繁或额度不足，请稍后重试',
-        400 || 422 => '模型不支持当前参数，请在服务商配置中关闭 JSON 模式或思考强度参数',
-        _ => '服务暂不可用，请稍后重试',
-      };
-      throw StateError('AI 请求失败 (${response.statusCode})：$hint');
+      throw _failure(response.statusCode, error);
     }
     if (!(response.headers['content-type'] ?? '')
         .contains('text/event-stream')) {
@@ -269,7 +276,7 @@ class AiService {
         final choice = choices.first as Map;
         final delta = choice['delta'];
         if (delta is Map && delta['content'] != null) {
-          output.write(_contentText(delta['content']));
+          output.write(contentText(delta['content']));
           if (output.length > 200000) throw StateError('AI 回复过长，已停止');
           onProgress?.call(_partialMessage(output.toString()));
         }
@@ -297,6 +304,278 @@ class AiService {
     event();
     if (!done) throw StateError('AI 回复连接中断，请重试');
     return output.toString();
+  }
+
+  static StateError _failure(int status, String error) {
+    if (RegExp(r'context_length|maximum context|context window|too many tokens',
+            caseSensitive: false)
+        .hasMatch(error)) {
+      return StateError('AI 上下文超出模型上限，请缩短终端上下文或开始新对话');
+    }
+    final hint = switch (status) {
+      401 || 403 => '请检查密钥与访问权限',
+      404 => '请检查 API 地址与模型名称',
+      429 => '请求过于频繁或额度不足，请稍后重试',
+      400 || 422 => '模型不支持当前参数，请在服务商配置中关闭 JSON 模式或思考强度参数',
+      _ => '服务暂不可用，请稍后重试',
+    };
+    return StateError('AI 请求失败 ($status)：$hint');
+  }
+
+  static final _unsupportedPattern = RegExp(
+      r'unsupported|not supported|does not support|unknown parameter|unrecognized|not permitted|not allowed|not enabled|not available|不支持',
+      caseSensitive: false);
+
+  /// Newer GPT models (GPT-5.4+, GPT-6) reject function tools combined with
+  /// reasoning on Chat Completions and point to the Responses API instead.
+  static final _responsesHint =
+      RegExp(r'/responses|responses api', caseSensitive: false);
+
+  /// Agent wire format that worked per endpoint and model, so later turns
+  /// skip the rejected Chat Completions attempt.
+  static final _agentWire = <String, _AgentWire>{};
+
+  /// One non-streaming completion with tool definitions (agent mode).
+  /// Returns the first choice's message in Chat Completions shape, including
+  /// any `tool_calls`, whichever wire format served it.
+  Future<Map<String, dynamic>> chatCompletion({
+    required AppSettings settings,
+    required String apiKey,
+    required Map<String, dynamic> body,
+    required AiCancellation cancellation,
+  }) async {
+    final endpoint = settings.aiEndpoint.replaceFirst(RegExp(r'/$'), '');
+    final key = '$endpoint|${body['model']}';
+    if (_agentWire[key] == _AgentWire.responses) {
+      final reply = await _responsesCompletion(
+          endpoint: endpoint,
+          apiKey: apiKey,
+          body: body,
+          cancellation: cancellation);
+      if (reply != null) return reply;
+      _agentWire[key] = _AgentWire.chatWithoutReasoning;
+    }
+    final uri = Uri.parse('$endpoint/chat/completions');
+    var payload = <String, dynamic>{
+      ...body,
+      'stream': false,
+      if (_agentWire[key] == _AgentWire.chatWithoutReasoning)
+        'reasoning_effort': 'none',
+    };
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final (status, raw) = await _postJson(uri, payload,
+          apiKey: apiKey, cancellation: cancellation);
+      if (status >= 200 && status < 300) {
+        final decoded = jsonDecode(raw);
+        final choices = decoded is Map ? decoded['choices'] : null;
+        final message = choices is List && choices.isNotEmpty
+            ? (choices.first as Map)['message']
+            : null;
+        if (message is! Map) throw const FormatException('AI 没有返回有效回复');
+        return Map<String, dynamic>.from(message);
+      }
+      final unsupported = _unsupportedPattern.hasMatch(raw);
+      final mentionsTools =
+          RegExp(r'tool|function', caseSensitive: false).hasMatch(raw);
+      if ([400, 422].contains(status) &&
+          mentionsTools &&
+          _responsesHint.hasMatch(raw) &&
+          !_agentWire.containsKey(key)) {
+        final reply = await _responsesCompletion(
+            endpoint: endpoint,
+            apiKey: apiKey,
+            body: body,
+            cancellation: cancellation);
+        if (reply != null) {
+          _agentWire[key] = _AgentWire.responses;
+          return reply;
+        }
+        // No Responses API behind this endpoint: keep tools, drop reasoning.
+        _agentWire[key] = _AgentWire.chatWithoutReasoning;
+        payload = {...payload, 'reasoning_effort': 'none'};
+        continue;
+      }
+      if (attempt == 0 &&
+          [400, 422].contains(status) &&
+          unsupported &&
+          payload.containsKey('reasoning_effort') &&
+          RegExp(r'\breasoning_effort\b').hasMatch(raw)) {
+        payload = {...payload}..remove('reasoning_effort');
+        continue;
+      }
+      if ([400, 404, 422].contains(status) && unsupported && mentionsTools) {
+        throw AiToolsUnsupported(_errorDetail(raw));
+      }
+      throw _failure(status, raw);
+    }
+    throw const AiToolsUnsupported();
+  }
+
+  /// The same agent turn over the Responses API (`/responses`). Returns
+  /// null when the endpoint has no usable Responses API.
+  Future<Map<String, dynamic>?> _responsesCompletion({
+    required String endpoint,
+    required String apiKey,
+    required Map<String, dynamic> body,
+    required AiCancellation cancellation,
+  }) async {
+    final (status, raw) = await _postJson(
+      Uri.parse('$endpoint/responses'),
+      responsesRequest(body),
+      apiKey: apiKey,
+      cancellation: cancellation,
+    );
+    if (status >= 200 && status < 300) {
+      try {
+        return responsesReply(jsonDecode(raw));
+      } on FormatException {
+        return null;
+      }
+    }
+    if ([400, 404, 405, 422, 501].contains(status)) return null;
+    throw _failure(status, raw);
+  }
+
+  /// Converts a Chat Completions agent request into a Responses request.
+  static Map<String, dynamic> responsesRequest(Map<String, dynamic> chat) {
+    final instructions = <String>[];
+    final input = <Map<String, dynamic>>[];
+    for (final message in (chat['messages'] as List).whereType<Map>()) {
+      final text = contentText(message['content']);
+      switch (message['role']) {
+        case 'system' || 'developer':
+          if (text.isNotEmpty) instructions.add(text);
+        case 'tool':
+          input.add({
+            'type': 'function_call_output',
+            'call_id': message['tool_call_id']?.toString() ?? '',
+            'output': text,
+          });
+        case 'assistant':
+          if (text.isNotEmpty) {
+            input.add({'role': 'assistant', 'content': text});
+          }
+          final calls = message['tool_calls'];
+          for (final call in calls is List ? calls.whereType<Map>() : <Map>[]) {
+            final function = call['function'];
+            if (function is! Map) continue;
+            input.add({
+              'type': 'function_call',
+              'call_id': call['id']?.toString() ?? '',
+              'name': function['name']?.toString() ?? '',
+              'arguments': function['arguments']?.toString() ?? '{}',
+            });
+          }
+        default:
+          input.add({'role': 'user', 'content': text});
+      }
+    }
+    final tools = chat['tools'];
+    final effort = chat['reasoning_effort'];
+    return {
+      'model': chat['model'],
+      if (instructions.isNotEmpty) 'instructions': instructions.join('\n\n'),
+      'input': input,
+      if (tools is List)
+        'tools': [
+          for (final tool in tools.whereType<Map>())
+            if (tool['function'] case final Map function)
+              {
+                'type': 'function',
+                'name': function['name'],
+                if (function['description'] != null)
+                  'description': function['description'],
+                'parameters': function['parameters'],
+              },
+        ],
+      if (chat['tool_choice'] != null) 'tool_choice': chat['tool_choice'],
+      if (effort is String) 'reasoning': {'effort': effort},
+      'store': false,
+    };
+  }
+
+  /// Converts a Responses result into a Chat Completions assistant message.
+  static Map<String, dynamic> responsesReply(Object? decoded) {
+    final output = decoded is Map ? decoded['output'] : null;
+    if (output is! List) throw const FormatException('AI 没有返回有效回复');
+    final text = StringBuffer();
+    final calls = <Map<String, dynamic>>[];
+    for (final item in output.whereType<Map>()) {
+      switch (item['type']) {
+        case 'message':
+          final content = item['content'];
+          if (content is String) text.write(content);
+          if (content is List) {
+            for (final part in content.whereType<Map>()) {
+              if (part['type'] == 'output_text' || part['type'] == 'text') {
+                text.write(part['text'] ?? '');
+              }
+            }
+          }
+        case 'function_call':
+          calls.add({
+            'id': (item['call_id'] ?? item['id'])?.toString() ?? '',
+            'type': 'function',
+            'function': {
+              'name': item['name']?.toString() ?? '',
+              'arguments': item['arguments']?.toString() ?? '{}',
+            },
+          });
+      }
+    }
+    return {
+      'role': 'assistant',
+      'content': text.isEmpty ? null : text.toString(),
+      if (calls.isNotEmpty) 'tool_calls': calls,
+    };
+  }
+
+  Future<(int, String)> _postJson(
+    Uri uri,
+    Map<String, dynamic> payload, {
+    required String apiKey,
+    required AiCancellation cancellation,
+  }) async {
+    cancellation.check();
+    final request = http.AbortableRequest('POST', uri,
+        abortTrigger: cancellation.whenCancelled)
+      ..headers.addAll({
+        if (apiKey.trim().isNotEmpty)
+          'authorization': 'Bearer ${apiKey.trim()}',
+        'content-type': 'application/json',
+        'accept': 'application/json',
+      })
+      ..body = jsonEncode(payload);
+    try {
+      final response = await cancellation
+          .bind(_client.send(request).timeout(requestTimeout));
+      final raw = await cancellation
+          .bind(response.stream.bytesToString().timeout(requestTimeout));
+      cancellation.check();
+      return (response.statusCode, raw);
+    } on TimeoutException {
+      cancellation.cancel();
+      throw StateError('AI 响应超时：${requestTimeout.inSeconds} 秒内未完成，请重试或更换模型');
+    } catch (_) {
+      cancellation.check();
+      rethrow;
+    }
+  }
+
+  /// The provider's error message, short enough for a notice.
+  static String _errorDetail(String raw) {
+    var detail = raw.trim();
+    try {
+      final decoded = jsonDecode(raw);
+      final error = decoded is Map ? decoded['error'] : null;
+      final message = error is Map ? error['message'] : error;
+      if (message is String && message.trim().isNotEmpty) {
+        detail = message.trim();
+      }
+    } on FormatException {
+      // Not JSON: show the raw text.
+    }
+    return detail.length > 240 ? '${detail.substring(0, 240)}…' : detail;
   }
 
   static String _partialMessage(String raw) {
@@ -342,7 +621,7 @@ class AiService {
     if (message is! Map) {
       throw const FormatException('AI 没有返回有效回复');
     }
-    final content = _contentText(message['content']);
+    final content = contentText(message['content']);
     if (content.trim().isEmpty) {
       throw const FormatException('AI 返回了空回复');
     }
@@ -368,7 +647,7 @@ class AiService {
     );
   }
 
-  static String _contentText(Object? content) {
+  static String contentText(Object? content) {
     if (content is String) return content;
     if (content is List) {
       return content
@@ -392,3 +671,5 @@ class AiService {
     if (_ownsClient) _client.close();
   }
 }
+
+enum _AgentWire { responses, chatWithoutReasoning }

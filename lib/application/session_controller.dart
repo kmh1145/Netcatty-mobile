@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../domain/models/host.dart';
 import '../infrastructure/ssh/ssh_service.dart';
 import '../infrastructure/ssh/server_monitor_service.dart';
+import '../infrastructure/ssh/shell_command_capture.dart';
 import 'vault_controller.dart';
 
 enum PendingConnectionPhase { connecting, failed }
@@ -108,6 +109,14 @@ class SessionController extends StateNotifier<SessionState> {
   DateTime? _nextBackgroundReconnect;
   int _backgroundReconnectAttempt = 0;
   final _cancelledConnectionIds = <String>{};
+  final _lastCommands = <String, String>{};
+
+  /// Called after a shell command is submitted; the Live Activity listens.
+  void Function()? onCommandCaptured;
+
+  /// The last command typed at a shell prompt in [sessionId] (kept across
+  /// reconnects of the same tab).
+  String? lastCommandFor(String sessionId) => _lastCommands[sessionId];
 
   static const _backgroundMaintenanceInterval = Duration(seconds: 8);
   static const _backgroundReconnectDelays = <Duration>[
@@ -123,6 +132,7 @@ class SessionController extends StateNotifier<SessionState> {
     HostProfile host,
     HostKeyVerifier verifyHostKey, {
     KeyboardInteractiveHandler? keyboardInteractive,
+    KeyPassphraseHandler? requestPassphrase,
   }) async {
     final sessionId = const Uuid().v4();
     final pending = PendingTerminalConnection(id: sessionId, host: host);
@@ -147,6 +157,7 @@ class SessionController extends StateNotifier<SessionState> {
         proxyProfiles: vault.proxyProfiles,
         verifyHostKey: verifyHostKey,
         keyboardInteractive: keyboardInteractive,
+        requestPassphrase: requestPassphrase,
       );
       if (_cancelledConnectionIds.remove(sessionId)) {
         await session.close();
@@ -269,6 +280,7 @@ class SessionController extends StateNotifier<SessionState> {
   }
 
   void _watchSession(ActiveTerminalSession session) {
+    _captureCommands(session);
     if (session.isSsh) {
       session.monitor ??= SessionMonitor(session);
       session.monitor!.start();
@@ -278,9 +290,29 @@ class SessionController extends StateNotifier<SessionState> {
     }));
   }
 
+  void _captureCommands(ActiveTerminalSession session) {
+    final forward = session.terminal.onOutput;
+    if (forward == null) return;
+    session.terminal.onOutput = (data) {
+      // Read the prompt line before the shell receives Enter and echoes the
+      // newline; this keeps tab completion / history recall accurate.
+      if (data.contains('\r')) {
+        final command = captureShellCommand(session.terminal);
+        if (command != null && _lastCommands[session.id] != command) {
+          _lastCommands[session.id] = command;
+          onCommandCaptured?.call();
+        }
+      }
+      forward(data);
+    };
+  }
+
   void setBackgrounded(bool backgrounded) {
     if (_backgrounded == backgrounded) return;
     _backgrounded = backgrounded;
+    for (final session in state.sessions) {
+      session.monitor?.setPaused(backgrounded);
+    }
     if (backgrounded) {
       _ensureBackgroundMaintenance();
       unawaited(_maintainBackgroundConnections());
@@ -371,13 +403,11 @@ class SessionController extends StateNotifier<SessionState> {
     try {
       final info = await ServerMonitorService().detect(session);
       session.systemInfo = info;
-      final updated = HostProfile({
-        ...host.data,
+      await vaultController.recordSystemInfo(host.id, {
         'os': info.platform,
         'distro': info.distro,
         'systemInfo': info.toJson(),
       });
-      await vaultController.upsertHost(updated);
       if (!mounted) return;
       state = state.copyWith(
         sessions: [...state.sessions],
@@ -452,6 +482,7 @@ class SessionController extends StateNotifier<SessionState> {
     if (index < 0 || index >= state.sessions.length) return;
     final sessions = [...state.sessions];
     final removed = sessions.removeAt(index);
+    _lastCommands.remove(removed.id);
     await removed.close();
     var activeIndex = state.activeIndex;
     if (index < activeIndex) {

@@ -1,4 +1,219 @@
 const englishTranslations = <String, String>{
+  '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：开启下面的定位时在灵动岛提醒，否则发系统通知':
+      'While the app is in the background, Catty tells you when it replies, fails or needs approval: in the Dynamic Island with the location option below, otherwise with a notification',
+  'iOS 只允许用定位运行的 App 在后台更新灵动岛。开启后仅在 Catty 处理期间使用低精度定位，状态栏会显示定位图标；不记录、不上传位置':
+      'iOS only lets apps running for location update the Dynamic Island in the background. When on, low-accuracy location is used only while Catty works, and the status bar shows the location icon. Locations are never stored or uploaded',
+  'Catty 处理时用定位保持后台': 'Keep running with location while Catty works',
+  '没有定位权限：请在系统设置 → Netcatty → 位置里选择「使用 App 期间」':
+      'No location permission: in Settings → Netcatty → Location, choose "While Using the App"',
+  '已复制': 'Copied',
+  '目标': 'Targets',
+  '入站': 'Inbound',
+  '出站': 'Outbound',
+  '按连接数排序': 'Sort by connections',
+  '还没有记录。Catty 回答、等待确认或切到后台时会记在这里':
+      'Nothing yet. Entries appear when Catty replies, waits for approval or the app goes to the background',
+  'Catty 处理中': 'Catty working',
+  '连接数': 'Connections',
+  '连接明细': 'Connections',
+  '来源': 'Peers',
+  '这些连接已经断开': 'These connections have closed',
+  '长按一条连接可复制对端 IP': 'Long-press a connection to copy the remote IP',
+  '服务器没有 ss 命令（iproute2），无法读取连接详情':
+      'The server has no ss command (iproute2), so connection details are unavailable',
+  '吞吐最高的端口': 'Busiest ports',
+  '连接最多的端口': 'Ports with the most connections',
+  '全部连接': 'All connections',
+  '没有已建立的 TCP 连接': 'No established TCP connections',
+  '吞吐最高的来源 IP': 'Busiest remote IPs',
+  '连接最多的来源 IP': 'Remote IPs with the most connections',
+  '这台服务器的 ss 不提供每条连接的字节数，只能按连接数排序':
+      'This server\'s ss reports no per-connection byte counts, so entries are sorted by connection count',
+  'TCP 连接': 'TCP connections',
+  '监听端口': 'Listening ports',
+  '没有匹配的连接': 'No matching connections',
+  '网络连接': 'Network connections',
+  '来源 IP': 'Remote IPs',
+  '搜索 IP、端口或进程': 'Search IP, port or process',
+  '只能显示连接数': 'Connection counts only',
+  '网络连接仅支持 SSH 连接': 'Network connections need an SSH connection',
+  '读取网络连接超时': 'Reading network connections timed out',
+  '连接详情': 'Connections',
+  'Catty 正在处理': 'Catty is working',
+  'Catty 正在执行命令': 'Catty is running a command',
+  'CPU 为启动以来平均值': 'CPU is averaged since start',
+  'CPU 为进程启动以来的平均占用': 'CPU is the average since each process started',
+  'CPU 占用最高的进程': 'Top processes by CPU',
+  '内存占用最高的进程': 'Top processes by memory',
+  'Catty 出错了': 'Catty ran into an error',
+  'Catty 后台提醒': 'Catty background alerts',
+  'Catty 已回答': 'Catty has replied',
+  'Catty 等你确认命令': 'Catty needs your approval',
+  'Catty 等你确认高危命令': 'Catty needs approval for a dangerous command',
+  '休眠': 'Sleeping',
+  '优先级': 'Priority',
+  '优先级必须在 -20 到 19 之间': 'Priority must be between -20 and 19',
+  '会发送 KILL 信号立即终止进程，未保存的数据会丢失。':
+      'Sends KILL to stop the process immediately; unsaved data is lost.',
+  '会发送 TERM 信号，进程可以先保存数据再退出。':
+      'Sends TERM so the process can save its data before exiting.',
+  '僵尸进程': 'Zombie',
+  '僵尸进程已经退出，只等父进程（PPID）回收，发送信号没有作用。':
+      'A zombie has already exited and is waiting for its parent (PPID) to reap it; signals have no effect.',
+  '全部进程': 'All processes',
+  '其他': 'Other',
+  '内核线程': 'Kernel threads',
+  '内核线程由系统管理，不能在这里操作。':
+      'Kernel threads are managed by the system and cannot be controlled here.',
+  '切到后台后，Catty 回答完成、出错或等你确认命令时，灵动岛会弹出提醒并响铃；没开灵动岛时改用系统通知':
+      'While the app is in the background, the Dynamic Island alerts you with a sound when Catty replies, fails or needs approval for a command; without the Dynamic Island a notification is used instead',
+  '已发送信号': 'Signal sent:',
+  '已暂停': 'Stopped',
+  '已调整优先级': 'Priority changed',
+  '已退出': 'Exited',
+  '强制结束': 'Force kill',
+  '强制结束进程？': 'Force kill the process?',
+  '按 CPU、内存排序，搜索、暂停或结束进程':
+      'Sort by CPU or memory, search, pause or end processes',
+  '搜索名称、命令、用户或 PID': 'Search name, command, user or PID',
+  '操作失败': 'Failed',
+  '数值越小优先级越高；调高优先级（负数）需要 root 或免密 sudo。':
+      'Lower values mean higher priority; raising priority (negative values) needs root or passwordless sudo.',
+  '暂停进程？': 'Pause the process?',
+  '没有匹配的进程': 'No matching processes',
+  '物理内存': 'Resident memory',
+  '状态码': 'State code',
+  '空闲': 'Idle',
+  '等待 I/O': 'Waiting for I/O',
+  '结束': 'End',
+  '结束进程？': 'End the process?',
+  '虚拟内存': 'Virtual memory',
+  '读取进程列表超时': 'Reading the process list timed out',
+  '调整优先级': 'Change priority',
+  '运行中': 'Running',
+  '进程会停止运行，直到你点“继续”。暂停 SSH、数据库等服务可能导致连接中断。':
+      'The process stops until you tap Resume. Pausing services such as SSH or a database can drop connections.',
+  '进程列表仅支持 SSH 连接': 'The process list needs an SSH connection',
+  '进程已退出': 'The process has exited',
+  '进程管理仅支持 SSH 连接': 'Process management needs an SSH connection',
+  '远程命令失败': 'The remote command failed',
+  '仅建议': 'Suggest only',
+  '每步确认': 'Ask every step',
+  '只读自动': 'Auto read-only',
+  '完全自动': 'Full auto',
+  '建议': 'Suggest',
+  '确认': 'Confirm',
+  '只读': 'Read-only',
+  '自动': 'Auto',
+  '只给出命令建议，由你粘贴或执行': 'Only suggests commands for you to paste or run',
+  '自己执行命令，每条命令都先问你': 'Runs commands itself and asks before every command',
+  '查看类命令自动执行，修改系统的命令先问你':
+      'Runs read-only commands on its own and asks before anything that changes the system',
+  '自动执行，只有删除、重启等高危命令先问你':
+      'Runs everything on its own and only asks before dangerous commands such as deleting or rebooting',
+  '当前连接不支持后台执行命令': 'This connection cannot run background commands',
+  r'已达到本次最多执行 $maxCommands 条命令的上限，请查看上面的步骤结果，或继续提问。':
+      r'Reached the limit of $maxCommands commands for this request. Check the steps above or ask a follow-up.',
+  '已完成。': 'Done.',
+  '当前模型不支持工具调用': 'This model does not support tool calling',
+  r'AI 响应超时：${requestTimeout.inSeconds} 秒内未完成，请重试或更换模型':
+      r'AI request timed out after ${requestTimeout.inSeconds} s. Retry or choose another model',
+  '当前模型不支持工具调用，已改用建议模式回答；换用支持工具调用的模型即可让 Catty 自动执行':
+      'This model does not support tool calling, so Catty answered in suggestion mode. Choose a model with tool calling to let Catty run commands itself',
+  '已停止。': 'Stopped.',
+  '切换到完全自动？': 'Switch to full auto?',
+  'Catty 会自己执行修改系统的命令（安装、重启服务、修改配置等），只有删除、格式化、重启机器等高危命令才会先问你。建议只在你清楚任务内容时使用。':
+      'Catty will run commands that change the system (installing, restarting services, editing configuration) on its own, and only asks before dangerous ones such as deleting, formatting or rebooting. Use it only when you know what the task involves.',
+  '执行权限': 'Permissions',
+  'Catty 会自己在服务器上执行命令、读取结果并继续分析，直到给出结论。命令在单独的通道里运行，不影响你正在用的终端。':
+      'Catty runs commands on the server itself, reads the results and keeps going until it has an answer. Commands run in a separate channel and never touch the terminal you are using.',
+  '正在执行命令…': 'Running a command…',
+  '正在分析结果…': 'Analyzing the results…',
+  '待确认': 'Needs approval',
+  '执行中': 'Running',
+  '超时': 'Timed out',
+  '已拒绝': 'Denied',
+  '已拦截': 'Blocked',
+  '高危命令：可能删除数据、中断服务或无法撤销，请仔细核对':
+      'Dangerous command: it may delete data, interrupt services or be impossible to undo. Check it carefully',
+  '这条命令可能修改服务器，确认后执行':
+      'This command may change the server; it runs after you approve it',
+  '查看类命令，确认后执行': 'Read-only command; it runs after you approve it',
+  '拒绝': 'Deny',
+  '允许执行': 'Allow',
+  'Catty 的命令在单独的 SSH 通道里运行，不会影响你正在用的终端。删除文件、格式化磁盘、重启机器、清空防火墙等高危命令在任何模式下都会先问你。聊天窗口输入框左侧也可以随时切换。':
+      'Catty runs its commands in a separate SSH channel, so the terminal you are using is never affected. Dangerous commands such as deleting files, formatting disks, rebooting or flushing the firewall always ask first, in every mode. You can also switch modes next to the chat input.',
+  '查看详情': 'Details',
+  '通用': 'General',
+  '外观': 'Appearance',
+  '终端与连接': 'Terminal & Connections',
+  '灵动岛': 'Dynamic Island',
+  '开启': 'On',
+  '简体中文': 'Simplified Chinese',
+  '关于': 'About',
+  '安全与隐私': 'Security & Privacy',
+  '主机列表': 'Host list',
+  '外观设置会立即生效；移动端偏好不会覆盖桌面端专属布局字段':
+      'Appearance changes apply immediately. Mobile preferences never overwrite desktop-only layout fields',
+  '需要 iOS 16.2 以上；只在 App 切到后台时显示，点一下回到对应的终端':
+      'Requires iOS 16.2 or later. Shown only while the app is in the background; tap it to return to that terminal',
+  '每个主题都有配套的浅色和深色版本，以及终端配色':
+      'Every theme has matching light and dark versions and terminal colours',
+  '按名称排序': 'Sort by name',
+  '按最近连接排序': 'Sort by last connected',
+  '自定义顺序': 'Custom order',
+  '调整顺序…': 'Reorder…',
+  '调整服务器顺序': 'Reorder servers',
+  '按住右侧手柄拖动；保存后改为自定义顺序':
+      'Drag the handle on the right. Saving switches to custom order',
+  '按名称重排': 'Reset to name order',
+  '保存顺序': 'Save order',
+  '移除': 'Remove',
+  '点击添加内置按键': 'Tap to add a built-in key',
+  '点击主机直接连接': 'Tap a host to connect',
+  '长按主机查看详情、复制 IP；关闭后点击主机先显示详情':
+      'Long press a host for details and to copy its IP. When off, tapping a host shows its details first',
+  '复制 IP': 'Copy IP',
+  '已复制 IP': 'IP copied',
+  '灵动岛显示连接': 'Show connections in Dynamic Island',
+  '切到后台时在灵动岛和锁屏显示已连接的服务器、连接时长':
+      'When the app is in the background, show connected servers and connection time in the Dynamic Island and on the Lock Screen',
+  '灵动岛显示最近命令': 'Show last command in Dynamic Island',
+  '展开灵动岛或在锁屏上显示最后执行的命令；命令里有密码等敏感内容时建议关闭':
+      'Show the last command you ran in the expanded Dynamic Island and on the Lock Screen. Turn off if your commands contain passwords or other secrets',
+  '显示输入法联想词': 'Show keyboard suggestions',
+  '打字时输入法候选栏保持稳定、可选择联想词。关闭后每个按键都会清空输入框，候选栏会闪烁、无法选词':
+      'Keeps the keyboard suggestion bar steady so suggestions can be picked. When off, the input field is cleared after every key, so the bar flickers and suggestions cannot be picked.',
+  '已连接': 'Connected',
+  'Gist 元数据过大（修订历史或其他文件太多），请新建一个只存放保险库的 Gist':
+      'The gist metadata is too large (too many revisions or other files). Create a new gist that only holds the vault',
+  'Gist 中的保险库文件超过 10 MB，GitHub 无法通过 API 完整读取，请改用 WebDAV 或 S3 同步':
+      'The vault file in the gist exceeds 10 MB, which GitHub cannot serve through its API. Use WebDAV or S3 sync instead',
+  '弹出键盘': 'Show keyboard',
+  '点击终端弹出键盘': 'Tap terminal to show keyboard',
+  '关闭后只能用工具栏右下角的键盘按钮弹出键盘；向上翻看历史时点击终端始终不会弹出键盘':
+      'When off, only the keyboard button at the bottom right of the toolbar shows the keyboard. Tapping while scrolled back through history never shows it.',
+  '输入私钥口令': 'Enter key passphrase',
+  '口令不正确，请重试': 'Incorrect passphrase. Try again.',
+  '口令': 'Passphrase',
+  '保存口令到系统钥匙串': 'Save passphrase to the system keychain',
+  '解锁': 'Unlock',
+  '暂不支持 PuTTY 私钥（.ppk），请用 PuTTYgen 导出为 OpenSSH 格式后重新导入':
+      'PuTTY keys (.ppk) are not supported. Export the key in OpenSSH format with PuTTYgen and import it again',
+  '暂不支持 PKCS#8 私钥，请执行 ssh-keygen -p -f <私钥文件> 转换为 OpenSSH 格式后重新导入':
+      'PKCS#8 keys are not supported. Run ssh-keygen -p -f <key file> to convert it to OpenSSH format, then import it again',
+  '私钥内容无法识别，请重新导入私钥文件':
+      'The private key could not be read. Import the key file again',
+  '该私钥已加密，请在密钥设置中填写口令':
+      'This private key is encrypted. Enter its passphrase in the key settings',
+  '已取消输入私钥口令': 'Passphrase entry cancelled',
+  '私钥口令错误次数过多': 'Too many incorrect passphrase attempts',
+  '目标主机名无效或过长': 'Target hostname is empty or too long',
+  '私钥格式无法识别：': 'Unrecognised private key format: ',
+  '私钥解析失败：': 'Failed to parse private key: ',
+  r'私钥格式无法识别：$error': r'Unrecognised private key format: $error',
+  r'私钥解析失败：$error': r'Failed to parse private key: $error',
+  r'私钥解析失败：${result.error}': r'Failed to parse private key: ${result.error}',
   '打开': 'Open',
   '完成': 'Done',
   '切换': 'Switch',
@@ -571,6 +786,37 @@ const englishTranslations = <String, String>{
 /// Ordered fragments cover dynamic values and infrastructure errors that are
 /// ultimately rendered by a localized text widget.
 const englishReplacements = <(String, String)>[
+  ('无法读取网络连接', 'Unable to read network connections'),
+  ('无法读取进程列表', 'Unable to read the process list'),
+  (
+    'Gist 元数据过大（修订历史或其他文件太多），请新建一个只存放保险库的 Gist',
+    'The gist metadata is too large (too many revisions or other files). Create a new gist that only holds the vault'
+  ),
+  (
+    'Gist 中的保险库文件超过 10 MB，GitHub 无法通过 API 完整读取，请改用 WebDAV 或 S3 同步',
+    'The vault file in the gist exceeds 10 MB, which GitHub cannot serve through its API. Use WebDAV or S3 sync instead'
+  ),
+  (
+    '暂不支持 PuTTY 私钥（.ppk），请用 PuTTYgen 导出为 OpenSSH 格式后重新导入',
+    'PuTTY keys (.ppk) are not supported. Export the key in OpenSSH format with PuTTYgen and import it again'
+  ),
+  (
+    '暂不支持 PKCS#8 私钥，请执行 ssh-keygen -p -f <私钥文件> 转换为 OpenSSH 格式后重新导入',
+    'PKCS#8 keys are not supported. Run ssh-keygen -p -f <key file> to convert it to OpenSSH format, then import it again'
+  ),
+  (
+    '私钥内容无法识别，请重新导入私钥文件',
+    'The private key could not be read. Import the key file again'
+  ),
+  (
+    '该私钥已加密，请在密钥设置中填写口令',
+    'This private key is encrypted. Enter its passphrase in the key settings'
+  ),
+  ('已取消输入私钥口令', 'Passphrase entry cancelled'),
+  ('私钥口令错误次数过多', 'Too many incorrect passphrase attempts'),
+  ('目标主机名无效或过长', 'Target hostname is empty or too long'),
+  ('私钥格式无法识别：', 'Unrecognised private key format: '),
+  ('私钥解析失败：', 'Failed to parse private key: '),
   ('打开链接？', 'Open link?'),
   ('无法打开链接', 'Unable to open link'),
   (

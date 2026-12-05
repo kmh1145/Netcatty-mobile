@@ -32,16 +32,16 @@ class MainActivity : FlutterActivity() {
                     val active = call.argument<Boolean>("active") == true
                     if (active) {
                         requestNotificationPermission()
-                        ContextCompat.startForegroundService(
-                            this,
-                            Intent(this, SshKeepAliveService::class.java),
-                        )
+                        SshKeepAliveService.start(this)
                     } else {
-                        stopService(Intent(this, SshKeepAliveService::class.java))
+                        SshKeepAliveService.stop(this)
                     }
                     result.success(null)
                 }
                 "beginBackgroundGrace", "endBackgroundGrace" -> result.success(null)
+                // Back on the Vault tab with open sessions: keep the Activity
+                // (and with it the Flutter engine holding the SSH sockets).
+                "moveToBackground" -> result.success(moveTaskToBack(true))
                 else -> result.notImplemented()
             }
         }

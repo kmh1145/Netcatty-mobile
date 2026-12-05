@@ -13,7 +13,7 @@ final settingsControllerProvider =
 });
 
 class SettingsController extends StateNotifier<AppSettings> {
-  SettingsController(this.repository) : super(const AppSettings());
+  SettingsController(this.repository) : super(repository.loadSettingsPreview());
   final VaultRepository repository;
 
   Future<void> load() async => state = await repository.loadSettings();
@@ -27,6 +27,31 @@ class SettingsController extends StateNotifier<AppSettings> {
       state = previous;
       rethrow;
     }
+  }
+
+  Future<void> updateTerminalImeSuggestions(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(terminalImeSuggestions: enabled));
+  }
+
+  Future<void> updateHostTapConnects(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(hostTapConnects: enabled));
+  }
+
+  Future<void> updateLiveActivityEnabled(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(liveActivityEnabled: enabled));
+  }
+
+  Future<void> updateLiveActivityShowCommand(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(liveActivityShowCommand: enabled));
+  }
+
+  Future<void> updateTerminalTapToKeyboard(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(terminalTapToKeyboard: enabled));
   }
 
   Future<void> updateTerminalSecureKeyboard(bool enabled) async {

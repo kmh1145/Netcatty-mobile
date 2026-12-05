@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch supersedes the previous run, so queued
+# macOS jobs do not pile up behind stale commits.
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -38,8 +45,11 @@ jobs:
         shell: bash
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "Persistent Android signing secrets are not configured" >&2
-            exit 1
+            # Pull requests from forks have no access to this repository's
+            # keystore. Fall back to the debug key (see
+            # android/app/build.gradle.kts) instead of failing.
+            echo "::warning::Android signing secrets are not configured; APKs will be debug-signed"
+            exit 0
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/netcatty-release.jks
       - name: Build Android release APKs
@@ -77,7 +87,10 @@ jobs:
           retention-days: 30
 
   ios:
-    runs-on: macos-15
+    # macos-latest is macOS 26 with a newer Xcode / iOS SDK, closer to
+    # current iOS devices, and has more runner capacity.
+    runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Read app version
@@ -103,6 +116,12 @@ jobs:
         shell: bash
         run: |
           PACKAGE="netcatty-mobile-v${{ steps.app_version.outputs.version }}-ios-unsigned.ipa"
+          APPEX=build/ios/iphoneos/Runner.app/PlugIns/NetcattyWidgets.appex
+          if [[ ! -f "$APPEX/NetcattyWidgets" ]]; then
+            echo "Live Activity widget extension is missing from Runner.app" >&2
+            exit 1
+          fi
+          du -sh "$APPEX"
           mkdir -p dist build/ios/iphoneos/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/iphoneos/Payload/
           cd build/ios/iphoneos

@@ -14,7 +14,7 @@ import 'package:netcatty_mobile/infrastructure/ssh/file_selection.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/zip_selection.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/ssh_service.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/terminal_picture_in_picture_service.dart';
-import 'package:netcatty_mobile/presentation/home_shell.dart';
+import 'package:netcatty_mobile/application/home_navigation.dart';
 import 'package:netcatty_mobile/presentation/screens/sftp_screen.dart';
 import 'package:netcatty_mobile/presentation/widgets/terminal_special_keys.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -267,6 +267,27 @@ void main() {
     expect(settings.terminalQuickKeys, defaultTerminalQuickKeys);
     expect(settings.terminalQuickKeys, containsAll(['alt', 'ctrl', 'shift']));
     expect(settings.terminalQuickKeys, containsAll(['home', 'end', 'paste']));
+  });
+
+  test('the Ctrl+C default of the wxte fork is kept as a custom order', () {
+    final forkDefault = [
+      'escape',
+      'alt',
+      'ctrlC',
+      'arrowUp',
+      'pipe',
+      'paste',
+      'tab',
+      'ctrl',
+      'arrowLeft',
+      'arrowDown',
+      'arrowRight',
+      'shift',
+    ];
+    final settings = AppSettings.fromJson({
+      'terminalQuickKeys': forkDefault,
+    });
+    expect(settings.terminalQuickKeys, forkDefault);
   });
 
   test('previous mobile defaults migrate to the screenshot ordering', () {

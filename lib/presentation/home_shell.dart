@@ -1,11 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/home_navigation.dart';
 import '../application/settings_controller.dart';
-import '../infrastructure/ssh/terminal_picture_in_picture_service.dart';
 import 'localization/localized_widgets.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sftp_screen.dart';
@@ -13,6 +10,8 @@ import 'screens/snippets_screen.dart';
 import 'screens/terminal_screen.dart';
 import 'screens/vault_screen.dart';
 import 'widgets/custom_background.dart';
+import 'widgets/glass.dart';
+import 'widgets/home_back_scope.dart';
 
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
@@ -38,24 +37,22 @@ class HomeShell extends ConsumerWidget {
       index,
       terminalFullscreen || terminalPictureInPicture,
     );
-    return PopScope(
-      canPop: !hideNavigation,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && hideNavigation) {
-          if (terminalPictureInPicture) {
-            ref.read(terminalPictureInPictureProvider.notifier).state = false;
-            unawaited(TerminalPictureInPictureService.stop());
-          } else {
-            ref.read(terminalFullscreenProvider.notifier).state = false;
-          }
-        }
-      },
+    return HomeBackScope(
       child: Scaffold(
-        extendBody: globalBackground,
+        // Pages scroll under the floating glass tab bar. The terminal keeps
+        // its own layout (it stops above the bar) unless a background image
+        // spans every tab.
+        extendBody: globalBackground || index != 1,
         body: Stack(
           fit: StackFit.expand,
           children: [
-            if (customBackground) CustomBackgroundImage(settings: settings),
+            // Keep this slot even without a background: inserting it only on
+            // some tabs shifted the page stack to another child position, so
+            // Flutter rebuilt every page and the terminal lost its state.
+            if (customBackground)
+              CustomBackgroundImage(settings: settings)
+            else
+              const SizedBox.shrink(),
             Theme(
               data: customBackground
                   ? Theme.of(context).copyWith(
@@ -65,76 +62,53 @@ class HomeShell extends ConsumerWidget {
                           ),
                     )
                   : Theme.of(context),
-              child: IndexedStack(index: index, children: _pages),
+              // Hidden tabs stay alive but their animations pause (cursor
+              // blink, spinners, progress), so they stop using frames.
+              child: IndexedStack(
+                index: index,
+                children: [
+                  for (var page = 0; page < _pages.length; page++)
+                    TickerMode(enabled: page == index, child: _pages[page]),
+                ],
+              ),
             ),
           ],
         ),
-        bottomNavigationBar: hideNavigation
-            ? null
-            : _navigationBar(
-                context,
-                ref,
-                index,
-                transparent: globalBackground,
-              ),
+        bottomNavigationBar: hideNavigation ? null : _navigationBar(ref, index),
       ),
     );
   }
 
-  Widget _navigationBar(
-    BuildContext context,
-    WidgetRef ref,
-    int selectedIndex, {
-    required bool transparent,
-  }) {
-    final navigation = NavigationBar(
-      key: const ValueKey('home-navigation-bar'),
-      selectedIndex: selectedIndex,
-      onDestinationSelected: (value) =>
-          ref.read(homeTabProvider.notifier).state = value,
-      destinations: [
-        NavigationDestination(
-          icon: const Icon(Icons.dns_outlined),
-          selectedIcon: const Icon(Icons.dns),
-          label: localized('保险库'),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.terminal_outlined),
-          selectedIcon: const Icon(Icons.terminal),
-          label: localized('终端'),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.folder_outlined),
-          selectedIcon: const Icon(Icons.folder),
-          label: localized('文件'),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.code_outlined),
-          selectedIcon: const Icon(Icons.code),
-          label: localized('片段'),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.settings_outlined),
-          selectedIcon: const Icon(Icons.settings),
-          label: localized('设置'),
-        ),
-      ],
-    );
-    if (!transparent) return navigation;
-    final theme = Theme.of(context);
-    return Theme(
-      data: theme.copyWith(
-        navigationBarTheme: theme.navigationBarTheme.copyWith(
-          backgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          elevation: 0,
-        ),
-      ),
-      child: navigation,
-    );
-  }
+  Widget _navigationBar(WidgetRef ref, int selectedIndex) => GlassTabBar(
+        key: const ValueKey('home-navigation-bar'),
+        selectedIndex: selectedIndex,
+        onSelected: (value) => ref.read(homeTabProvider.notifier).state = value,
+        items: [
+          GlassTabItem(
+            icon: Icons.dns_outlined,
+            selectedIcon: Icons.dns,
+            label: localized('保险库'),
+          ),
+          GlassTabItem(
+            icon: Icons.terminal_outlined,
+            selectedIcon: Icons.terminal,
+            label: localized('终端'),
+          ),
+          GlassTabItem(
+            icon: Icons.folder_outlined,
+            selectedIcon: Icons.folder,
+            label: localized('文件'),
+          ),
+          GlassTabItem(
+            icon: Icons.code_outlined,
+            selectedIcon: Icons.code,
+            label: localized('片段'),
+          ),
+          GlassTabItem(
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings,
+            label: localized('设置'),
+          ),
+        ],
+      );
 }
-
-bool shouldHideHomeNavigation(int tabIndex, bool terminalFullscreen) =>
-    tabIndex == 1 && terminalFullscreen;
