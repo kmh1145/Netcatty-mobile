@@ -68,6 +68,8 @@ class ResolvedHostAuth {
     required this.identityFileId,
     required this.allowKeyAuth,
     required this.allowPasswordAuth,
+    this.missingIdentityId = false,
+    this.identityLabel,
   });
 
   final HostProfile effectiveHost;
@@ -76,6 +78,8 @@ class ResolvedHostAuth {
   final String? identityFileId;
   final bool allowKeyAuth;
   final bool allowPasswordAuth;
+  final bool missingIdentityId;
+  final String? identityLabel;
 }
 
 List<Map<String, dynamic>> vaultIdentitiesOf(VaultData vault) =>
@@ -274,8 +278,21 @@ HostProfile applyGroupDefaults(
     final groupValue = groupDefaults[key];
     final emptyStringIsOverride =
         _emptyStringOverridesGroupDefault.contains(key);
-    final shouldInherit =
+    var shouldInherit =
         hostValue == null || (hostValue == '' && !emptyStringIsOverride);
+    if (!shouldInherit && !hostHasManualSshCredentials) {
+      if (key == 'username' &&
+          hostValue == 'root' &&
+          _nonEmptyTrimmed(groupValue?.toString()) != null) {
+        shouldInherit = true;
+      } else if (key == 'authMethod' &&
+          authPolicyVersion != 1 &&
+          hostValue == 'password' &&
+          _nonEmpty(effective['password']?.toString()) == null &&
+          _nonEmpty(groupValue?.toString()) != null) {
+        shouldInherit = true;
+      }
+    }
     if (shouldInherit && groupValue != null) {
       effective[key] = groupValue;
     }
@@ -291,6 +308,7 @@ ResolvedHostAuth resolveHostAuth(
   List<Map<String, dynamic>> identities = const [],
   List<Map<String, dynamic>> groupConfigs = const [],
   List<ProxyProfile> proxyProfiles = const [],
+  List<SshKeyProfile> keys = const [],
 }) {
   final groupPath = _nonEmptyTrimmed(host.group);
   final validProxyIds = {
@@ -309,54 +327,67 @@ ResolvedHostAuth resolveHostAuth(
         )
       : host;
 
-  final identityId = _nonEmpty(withGroup.data['identityId']?.toString());
+  final identityId = _nonEmptyTrimmed(withGroup.data['identityId']?.toString());
   Map<String, dynamic>? identity;
   if (identityId != null) {
     for (final candidate in identities) {
-      if (candidate['id']?.toString() == identityId) {
+      if (_nonEmptyTrimmed(candidate['id']?.toString()) == identityId) {
         identity = candidate;
         break;
       }
     }
   }
+  final missingIdentityId = identityId != null && identity == null;
+  final identityLabel = _nonEmptyTrimmed(identity?['label']?.toString());
 
   final username = _nonEmptyTrimmed(identity?['username']?.toString()) ??
       _nonEmptyTrimmed(withGroup.username) ??
       '';
 
+  final identityKeyId = _nonEmptyTrimmed(identity?['keyId']?.toString()) ??
+      _nonEmptyTrimmed(identity?['identityFileId']?.toString());
+  final hostKeyId = _nonEmptyTrimmed(withGroup.identityFileId) ??
+      _nonEmptyTrimmed(withGroup.data['keyId']?.toString());
+
   final rawAuthMethod = _nonEmpty(identity?['authMethod']?.toString()) ??
       _nonEmpty(withGroup.data['authMethod']?.toString());
   final authPolicyVersion =
       (withGroup.data['authPolicyVersion'] as num?)?.toInt();
+  final identityHasLegacyKeyFallback = identity != null &&
+      identityKeyId != null &&
+      (rawAuthMethod == null ||
+          (rawAuthMethod == 'password' &&
+              _nonEmpty(identity['password']?.toString()) == null));
   final isLegacyPasswordDefault = identity == null &&
       authPolicyVersion != 1 &&
       rawAuthMethod == 'password' &&
       (withGroup.data['useSshAgent'] == true ||
-          _nonEmpty(withGroup.identityFileId) != null ||
+          hostKeyId != null ||
           _hasNonEmptyList(withGroup.data['identityFilePaths']) ||
           (withGroup.data['savePassword'] != false &&
               _nonEmpty(withGroup.password) == null));
 
-  final selectedAuthMethod = isLegacyPasswordDefault
-      ? null
-      : (rawAuthMethod ??
-          (withGroup.data['useSshAgent'] == true
-              ? 'auto'
-              : _hasNonEmptyList(withGroup.data['identityFilePaths'])
-                  ? 'key'
-                  : (authPolicyVersion == 1 &&
-                          _nonEmpty(withGroup.identityFileId) == null)
-                      ? 'auto'
-                      : null));
+  final selectedAuthMethod =
+      (isLegacyPasswordDefault || identityHasLegacyKeyFallback)
+          ? null
+          : (rawAuthMethod ??
+              (withGroup.data['useSshAgent'] == true
+                  ? 'auto'
+                  : _hasNonEmptyList(withGroup.data['identityFilePaths'])
+                      ? 'key'
+                      : (authPolicyVersion == 1 && hostKeyId == null)
+                          ? 'auto'
+                          : null));
 
   final allowKeyAuth = selectedAuthMethod != 'password';
   final allowPasswordAuth =
       selectedAuthMethod != 'key' && selectedAuthMethod != 'certificate';
 
-  final identityFileId = allowKeyAuth
-      ? (_nonEmpty(identity?['keyId']?.toString()) ??
-          _nonEmpty(withGroup.identityFileId))
-      : null;
+  var identityFileId = allowKeyAuth ? (identityKeyId ?? hostKeyId) : null;
+  if (allowKeyAuth && identityFileId == null && keys.isNotEmpty) {
+    identityFileId =
+        _matchKeyByFilePaths(withGroup.data['identityFilePaths'], keys);
+  }
 
   final identityHasPasswordKey =
       identity != null && identity.containsKey('password');
@@ -385,5 +416,59 @@ ResolvedHostAuth resolveHostAuth(
     identityFileId: identityFileId,
     allowKeyAuth: allowKeyAuth,
     allowPasswordAuth: allowPasswordAuth,
+    missingIdentityId: missingIdentityId,
+    identityLabel: identityLabel,
   );
+}
+
+String? _matchKeyByFilePaths(
+  Object? rawPaths,
+  List<SshKeyProfile> keys,
+) {
+  if (rawPaths is! List || rawPaths.isEmpty) return null;
+  final requested = <String>[
+    for (final item in rawPaths)
+      if (item != null && item.toString().trim().isNotEmpty)
+        item.toString().replaceAll('\\', '/').trim(),
+  ];
+  if (requested.isEmpty) return null;
+
+  final usableKeys = [
+    for (final key in keys)
+      if (key.privateKey.trim().isNotEmpty &&
+          (key.data['filePath']?.toString().trim().isNotEmpty ?? false))
+        key,
+  ];
+  if (usableKeys.isEmpty) return null;
+
+  for (final target in requested) {
+    for (final key in usableKeys) {
+      final keyPath =
+          key.data['filePath']!.toString().replaceAll('\\', '/').trim();
+      if (keyPath == target) return key.id;
+    }
+  }
+
+  for (final target in requested) {
+    final targetName = _pathBasename(target);
+    if (targetName.isEmpty) continue;
+    final matches = [
+      for (final key in usableKeys)
+        if (_pathBasename(
+              key.data['filePath']!.toString().replaceAll('\\', '/').trim(),
+            ) ==
+            targetName)
+          key.id,
+    ];
+    if (matches.length == 1) return matches.single;
+  }
+  return null;
+}
+
+String _pathBasename(String normalizedPath) {
+  final parts = normalizedPath.split('/');
+  for (var i = parts.length - 1; i >= 0; i--) {
+    if (parts[i].isNotEmpty) return parts[i];
+  }
+  return '';
 }

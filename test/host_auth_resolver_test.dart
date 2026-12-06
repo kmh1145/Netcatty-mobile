@@ -1,12 +1,17 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:netcatty_mobile/application/vault_controller.dart';
 import 'package:netcatty_mobile/domain/models/host.dart';
 import 'package:netcatty_mobile/domain/models/vault.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/host_auth_resolver.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/ssh_identity.dart';
 import 'package:netcatty_mobile/infrastructure/storage/vault_repository.dart';
+import 'package:netcatty_mobile/presentation/widgets/host_editor.dart';
+import 'package:netcatty_mobile/presentation/widgets/prism_bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ssh_identity_test.dart' show unencryptedTestKey;
@@ -206,6 +211,327 @@ void main() {
       expect(resolved.allowPasswordAuth, isFalse);
       expect(resolved.identityFileId, 'cert-key');
     });
+
+    test('inherits group username and key auth over root/password defaults',
+        () {
+      final host = HostProfile({
+        'id': 'host-group-defaults',
+        'hostname': '192.0.2.35',
+        'username': 'root',
+        'authMethod': 'password',
+        'group': 'prod',
+      });
+      final groupConfigs = [
+        <String, dynamic>{
+          'path': 'prod',
+          'username': 'ubuntu',
+          'authMethod': 'key',
+          'identityFileId': 'group-key',
+        },
+      ];
+
+      final resolved = resolveHostAuth(host, groupConfigs: groupConfigs);
+      expect(resolved.username, 'ubuntu');
+      expect(resolved.identityFileId, 'group-key');
+      expect(resolved.allowKeyAuth, isTrue);
+      expect(resolved.allowPasswordAuth, isFalse);
+    });
+
+    test('matches synced SSH key by identityFilePaths', () async {
+      final host = HostProfile({
+        'id': 'host-filepath',
+        'hostname': '192.0.2.36',
+        'username': 'deploy',
+        'identityFilePaths': const ['~/.ssh/id_deploy'],
+      });
+      final keys = [
+        SshKeyProfile({
+          'id': 'key-fp',
+          'label': 'id_deploy',
+          'filePath': r'C:\Users\dev\.ssh\id_deploy',
+          'privateKey': unencryptedTestKey,
+        }),
+      ];
+
+      final resolved = resolveHostAuth(host, keys: keys);
+      expect(resolved.identityFileId, 'key-fp');
+      expect(resolved.allowKeyAuth, isTrue);
+
+      final pairs = await loadHostIdentities(resolved.effectiveHost, keys);
+      expect(pairs, hasLength(1));
+      expect(pairs!.single.type, 'ssh-ed25519');
+    });
+  });
+
+  group('loadHostIdentities key diagnostics', () {
+    test('explains desktop reference-only keys with empty privateKey', () {
+      final host = HostProfile({
+        'id': 'host-ref',
+        'hostname': '192.0.2.40',
+        'username': 'ubuntu',
+        'authMethod': 'key',
+        'identityFileId': 'key-ref',
+      });
+      final keys = [
+        SshKeyProfile({
+          'id': 'key-ref',
+          'label': 'Mac ~/.ssh/id_ed25519',
+          'source': 'reference',
+          'privateKey': '',
+        }),
+      ];
+
+      expect(
+        () => loadHostIdentities(host, keys, requireKey: true),
+        throwsA(
+          isA<SshKeyException>().having(
+            (e) => e.message,
+            'message',
+            contains('桌面端本地文件引用'),
+          ),
+        ),
+      );
+    });
+
+    test('explains empty non-reference private keys', () {
+      final host = HostProfile({
+        'id': 'host-empty',
+        'hostname': '192.0.2.41',
+        'username': 'ubuntu',
+        'identityFileId': 'key-empty',
+      });
+      final keys = [
+        SshKeyProfile({
+          'id': 'key-empty',
+          'label': 'Broken Key',
+          'privateKey': '   ',
+        }),
+      ];
+
+      expect(
+        () => loadHostIdentities(host, keys),
+        throwsA(
+          isA<SshKeyException>().having(
+            (e) => e.message,
+            'message',
+            contains('内容为空'),
+          ),
+        ),
+      );
+    });
+
+    test('explains enc:v1: encrypted credential placeholder', () {
+      final host = HostProfile({
+        'id': 'host-enc',
+        'hostname': '192.0.2.42',
+        'username': 'ubuntu',
+        'identityFileId': 'key-enc',
+      });
+      final keys = [
+        SshKeyProfile({
+          'id': 'key-enc',
+          'label': 'Encrypted Placeholder',
+          'privateKey': 'enc:v1:djEwAAAAAAAAAAAAAAAAAAAA',
+        }),
+      ];
+
+      expect(
+        () => loadHostIdentities(host, keys),
+        throwsA(
+          isA<SshKeyException>().having(
+            (e) => e.message,
+            'message',
+            contains('桌面端加密占位符'),
+          ),
+        ),
+      );
+    });
+
+    test('reports missing bound key or identityFilePaths when requireKey=true',
+        () {
+      final missingKeyHost = HostProfile({
+        'id': 'host-missing-id',
+        'hostname': '192.0.2.43',
+        'username': 'ubuntu',
+        'authMethod': 'key',
+        'identityFileId': 'nonexistent',
+      });
+      expect(
+        () => loadHostIdentities(missingKeyHost, const [], requireKey: true),
+        throwsA(
+          isA<SshKeyException>().having(
+            (e) => e.message,
+            'message',
+            contains('找不到关联的 SSH 私钥'),
+          ),
+        ),
+      );
+
+      final pathOnlyHost = HostProfile({
+        'id': 'host-paths-only',
+        'hostname': '192.0.2.44',
+        'username': 'ubuntu',
+        'authMethod': 'key',
+        'identityFilePaths': const ['/home/user/.ssh/id_rsa'],
+      });
+      expect(
+        () => loadHostIdentities(pathOnlyHost, const [], requireKey: true),
+        throwsA(
+          isA<SshKeyException>().having(
+            (e) => e.message,
+            'message',
+            contains('本地路径私钥'),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('HostEditor desktop identity editing', () {
+    testWidgets(
+        'preserves identityId on label-only edit and clears it on credential edit',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      final host = HostProfile({
+        'id': 'host-edit',
+        'label': 'Prod Box',
+        'hostname': '192.0.2.60',
+        'username': 'root',
+        'authMethod': 'password',
+        'identityId': 'ident-1',
+      });
+      final vault = VaultData(
+        hosts: [host],
+        keys: [
+          SshKeyProfile({
+            'id': 'key-desktop',
+            'label': 'Desktop Key',
+            'privateKey': unencryptedTestKey,
+          }),
+          SshKeyProfile({
+            'id': 'key-local',
+            'label': 'Mobile Key',
+            'privateKey': unencryptedTestKey,
+          }),
+        ],
+        snippets: const [],
+        customGroups: const [],
+        extras: {
+          'identities': [
+            {
+              'id': 'ident-1',
+              'label': 'Ops Identity',
+              'username': 'ops',
+              'authMethod': 'key',
+              'keyId': 'key-desktop',
+            },
+          ],
+        },
+      );
+
+      HostProfile? savedLabelOnly;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            vaultRepositoryProvider.overrideWithValue(repository),
+            vaultControllerProvider.overrideWith(
+              (ref) => _SeededVaultController(repository, vault),
+            ),
+          ],
+          child: PrismAppScope(
+            liquidGlassMode: 'none',
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () async {
+                    savedLabelOnly =
+                        await Navigator.of(context).push<HostProfile>(
+                      MaterialPageRoute(
+                        builder: (_) => HostEditor(host: host),
+                      ),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Label-only edit preserves identityId.
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('ops'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Prod Box'),
+        'Prod Box Renamed',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      expect(savedLabelOnly, isNotNull);
+      expect(savedLabelOnly!.label, 'Prod Box Renamed');
+      expect(savedLabelOnly!.data['identityId'], 'ident-1');
+
+      // Credential edit (picking Mobile Key) clears identityId & sets authPolicyVersion=1.
+      HostProfile? savedCredentialEdit;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            vaultRepositoryProvider.overrideWithValue(repository),
+            vaultControllerProvider.overrideWith(
+              (ref) => _SeededVaultController(repository, vault),
+            ),
+          ],
+          child: PrismAppScope(
+            liquidGlassMode: 'none',
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () async {
+                    savedCredentialEdit =
+                        await Navigator.of(context).push<HostProfile>(
+                      MaterialPageRoute(
+                        builder: (_) => HostEditor(host: host),
+                      ),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final keyDropdown = find.text('Desktop Key');
+      await tester.scrollUntilVisible(
+        keyDropdown,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(keyDropdown, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mobile Key').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      expect(savedCredentialEdit, isNotNull);
+      expect(savedCredentialEdit!.data.containsKey('identityId'), isFalse);
+      expect(savedCredentialEdit!.identityFileId, 'key-local');
+      expect(savedCredentialEdit!.data['authPolicyVersion'], 1);
+      expect(savedCredentialEdit!.username, 'ops');
+    });
   });
 
   group('VaultRepository identity and group secret hydration', () {
@@ -301,4 +627,10 @@ void main() {
       expect(loadedGroups.single['telnetPassword'], 'telnet-secret');
     });
   });
+}
+
+class _SeededVaultController extends VaultController {
+  _SeededVaultController(super.repository, VaultData initial) {
+    state = VaultState(data: initial, loading: false);
+  }
 }

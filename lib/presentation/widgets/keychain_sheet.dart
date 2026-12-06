@@ -48,11 +48,19 @@ class KeychainSheet extends ConsumerWidget {
                 separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (_, index) {
                   final key = keys[index];
+                  final baseType =
+                      key.data['type']?.toString() ?? 'OpenSSH / PEM';
+                  final missingMaterial = key.privateKey.trim().isEmpty;
+                  final isReference = key.data['source'] == 'reference';
                   return ListTile(
                     leading: const CircleAvatar(child: Icon(Icons.key)),
                     title: LText(key.label),
                     subtitle: LText(
-                      key.data['type']?.toString() ?? 'OpenSSH / PEM',
+                      missingMaterial
+                          ? (isReference
+                              ? '$baseType · 仅桌面引用（无私钥内容）'
+                              : '$baseType · 私钥内容为空')
+                          : baseType,
                     ),
                     trailing: IconButton(
                       onPressed: () async {

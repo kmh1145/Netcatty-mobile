@@ -7,6 +7,7 @@ import '../../application/session_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../infrastructure/ssh/host_auth_resolver.dart';
 import '../../application/home_navigation.dart';
 import '../../application/host_sorting.dart';
 import '../widgets/empty_state.dart';
@@ -521,8 +522,15 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       orElse: () => host,
     );
     if (!mounted) return null;
+    final resolved = resolveHostAuth(
+      host,
+      identities: vaultIdentitiesOf(vault),
+      groupConfigs: vaultGroupConfigsOf(vault),
+      proxyProfiles: vault.proxyProfiles,
+      keys: vault.keys,
+    );
     final key = vault.keys.cast<SshKeyProfile?>().firstWhere(
-          (value) => value?.id == host.identityFileId,
+          (value) => value?.id == resolved.identityFileId,
           orElse: () => null,
         );
     final jumps = host.hostChainIds
@@ -552,7 +560,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                 icon: Icons.link,
                 label: '连接地址',
                 value:
-                    '${host.protocol.name.toUpperCase()}  ${host.username}@${host.hostname}:${host.port}',
+                    '${host.protocol.name.toUpperCase()}  ${resolved.username}@${host.hostname}:${resolved.effectiveHost.port}',
               ),
               if (host.systemInfo != null)
                 _DetailRow(
@@ -570,8 +578,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                 icon: Icons.key_outlined,
                 label: '认证',
                 value: key == null
-                    ? (host.password?.isNotEmpty == true ? '密码' : '自动 / 交互式')
-                    : '私钥 · ${key.label}',
+                    ? (resolved.password?.isNotEmpty == true
+                        ? '密码'
+                        : '自动 / 交互式')
+                    : (key.privateKey.trim().isEmpty
+                        ? '私钥 · ${key.label}（无私钥内容）'
+                        : '私钥 · ${key.label}'),
               ),
               if (jumps.isNotEmpty)
                 _DetailRow(
@@ -633,8 +645,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     String algorithm,
     String fingerprint,
   ) async {
-    final vault = ref.read(vaultControllerProvider).data;
-    if (vault == null) return false;
+    final vault = await ref.read(vaultControllerProvider.notifier).ready();
+    if (!mounted) return false;
     final entries = (vault.extras['knownHosts'] as List? ?? const [])
         .whereType<Map>()
         .map((value) => Map<String, dynamic>.from(value))

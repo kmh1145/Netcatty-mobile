@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../infrastructure/ssh/host_auth_resolver.dart';
 import 'apple_controls.dart';
 import 'keychain_sheet.dart';
 
@@ -44,17 +45,56 @@ class _HostEditorState extends ConsumerState<HostEditor> {
   bool obscurePassword = true;
   bool obscureProxyPassword = true;
   bool pinned = false;
+  bool _hadIdentityId = false;
+  late final String _initialUsername;
+  late final HostAuthMethod _initialAuthMethod;
+  late final String _initialPassword;
+  String? _initialIdentityFileId;
 
   @override
   void initState() {
     super.initState();
     final host = widget.host;
+    final vault = ref.read(vaultControllerProvider).data;
+    final resolved = host != null && vault != null
+        ? resolveHostAuth(
+            host,
+            identities: vaultIdentitiesOf(vault),
+            groupConfigs: vaultGroupConfigsOf(vault),
+            proxyProfiles: vault.proxyProfiles,
+            keys: vault.keys,
+          )
+        : null;
+    final rawIdentityId = host?.data['identityId']?.toString().trim() ?? '';
+    _hadIdentityId = rawIdentityId.isNotEmpty;
+    final initialUsernameText = resolved != null &&
+            (_hadIdentityId ||
+                (host?.username.trim().isEmpty ?? true) ||
+                host?.username == 'root')
+        ? (resolved.username.isNotEmpty
+            ? resolved.username
+            : (host?.username ?? ''))
+        : (host?.username ?? '');
+    final initialPasswordText = resolved?.password ?? host?.password ?? '';
+    final initialKeyId = resolved?.identityFileId ?? host?.identityFileId;
+    final resolvedAuthName = resolved == null
+        ? null
+        : (!resolved.allowKeyAuth
+            ? 'password'
+            : (!resolved.allowPasswordAuth ? 'key' : null));
+    final effectiveAuthMethod = resolvedAuthName != null
+        ? HostAuthMethod.values.firstWhere(
+            (value) => value.name == resolvedAuthName,
+            orElse: () => host?.authMethod ?? HostAuthMethod.auto,
+          )
+        : (host?.authMethod ?? HostAuthMethod.auto);
+
     final proxy = host?.proxyConfig;
     label = TextEditingController(text: host?.label);
     hostname = TextEditingController(text: host?.hostname);
-    username = TextEditingController(text: host?.username);
+    username = TextEditingController(text: initialUsernameText);
     port = TextEditingController(text: (host?.port ?? 22).toString());
-    password = TextEditingController(text: host?.password);
+    password = TextEditingController(text: initialPasswordText);
     group = TextEditingController(text: host?.group);
     tags = TextEditingController(text: host?.tags.join(', '));
     startupCommand = TextEditingController(text: host?.startupCommand);
@@ -77,8 +117,12 @@ class _HostEditorState extends ConsumerState<HostEditor> {
           .toString(),
     );
     protocol = host?.protocol ?? HostProtocol.ssh;
-    authMethod = host?.authMethod ?? HostAuthMethod.auto;
-    identityFileId = host?.identityFileId;
+    authMethod = effectiveAuthMethod;
+    identityFileId = initialKeyId;
+    _initialUsername = username.text.trim();
+    _initialAuthMethod = authMethod;
+    _initialPassword = password.text.trim();
+    _initialIdentityFileId = identityFileId;
     jumpHostIds = [...?host?.hostChainIds];
     proxyType = proxy?.type ?? ProxyType.http;
     proxyMode = host?.proxyProfileId?.isNotEmpty == true
@@ -128,6 +172,12 @@ class _HostEditorState extends ConsumerState<HostEditor> {
         !keys.any((value) => value.id == identityFileId)) {
       identityFileId = null;
     }
+    final selectedKey = identityFileId == null
+        ? null
+        : keys.cast<SshKeyProfile?>().firstWhere(
+              (value) => value?.id == identityFileId,
+              orElse: () => null,
+            );
     if (proxyMode.startsWith('profile:') &&
         !profiles.any((value) => 'profile:${value.id}' == proxyMode)) {
       proxyMode = 'none';
@@ -292,6 +342,14 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                   child: LText(
                     '私钥认证需要选择或导入私钥。',
                     style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                ),
+              if (selectedKey != null && selectedKey.privateKey.trim().isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: LText(
+                    '该私钥不含私钥内容（可能为桌面端本地文件引用），请在「SSH 密钥」中重新导入',
+                    style: TextStyle(color: Colors.orangeAccent, fontSize: 12),
                   ),
                 ),
               _section('跳板机'),
@@ -546,14 +604,29 @@ class _HostEditorState extends ConsumerState<HostEditor> {
           hostname: hostname.text.trim(),
           username: username.text.trim(),
         );
+    final editedUsername = username.text.trim();
+    final editedPassword = password.text.trim();
+    final editedGroup = group.text.trim();
+    final credentialsChanged = editedUsername != _initialUsername ||
+        authMethod != _initialAuthMethod ||
+        editedPassword != _initialPassword ||
+        identityFileId != _initialIdentityFileId;
+    final currentVault = ref.read(vaultControllerProvider).data;
+    final groupHasIdentity = editedGroup.isNotEmpty &&
+        currentVault != null &&
+        ((resolveGroupDefaults(
+              editedGroup,
+              vaultGroupConfigsOf(currentVault),
+            )['identityId']
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
+            false));
     final data = Map<String, dynamic>.from(base.data)
       ..['label'] = label.text.trim()
       ..['hostname'] = hostname.text.trim()
-      ..['username'] = username.text.trim()
       ..['port'] = int.parse(port.text)
       ..['protocol'] = protocol.name
-      ..['authMethod'] = authMethod.name
-      ..['savePassword'] = true
       ..['pinned'] = pinned
       ..['tags'] = tags.text
           .split(RegExp(r'[,，]'))
@@ -565,9 +638,20 @@ class _HostEditorState extends ConsumerState<HostEditor> {
       ..['sshTcpConnectTimeoutSeconds'] =
           int.tryParse(connectTimeout.text) ?? 15
       ..['sshAuthReadyTimeoutSeconds'] = int.tryParse(authTimeout.text) ?? 30;
-    _setOrRemove(data, 'password', password.text.trim());
-    _setOrRemove(data, 'group', group.text.trim());
-    _setOrRemove(data, 'identityFileId', identityFileId);
+    if (!_hadIdentityId || credentialsChanged) {
+      data['username'] = editedUsername;
+      data['authMethod'] = authMethod.name;
+      data['savePassword'] = true;
+      data['authPolicyVersion'] = 1;
+      if (groupHasIdentity) {
+        data['identityId'] = '';
+      } else {
+        data.remove('identityId');
+      }
+      _setOrRemove(data, 'password', editedPassword);
+      _setOrRemove(data, 'identityFileId', identityFileId);
+    }
+    _setOrRemove(data, 'group', editedGroup);
     _setOrRemove(data, 'startupCommand', startupCommand.text.trim());
     if (jumpHostIds.isEmpty) {
       data.remove('hostChain');

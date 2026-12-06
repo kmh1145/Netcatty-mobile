@@ -1,4 +1,17 @@
 const englishTranslations = <String, String>{
+  '私钥为桌面端加密占位符，移动端无法解密；请在桌面端重新同步或在移动端重新导入':
+      'Private key is a desktop encrypted placeholder and cannot be decrypted on mobile; resync from desktop or re-import the key on mobile',
+  '找不到关联的 SSH 私钥，请在主机设置中重新选择或导入私钥':
+      'Associated SSH private key not found; reselect or import the key in host settings',
+  '该主机使用桌面端本地路径私钥，移动端无法读取；请在「SSH 密钥」中导入私钥后绑定':
+      'This host uses a desktop local key file path that mobile cannot read; import the private key in SSH Keys and bind it',
+  '当前主机已设为私钥认证，但未绑定可用私钥，请在主机设置中选择或导入私钥':
+      'Key authentication is enabled for this host, but no usable private key is bound; select or import one in host settings',
+  '找不到关联的身份凭据，请重新同步云端保险库或在主机设置中重新配置认证':
+      'Associated identity credential not found; resync the cloud vault or reconfigure authentication in host settings',
+  '该私钥不含私钥内容（可能为桌面端本地文件引用），请在「SSH 密钥」中重新导入':
+      'This key has no private key material (possibly a desktop file reference); re-import it in SSH Keys',
+  '(未填用户名)': '(no username)',
   '分屏偏好': 'Split-screen preference',
   '单击终端分屏按钮时默认使用的布局；长按分屏按钮可随时选择':
       'Default layout when tapping the terminal split button; long-press it to choose anytime',
@@ -833,6 +846,23 @@ const englishReplacements = <(String, String)>[
     '暂不支持 PKCS#8 私钥，请执行 ssh-keygen -p -f <私钥文件> 转换为 OpenSSH 格式后重新导入',
     'PKCS#8 keys are not supported. Run ssh-keygen -p -f <key file> to convert it to OpenSSH format, then import it again'
   ),
+  (' · 仅桌面引用（无私钥内容）', ' · Desktop reference only (no private key)'),
+  (' · 私钥内容为空', ' · Private key is empty'),
+  ('（无私钥内容）', ' (no private key)'),
+  (
+    '内容为空，请在「SSH 密钥」中重新导入',
+    ' has no private key content; re-import it in SSH Keys'
+  ),
+  (
+    '为桌面端本地文件引用，不含私钥内容；请在桌面端改为导入私钥，或在移动端重新导入',
+    ' is a desktop local file reference with no private key content; import the key on desktop or re-import on mobile'
+  ),
+  ('服务器拒绝了认证（用户 ', 'Server rejected authentication (user '),
+  ('，已尝试私钥', ', tried private key '),
+  ('，未发送可用私钥', ', no usable private key sent'),
+  ('且未配置密码', ' and no password configured'),
+  ('「', '"'),
+  ('」', '"'),
   (
     '私钥内容无法识别，请重新导入私钥文件',
     'The private key could not be read. Import the key file again'
