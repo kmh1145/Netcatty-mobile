@@ -620,6 +620,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onChanged: (value) =>
                           _setAppearance(() => sftpSyntaxHighlight = value),
                     ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const LText(
+                            '分屏偏好',
+                            style: TextStyle(fontSize: 16),
+                          ),
+                          const SizedBox(height: 4),
+                          LText(
+                            '单击终端分屏按钮时默认使用的布局；长按分屏按钮可随时选择',
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                          ),
+                          const SizedBox(height: 10),
+                          AppleSegmentedControl<String>(
+                            key: const ValueKey('terminal-split-direction'),
+                            segments: const [
+                              (
+                                'topBottom',
+                                '上下分屏',
+                              ),
+                              (
+                                'leftRight',
+                                '左右分屏',
+                              ),
+                            ],
+                            value: ref
+                                .watch(settingsControllerProvider)
+                                .terminalSplitDirection,
+                            onChanged: (value) => ref
+                                .read(settingsControllerProvider.notifier)
+                                .updateTerminalSplitDirection(value),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),

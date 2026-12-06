@@ -1,4 +1,11 @@
 const englishTranslations = <String, String>{
+  '分屏偏好': 'Split-screen preference',
+  '单击终端分屏按钮时默认使用的布局；长按分屏按钮可随时选择':
+      'Default layout when tapping the terminal split button; long-press it to choose anytime',
+  '上下分屏': 'Top / Bottom split',
+  '左右分屏': 'Left / Right split',
+  '退出分屏': 'Exit split screen',
+  '选择终端服务器': 'Select terminal server',
   '底栏样式': 'Navigation bar style',
   '悬浮': 'Floating',
   '固定': 'Docked',

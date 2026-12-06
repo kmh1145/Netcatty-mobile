@@ -26,6 +26,7 @@ const supportedCustomBackgroundAlignments = <String>{
 const supportedCustomBackgroundScopes = <String>{'global', 'terminal'};
 const supportedTabAnimations = <String>{'fade', 'slide'};
 const supportedLiquidGlassModes = <String>{'none', 'standard', 'ultra'};
+const supportedTerminalSplitDirections = <String>{'topBottom', 'leftRight'};
 
 class TerminalCustomKey {
   const TerminalCustomKey({
@@ -63,6 +64,7 @@ class AppSettings {
     this.terminalSecureKeyboard = false,
     this.terminalTapToKeyboard = true,
     this.terminalImeSuggestions = true,
+    this.terminalSplitDirection = 'topBottom',
     this.hostTapConnects = true,
     this.liveActivityEnabled = true,
     this.liveActivityShowCommand = true,
@@ -139,6 +141,9 @@ class AppSettings {
       terminalSecureKeyboard: json['terminalSecureKeyboard'] == true,
       terminalTapToKeyboard: json['terminalTapToKeyboard'] != false,
       terminalImeSuggestions: json['terminalImeSuggestions'] != false,
+      terminalSplitDirection: _terminalSplitDirection(
+        json['terminalSplitDirection']?.toString(),
+      ),
       hostTapConnects: json['hostTapConnects'] != false,
       liveActivityEnabled: json['liveActivityEnabled'] != false,
       liveActivityShowCommand: json['liveActivityShowCommand'] != false,
@@ -201,6 +206,10 @@ class AppSettings {
   /// upstream xterm behaviour (reset after every key).
   final bool terminalImeSuggestions;
 
+  /// Preferred split layout when tapping the terminal split action button:
+  /// 'topBottom' or 'leftRight'.
+  final String terminalSplitDirection;
+
   /// Tapping a host connects right away; long press opens its details
   /// (Termius style). When false, tapping opens the details.
   final bool hostTapConnects;
@@ -259,6 +268,7 @@ class AppSettings {
     bool? terminalSecureKeyboard,
     bool? terminalTapToKeyboard,
     bool? terminalImeSuggestions,
+    String? terminalSplitDirection,
     bool? hostTapConnects,
     bool? liveActivityEnabled,
     bool? liveActivityShowCommand,
@@ -297,6 +307,8 @@ class AppSettings {
             terminalTapToKeyboard ?? this.terminalTapToKeyboard,
         terminalImeSuggestions:
             terminalImeSuggestions ?? this.terminalImeSuggestions,
+        terminalSplitDirection:
+            terminalSplitDirection ?? this.terminalSplitDirection,
         hostTapConnects: hostTapConnects ?? this.hostTapConnects,
         liveActivityEnabled: liveActivityEnabled ?? this.liveActivityEnabled,
         liveActivityShowCommand:
@@ -340,6 +352,7 @@ class AppSettings {
         'terminalSecureKeyboard': terminalSecureKeyboard,
         'terminalTapToKeyboard': terminalTapToKeyboard,
         'terminalImeSuggestions': terminalImeSuggestions,
+        'terminalSplitDirection': terminalSplitDirection,
         'hostTapConnects': hostTapConnects,
         'liveActivityEnabled': liveActivityEnabled,
         'liveActivityShowCommand': liveActivityShowCommand,
@@ -381,6 +394,9 @@ class AppSettings {
 
   static String _liquidGlassMode(String? value) =>
       supportedLiquidGlassModes.contains(value) ? value! : 'none';
+
+  static String _terminalSplitDirection(String? value) =>
+      supportedTerminalSplitDirections.contains(value) ? value! : 'topBottom';
 
   static String _aiReasoningEffort(String? value) =>
       supportedAiReasoningEfforts.contains(value)

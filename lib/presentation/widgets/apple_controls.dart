@@ -61,6 +61,53 @@ class AppleMenuEntry<T> {
   final Key? key;
 }
 
+Rect _anchorRectOf(BuildContext context) {
+  final renderBox = context.findRenderObject() as RenderBox?;
+  if (renderBox == null || !renderBox.attached || !renderBox.hasSize) {
+    return Rect.zero;
+  }
+  final navigatorBox =
+      Navigator.of(context).context.findRenderObject() as RenderBox?;
+  final origin = renderBox.localToGlobal(Offset.zero, ancestor: navigatorBox);
+  return origin & renderBox.size;
+}
+
+/// Presents an anchored FlClash / iOS 27 spring-morphed popup menu at
+/// [anchorContext].
+Future<T?> showApplePopupMenu<T>({
+  required BuildContext anchorContext,
+  required List<AppleMenuEntry<T>> items,
+  prism.PopupPlacement placement = prism.PopupPlacement.overAnchorEnd,
+  double minWidth = 176,
+  double maxWidth = 280,
+}) async {
+  if (items.isEmpty) return null;
+
+  final callerTheme = Theme.of(anchorContext);
+  final prismScheme = prismThemeFromMaterial(callerTheme).colorScheme;
+  final glassEnabled = prism.LiquidGlassScope.of(anchorContext);
+  final surfaceColor =
+      prism.SurfaceLevel.floatingOf(prismScheme).colorOf(prismScheme);
+
+  return Navigator.of(anchorContext).push<T>(
+    prism.AnchoredPopupRoute<T>(
+      anchorOf: () =>
+          anchorContext.mounted ? _anchorRectOf(anchorContext) : null,
+      placement: placement,
+      barrierLabel: localized('关闭'),
+      sourceColor: glassEnabled ? Colors.transparent : surfaceColor,
+      builder: (routeContext) => _ApplePopupSurface<T>(
+        callerTheme: callerTheme,
+        glassEnabled: glassEnabled,
+        items: items,
+        minWidth: minWidth,
+        maxWidth: maxWidth,
+        onPicked: (value) => Navigator.of(routeContext).pop<T>(value),
+      ),
+    ),
+  );
+}
+
 /// FlClash / iOS 27 anchored spring-morphed popup menu.
 ///
 /// Uses [prism.AnchoredPopupRoute] for the droplet-like anchored expansion
@@ -94,43 +141,14 @@ class ApplePopupMenuButton<T> extends StatelessWidget {
   final double minWidth;
   final double maxWidth;
 
-  Rect _anchorOf(BuildContext context) {
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.attached || !renderBox.hasSize) {
-      return Rect.zero;
-    }
-    final navigatorBox =
-        Navigator.of(context).context.findRenderObject() as RenderBox?;
-    final origin = renderBox.localToGlobal(Offset.zero, ancestor: navigatorBox);
-    return origin & renderBox.size;
-  }
-
   Future<void> _open(BuildContext anchorContext) async {
     if (!enabled) return;
-    final items = itemBuilder(anchorContext);
-    if (items.isEmpty) return;
-
-    final callerTheme = Theme.of(anchorContext);
-    final prismScheme = prismThemeFromMaterial(callerTheme).colorScheme;
-    final glassEnabled = prism.LiquidGlassScope.of(anchorContext);
-    final surfaceColor =
-        prism.SurfaceLevel.floatingOf(prismScheme).colorOf(prismScheme);
-
-    final selected = await Navigator.of(anchorContext).push<T>(
-      prism.AnchoredPopupRoute<T>(
-        anchorOf: () => anchorContext.mounted ? _anchorOf(anchorContext) : null,
-        placement: placement,
-        barrierLabel: localized('关闭'),
-        sourceColor: glassEnabled ? Colors.transparent : surfaceColor,
-        builder: (routeContext) => _ApplePopupSurface<T>(
-          callerTheme: callerTheme,
-          glassEnabled: glassEnabled,
-          items: items,
-          minWidth: minWidth,
-          maxWidth: maxWidth,
-          onPicked: (value) => Navigator.of(routeContext).pop<T>(value),
-        ),
-      ),
+    final selected = await showApplePopupMenu<T>(
+      anchorContext: anchorContext,
+      items: itemBuilder(anchorContext),
+      placement: placement,
+      minWidth: minWidth,
+      maxWidth: maxWidth,
     );
     if (selected != null) {
       onSelected?.call(selected);
