@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../domain/models/host.dart';
+import '../infrastructure/ssh/host_auth_resolver.dart';
 import '../infrastructure/ssh/ssh_service.dart';
 import '../infrastructure/ssh/server_monitor_service.dart';
 import '../infrastructure/ssh/shell_command_capture.dart';
@@ -155,6 +156,8 @@ class SessionController extends StateNotifier<SessionState> {
         hosts: vault.hosts,
         keys: vault.keys,
         proxyProfiles: vault.proxyProfiles,
+        identities: vaultIdentitiesOf(vault),
+        groupConfigs: vaultGroupConfigsOf(vault),
         verifyHostKey: verifyHostKey,
         keyboardInteractive: keyboardInteractive,
         requestPassphrase: requestPassphrase,
@@ -253,6 +256,8 @@ class SessionController extends StateNotifier<SessionState> {
             hosts: vault.hosts,
             keys: vault.keys,
             proxyProfiles: vault.proxyProfiles,
+            identities: vaultIdentitiesOf(vault),
+            groupConfigs: vaultGroupConfigsOf(vault),
             verifyHostKey: old.verifyHostKey,
             keyboardInteractive: old.keyboardInteractive,
             terminal: old.terminal,

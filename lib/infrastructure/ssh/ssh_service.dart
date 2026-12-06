@@ -8,6 +8,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../domain/models/host.dart';
 import '../../domain/models/server_stats.dart';
+import 'host_auth_resolver.dart';
 import 'server_monitor_service.dart';
 import 'server_network_service.dart';
 import 'server_process_service.dart';
@@ -170,6 +171,8 @@ class SshService {
     required List<SshKeyProfile> keys,
     required List<ProxyProfile> proxyProfiles,
     required HostKeyVerifier verifyHostKey,
+    List<Map<String, dynamic>> identities = const [],
+    List<Map<String, dynamic>> groupConfigs = const [],
     KeyboardInteractiveHandler? keyboardInteractive,
     KeyPassphraseHandler? requestPassphrase,
     Terminal? terminal,
@@ -178,32 +181,48 @@ class SshService {
     final pending = _PendingConnection();
     _pendingConnections[sessionId] = pending;
     try {
-      if (host.protocol == HostProtocol.telnet) {
+      final resolvedTarget = resolveHostAuth(
+        host,
+        identities: identities,
+        groupConfigs: groupConfigs,
+        proxyProfiles: proxyProfiles,
+      );
+      final targetHost = resolvedTarget.effectiveHost;
+      if (targetHost.protocol == HostProtocol.telnet) {
         return await _connectTelnet(
           sessionId,
-          host,
+          targetHost,
           verifyHostKey,
           keyboardInteractive,
           terminal,
           pending,
         );
       }
-      if (host.protocol == HostProtocol.mosh) {
+      if (targetHost.protocol == HostProtocol.mosh) {
         throw UnsupportedError('Mosh 需要平台原生 UDP 运行时，当前版本尚未启用。');
       }
 
-      final chain = _resolveHostChain(host, hosts);
-      final route = [...chain, host];
+      final chain = _resolveHostChain(targetHost, hosts);
+      final resolvedChain = [
+        for (final jump in chain)
+          resolveHostAuth(
+            jump,
+            identities: identities,
+            groupConfigs: groupConfigs,
+            proxyProfiles: proxyProfiles,
+          ),
+      ];
+      final resolvedRoute = [...resolvedChain, resolvedTarget];
       // Unlock keys before opening any socket: a passphrase prompt must not
       // race the server's authentication timeout.
-      final identities = <List<SSHKeyPair>?>[];
-      for (final current in route) {
-        identities.add(
-          current.authMethod == HostAuthMethod.password
+      final keyPairs = <List<SSHKeyPair>?>[];
+      for (final current in resolvedRoute) {
+        keyPairs.add(
+          !current.allowKeyAuth
               ? null
               : await pending.waitFor(
                   loadHostIdentities(
-                    current,
+                    current.effectiveHost,
                     keys,
                     requestPassphrase: requestPassphrase,
                     passphraseCache: _keyPassphrases,
@@ -214,8 +233,9 @@ class SshService {
       final clients = <SSHClient>[];
       SSHSocket? transport;
       try {
-        for (var index = 0; index < route.length; index++) {
-          final current = route[index];
+        for (var index = 0; index < resolvedRoute.length; index++) {
+          final resolvedCurrent = resolvedRoute[index];
+          final current = resolvedCurrent.effectiveHost;
           final activeTransport = transport ??
               await pending.waitFor<SSHSocket>(
                 _openTransport(
@@ -230,16 +250,16 @@ class SshService {
           pending.throwIfCancelled();
           final client = _createClient(
             activeTransport,
-            current,
-            identities[index],
+            resolvedCurrent,
+            keyPairs[index],
             verifyHostKey,
             keyboardInteractive,
           );
           clients.add(client);
           pending.clients.add(client);
           pending.throwIfCancelled();
-          if (index < route.length - 1) {
-            final next = route[index + 1];
+          if (index < resolvedRoute.length - 1) {
+            final next = resolvedRoute[index + 1].effectiveHost;
             transport = await pending.waitFor<SSHForwardChannel>(
               client.forwardLocal(bareHostname(next.hostname), next.port),
               onCancelled: (socket) => socket.destroy(),
@@ -253,7 +273,7 @@ class SshService {
           client.shell(
             pty: const SSHPtyConfig(
                 type: 'xterm-256color', width: 80, height: 24),
-            environment: _environment(host),
+            environment: _environment(targetHost),
           ),
           onCancelled: (value) => value.close(),
         );
@@ -275,7 +295,7 @@ class SshService {
         const Utf8Decoder(allowMalformed: true)
             .bind(session.stderr)
             .listen(output.write);
-        final startup = host.startupCommand;
+        final startup = targetHost.startupCommand;
         if (startup != null && startup.isNotEmpty) {
           session.write(Uint8List.fromList(utf8.encode('$startup\n')));
         }
@@ -304,20 +324,20 @@ class SshService {
 
   SSHClient _createClient(
     SSHSocket socket,
-    HostProfile host,
+    ResolvedHostAuth resolved,
     List<SSHKeyPair>? identities,
     HostKeyVerifier verifyHostKey,
     KeyboardInteractiveHandler? keyboardInteractive,
   ) {
+    final host = resolved.effectiveHost;
     return SSHClient(
       socket,
-      username: host.username,
-      identities:
-          host.authMethod == HostAuthMethod.password ? null : identities,
+      username: resolved.username,
+      identities: resolved.allowKeyAuth ? identities : null,
       onPasswordRequest:
-          host.authMethod == HostAuthMethod.key || host.password == null
+          !resolved.allowPasswordAuth || resolved.password == null
               ? null
-              : () => host.password,
+              : () => resolved.password,
       onUserInfoRequest: (request) async {
         if (keyboardInteractive != null) {
           return keyboardInteractive(
@@ -329,7 +349,7 @@ class SshService {
           );
         }
         return request.prompts
-            .map((prompt) => prompt.echo ? '' : (host.password ?? ''))
+            .map((prompt) => prompt.echo ? '' : (resolved.password ?? ''))
             .toList();
       },
       keepAliveInterval: Duration(

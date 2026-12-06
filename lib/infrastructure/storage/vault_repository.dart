@@ -11,6 +11,7 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/vault.dart';
 import 'background_image_service.dart';
 import '../ai/ai_workspace.dart';
+import '../ssh/host_auth_resolver.dart';
 
 final vaultRepositoryProvider = Provider<VaultRepository>(
   (ref) => throw StateError('VaultRepository has not been initialized'),
@@ -67,7 +68,12 @@ class VaultRepository {
   static bool _isVaultSecretKey(String key) =>
       key.startsWith('host.') ||
       key.startsWith('key.') ||
-      key.startsWith('proxy.');
+      key.startsWith('proxy.') ||
+      key.startsWith('identity.') ||
+      key.startsWith('group.');
+
+  static String _groupSecretPrefix(String path) =>
+      'group.${base64Url.encode(utf8.encode(path))}';
 
   static Future<VaultRepository> open({
     BackgroundImageService? backgroundImageService,
@@ -127,9 +133,13 @@ class VaultRepository {
 
   Future<VaultData> _loadVaultWithSecrets() async {
     final vault = _cachedVault ?? _readStoredVault();
+    final identities = vaultIdentitiesOf(vault);
+    final groupConfigs = vaultGroupConfigsOf(vault);
     final hasSecrets = vault.hosts.isNotEmpty ||
         vault.keys.isNotEmpty ||
-        vault.proxyProfiles.isNotEmpty;
+        vault.proxyProfiles.isNotEmpty ||
+        identities.isNotEmpty ||
+        groupConfigs.isNotEmpty;
     // One batched keychain query instead of one platform call per secret,
     // which made the first host tap noticeably slow on iOS. An empty vault
     // has nothing to hydrate and skips the keychain entirely.
@@ -144,6 +154,8 @@ class VaultRepository {
       ...vault.hosts.map((host) => _loadHostSecrets(host, read)),
       ...vault.keys.map((key) => _loadKeySecrets(key, read)),
       ...vault.proxyProfiles.map((profile) => _loadProxySecrets(profile, read)),
+      if (identities.isNotEmpty) _loadExtraIdentitiesSecrets(vault, read),
+      if (groupConfigs.isNotEmpty) _loadExtraGroupSecrets(vault, read),
     ]);
     // A metadata-only edit (for example a snippet mutation) may complete while
     // platform keychain reads are still in flight. Keep that newer snapshot;
@@ -220,6 +232,57 @@ class VaultRepository {
     }
   }
 
+  Future<void> _loadExtraIdentitiesSecrets(
+    VaultData vault,
+    Future<String?> Function(String key) read,
+  ) async {
+    final raw = vault.extras['identities'];
+    if (raw is! List) return;
+    final hydrated = <dynamic>[];
+    for (final item in raw) {
+      if (item is! Map) {
+        hydrated.add(item);
+        continue;
+      }
+      final copy = Map<String, dynamic>.from(item);
+      final id = copy['id']?.toString() ?? '';
+      if (id.isNotEmpty) {
+        final password = await read('identity.$id.password');
+        if (password != null) copy['password'] = password;
+      }
+      hydrated.add(copy);
+    }
+    vault.extras['identities'] = hydrated;
+  }
+
+  Future<void> _loadExtraGroupSecrets(
+    VaultData vault,
+    Future<String?> Function(String key) read,
+  ) async {
+    final raw = vault.extras['groupConfigs'];
+    if (raw is! List) return;
+    final hydrated = <dynamic>[];
+    for (final item in raw) {
+      if (item is! Map) {
+        hydrated.add(item);
+        continue;
+      }
+      final copy = Map<String, dynamic>.from(item);
+      final path = copy['path']?.toString() ?? '';
+      if (path.isNotEmpty) {
+        final prefix = _groupSecretPrefix(path);
+        final values = await Future.wait([
+          read('$prefix.password'),
+          read('$prefix.telnetPassword'),
+        ]);
+        if (values[0] != null) copy['password'] = values[0];
+        if (values[1] != null) copy['telnetPassword'] = values[1];
+      }
+      hydrated.add(copy);
+    }
+    vault.extras['groupConfigs'] = hydrated;
+  }
+
   Future<void> saveVault(VaultData vault, {bool remote = false}) async {
     final activeLoad = _vaultLoad;
     if (activeLoad != null) await activeLoad;
@@ -249,6 +312,28 @@ class VaultRepository {
         await _writeSecret('key.${key.id}.private', null);
         await _writeSecret('key.${key.id}.passphrase', null);
       }
+      final identityIds = vaultIdentitiesOf(vault)
+          .map((value) => value['id']?.toString() ?? '')
+          .where((value) => value.isNotEmpty)
+          .toSet();
+      for (final identity in vaultIdentitiesOf(previous)) {
+        final id = identity['id']?.toString() ?? '';
+        if (id.isNotEmpty && !identityIds.contains(id)) {
+          await _writeSecret('identity.$id.password', null);
+        }
+      }
+      final groupPaths = vaultGroupConfigsOf(vault)
+          .map((value) => value['path']?.toString() ?? '')
+          .where((value) => value.isNotEmpty)
+          .toSet();
+      for (final config in vaultGroupConfigsOf(previous)) {
+        final path = config['path']?.toString() ?? '';
+        if (path.isNotEmpty && !groupPaths.contains(path)) {
+          final prefix = _groupSecretPrefix(path);
+          await _writeSecret('$prefix.password', null);
+          await _writeSecret('$prefix.telnetPassword', null);
+        }
+      }
     }
     for (final host in vault.hosts) {
       await _writeSecret('host.${host.id}.password', host.password);
@@ -266,6 +351,29 @@ class VaultRepository {
     for (final profile in vault.proxyProfiles) {
       final config = profile.config;
       await _writeSecret('proxy.${profile.id}.password', config?.password);
+    }
+    for (final identity in vaultIdentitiesOf(vault)) {
+      final id = identity['id']?.toString() ?? '';
+      if (id.isNotEmpty) {
+        await _writeSecret(
+          'identity.$id.password',
+          identity['password']?.toString(),
+        );
+      }
+    }
+    for (final config in vaultGroupConfigsOf(vault)) {
+      final path = config['path']?.toString() ?? '';
+      if (path.isNotEmpty) {
+        final prefix = _groupSecretPrefix(path);
+        await _writeSecret(
+          '$prefix.password',
+          config['password']?.toString(),
+        );
+        await _writeSecret(
+          '$prefix.telnetPassword',
+          config['telnetPassword']?.toString(),
+        );
+      }
     }
     final sanitized = _withoutSecrets(vault);
     await _preferences.setString(_vaultKey, jsonEncode(sanitized.toJson()));
@@ -314,6 +422,28 @@ class VaultRepository {
             Map<String, dynamic>.from(profile.data['config'] as Map)
               ..remove('password');
       }
+    }
+    final rawIdentities = sanitized.extras['identities'];
+    if (rawIdentities is List) {
+      sanitized.extras['identities'] = [
+        for (final item in rawIdentities)
+          if (item is Map)
+            (Map<String, dynamic>.from(item)..remove('password'))
+          else
+            item,
+      ];
+    }
+    final rawGroupConfigs = sanitized.extras['groupConfigs'];
+    if (rawGroupConfigs is List) {
+      sanitized.extras['groupConfigs'] = [
+        for (final item in rawGroupConfigs)
+          if (item is Map)
+            (Map<String, dynamic>.from(item)
+              ..remove('password')
+              ..remove('telnetPassword'))
+          else
+            item,
+      ];
     }
     return sanitized;
   }
