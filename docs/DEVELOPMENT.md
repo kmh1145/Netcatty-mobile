@@ -4,15 +4,23 @@
 
 | 工具 | 建议版本 | 用途 |
 | --- | --- | --- |
-| Flutter | 3.44.4 | 与 GitHub Actions 保持一致 |
+| Flutter | 3.50.2 | 与 GitHub Actions 保持一致 |
 | Dart | Flutter 自带版本 | 格式化、分析、测试 |
-| JDK | 17 | Android Gradle 构建 |
+| JDK | 21+（CI 使用 25） | Android Gradle 构建；AGP 9.3 的 lint 在 JDK 17 上会崩溃 |
 | Android SDK | Flutter 当前稳定版支持的 SDK | APK/AAB 与真机调试 |
+| Android Gradle Plugin / Kotlin / Gradle | 9.3.1 / 2.4.20 / 9.5.0 | 与 Flutter 3.50.2 的模板一致，下限由 Flutter 的 Gradle 插件检查 |
 | Xcode | 16+ | iOS 构建，仅 macOS |
 | CocoaPods | 当前稳定版 | iOS Plugin 依赖 |
 | GitHub CLI | 当前稳定版 | PR、Actions Artifact 和 Release |
 
 优先使用仓库 CI 相同的 Flutter 版本。升级 Flutter、Gradle、Kotlin、Xcode 或依赖时应单独提交，并同时验证 Android 与 iOS。
+
+### Flutter 3.50 的注意事项
+
+- `package:flutter/material.dart` 与 `package:flutter/cupertino.dart` 已被弃用，官方迁移目标是独立的 `material_ui` / `cupertino_ui` 包。本项目暂不迁移：`dart fix` 能改写全部 import，但 `flutter_markdown_plus` 等依赖仍使用旧库，迁移后 `MarkdownStyleSheet.fromTheme(Theme.of(context))` 这类调用会因两边的 `ThemeData` 是不同的类而编译失败。因此 `analysis_options.yaml` 暂时屏蔽了 `deprecated_member_use`；升级 Flutter 前先注释掉这一行，查看期间积累的弃用项。
+- 最低 iOS 版本随 Flutter 提高到 15.0（`Runner` 的 `IPHONEOS_DEPLOYMENT_TARGET`），小组件扩展为 16.2。
+- AGP 9.3 的 lint 在 JDK 17 上会以 `NoSuchMethodError: List.removeLast()` 崩溃，Android 构建需要 JDK 21 及以上；CI 固定使用 Temurin 25。
+- `file_picker`、`package_info_plus`、`share_plus` 仍自行应用 Kotlin Gradle Plugin。Flutter 目前只告警，将来的版本会因此构建失败，届时需要先升级这些插件。
 
 Windows 工作区路径包含空格时，某些 Native Asset Hook 可能错误截断命令。遇到类似问题时，优先把仓库放到无空格路径，或用短盘符映射同一个工作区后重新执行 `flutter pub get`；不要修改源码来绕过本机路径问题。
 
@@ -135,6 +143,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `vault_model_test.dart` | Vault 字段、未知字段无损往返和模型迁移 |
 | `vault_loading_test.dart` | 保险库快照优先显示与后台敏感字段加载 |
 | `netcatty_crypto_test.dart` | 桌面端兼容加密向量与 AES-GCM 格式 |
+| `s3_sync_client_test.dart` | S3 不安全连接模式下流式响应的完整读取 |
 | `github_auth_service_test.dart` | Device Flow、轮询、重试、取消与网络错误 |
 | `update_check_service_test.dart` | GitHub Latest Release 解析、语义版本比较与网络错误 |
 | `vault_export_service_test.dart` | JSON 导出与取消路径 |
