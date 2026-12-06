@@ -17,6 +17,9 @@ dependencies:
   # packages/xterm2/VENDORED.md.
   xterm2:
     path: packages/xterm2
+  # Vendored prism_ui 0.1.3 (GPL-3.0), see packages/prism_ui/VENDORED.md.
+  prism_ui:
+    path: packages/prism_ui
   flutter_riverpod: ^2.6.1
   go_router: ^16.0.0
   flutter_secure_storage: ^9.2.4
