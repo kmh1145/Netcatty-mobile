@@ -26,6 +26,8 @@ class ProcessListScreen extends StatelessWidget {
         : session.host.label;
     return Scaffold(
       appBar: AppBar(
+        centerTitle: false,
+        titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
