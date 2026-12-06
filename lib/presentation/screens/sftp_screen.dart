@@ -16,6 +16,7 @@ import '../../application/home_navigation.dart';
 import '../../application/settings_controller.dart';
 import '../../infrastructure/ssh/android_document_tree_service.dart';
 import '../../infrastructure/ssh/sftp_service.dart';
+import '../widgets/apple_controls.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/sftp_editor.dart';
 import '../widgets/sftp_permissions_dialog.dart';
@@ -325,9 +326,9 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
       {bool resumePhoneCopy = false}) async {
     if (_transfer != null) return;
     if (selection.move) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
                   title: const LText('移动所选文件？'),
                   content: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text(
@@ -363,9 +364,9 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
           targetDirectory: path);
       if (!mounted) return;
       if (plan.relayReason != null) {
-        final accepted = await showDialog<bool>(
+        final accepted = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
                   title: const LText('改用手机中转？'),
                   content: SingleChildScrollView(
                       child: Column(

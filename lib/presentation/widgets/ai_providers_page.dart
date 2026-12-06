@@ -4,6 +4,7 @@ import '../localization/localized_widgets.dart';
 
 import '../../infrastructure/ai/ai_service.dart';
 import '../../infrastructure/ai/ai_workspace.dart';
+import 'apple_controls.dart';
 
 class AiProvidersPage extends StatefulWidget {
   const AiProvidersPage({super.key, required this.workspace});
@@ -56,10 +57,11 @@ class _AiProvidersPageState extends State<AiProvidersPage> {
   }
 
   Future<void> _delete(AiProviderProfile profile) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
                 title: const LText('删除服务商？'),
+                destructive: true,
                 content: Text(profile.name),
                 actions: [
                   TextButton(
@@ -218,12 +220,12 @@ class _ProviderEditorState extends State<_ProviderEditor> {
             keyboardType: TextInputType.multiline,
             decoration: LInputDecoration(labelText: '模型列表（每行一个）')),
         const SizedBox(height: 20),
-        SwitchListTile(
+        AppleSwitchListTile(
             title: const LText('发送 JSON 模式参数'),
             subtitle: const LText('默认关闭；仍会通过提示词请求结构化命令'),
             value: _json,
             onChanged: (v) => setState(() => _json = v)),
-        SwitchListTile(
+        AppleSwitchListTile(
             title: const LText('发送思考强度参数'),
             subtitle: const LText('不支持 reasoning_effort 的模型请关闭'),
             value: _reasoning,

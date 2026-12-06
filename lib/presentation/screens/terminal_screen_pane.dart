@@ -518,7 +518,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
     _copySnapshotOpen = true;
     final text = widget.session.terminal.buffer.getText();
     try {
-      await showModalBottomSheet<void>(
+      await showAppleBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,

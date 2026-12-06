@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netcatty_mobile/presentation/widgets/ai_markdown.dart';
+import 'package:netcatty_mobile/presentation/widgets/apple_controls.dart';
 
 void main() {
   testWidgets('inline code has rounded fill and wraps in narrow lists',
@@ -141,7 +142,7 @@ void main() {
     final markdown = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
     markdown.onTapLink!('unsafe', 'javascript:alert(1)', '');
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(AppleAlertDialog), findsNothing);
     markdown.onTapLink!('safe', 'https://example.org/docs', '');
     await tester.pumpAndSettle();
     expect(find.text('https://example.org/docs'), findsOneWidget);

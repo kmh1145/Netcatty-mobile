@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../infrastructure/ssh/server_network_service.dart';
 import '../localization/localized_widgets.dart';
+import 'apple_controls.dart';
 import 'process_widgets.dart' show formatProcessBytes;
 
 String formatRate(double bytesPerSecond) =>
@@ -190,11 +191,10 @@ Future<void> showNetworkGroup(
   NetworkGroup group, {
   required bool byPort,
 }) =>
-    showModalBottomSheet<void>(
+    showAppleBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (context) => _NetworkGroupSheet(
         monitor: monitor,
         groupKey: group.key,

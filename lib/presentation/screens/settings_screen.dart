@@ -28,6 +28,7 @@ import '../../infrastructure/update_check_service.dart';
 import '../theme.dart';
 import '../localization/localized_widgets.dart';
 import '../widgets/appearance_preview.dart';
+import '../widgets/apple_controls.dart';
 import '../widgets/keychain_sheet.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/ai_providers_page.dart';
@@ -305,7 +306,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _navRow(
               icon: Icons.key_outlined,
               title: 'SSH 密钥库',
-              onTap: () => showModalBottomSheet<void>(
+              onTap: () => showAppleBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: true,
@@ -369,27 +370,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    SegmentedButton<String>(
+                    AppleSegmentedControl<String>(
                       segments: const [
-                        ButtonSegment(
-                          value: 'dark',
-                          label: LText('深色'),
-                          icon: Icon(Icons.dark_mode_outlined),
-                        ),
-                        ButtonSegment(
-                          value: 'light',
-                          label: LText('浅色'),
-                          icon: Icon(Icons.light_mode_outlined),
-                        ),
-                        ButtonSegment(
-                          value: 'system',
-                          label: LText('系统'),
-                          icon: Icon(Icons.brightness_auto_outlined),
-                        ),
+                        ('dark', '深色'),
+                        ('light', '浅色'),
+                        ('system', '系统'),
                       ],
-                      selected: {themeMode},
-                      onSelectionChanged: (value) =>
-                          _setAppearance(() => themeMode = value.first),
+                      value: themeMode,
+                      onChanged: (value) =>
+                          _setAppearance(() => themeMode = value),
                     ),
                     const SizedBox(height: 12),
                     Builder(
@@ -415,7 +404,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         );
                       },
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('custom-background-switch'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('自定义背景'),
@@ -436,24 +425,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       },
                     ),
                     if (customBackgroundEnabled) ...[
-                      SegmentedButton<String>(
+                      AppleSegmentedControl<String>(
                         key: const ValueKey('custom-background-scope'),
-                        expandedInsets: EdgeInsets.zero,
                         segments: const [
-                          ButtonSegment(
-                            value: 'global',
-                            icon: Icon(Icons.layers_outlined),
-                            label: LText('全局背景'),
+                          (
+                            'global',
+                            '全局背景',
                           ),
-                          ButtonSegment(
-                            value: 'terminal',
-                            icon: Icon(Icons.terminal_outlined),
-                            label: LText('仅终端'),
+                          (
+                            'terminal',
+                            '仅终端',
                           ),
                         ],
-                        selected: {customBackgroundScope},
-                        onSelectionChanged: (value) => _setAppearance(
-                          () => customBackgroundScope = value.first,
+                        value: customBackgroundScope,
+                        onChanged: (value) => _setAppearance(
+                          () => customBackgroundScope = value,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -527,20 +513,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ],
                       ),
-                      DropdownButtonFormField<String>(
+                      AppleDropdownField<String>(
                         key: ValueKey(
                           'custom-background-alignment-$customBackgroundAlignment',
                         ),
-                        initialValue: customBackgroundAlignment,
-                        decoration: LInputDecoration(labelText: '背景对齐方式'),
+                        value: customBackgroundAlignment,
+                        labelText: '背景对齐方式',
                         items: [
                           for (final value
                               in supportedCustomBackgroundAlignments)
-                            DropdownMenuItem(
+                            AppleMenuEntry(
                               value: value,
-                              child: LText(
-                                _backgroundAlignmentLabel(value),
-                              ),
+                              label: _backgroundAlignmentLabel(value),
                             ),
                         ],
                         onChanged: (value) {
@@ -585,7 +569,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         LText(terminalFontSize.toStringAsFixed(0)),
                       ],
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const LText('系统安全键盘'),
                       subtitle: const LText(
@@ -596,7 +580,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ? null
                           : _setTerminalSecureKeyboard,
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('terminal-ime-suggestions'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('显示输入法联想词'),
@@ -614,7 +598,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               .read(settingsControllerProvider.notifier)
                               .updateTerminalImeSuggestions(value),
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('terminal-tap-to-keyboard'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('点击终端弹出键盘'),
@@ -628,7 +612,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .read(settingsControllerProvider.notifier)
                           .updateTerminalTapToKeyboard(value),
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const LText('SFTP 代码高亮'),
                       subtitle: const LText('编辑文件时显示语法颜色'),
@@ -647,7 +631,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Column(
                   children: [
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('host-tap-connects'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('点击主机直接连接'),
@@ -672,7 +656,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Column(
                   children: [
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-enabled'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('灵动岛显示连接'),
@@ -686,7 +670,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .read(settingsControllerProvider.notifier)
                           .updateLiveActivityEnabled(value),
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-command'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('灵动岛显示最近命令'),
@@ -704,7 +688,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               .updateLiveActivityShowCommand(value)
                           : null,
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-catty'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 后台提醒'),
@@ -716,7 +700,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .aiBackgroundAlerts,
                       onChanged: _setBackgroundAlerts,
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-catty-location'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 处理时用定位保持后台'),
@@ -761,28 +745,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    SegmentedButton<SyncProviderType>(
-                      expandedInsets: EdgeInsets.zero,
+                    AppleSegmentedControl<SyncProviderType>(
                       segments: const [
-                        ButtonSegment(
-                          value: SyncProviderType.webdav,
-                          label: _AdaptiveSyncProviderLabel('WebDAV'),
-                          icon: Icon(Icons.cloud_outlined),
-                        ),
-                        ButtonSegment(
-                          value: SyncProviderType.githubGist,
-                          label: _AdaptiveSyncProviderLabel('GitHub'),
-                          icon: Icon(Icons.code),
-                        ),
-                        ButtonSegment(
-                          value: SyncProviderType.s3,
-                          label: _AdaptiveSyncProviderLabel('S3'),
-                          icon: Icon(Icons.storage_outlined),
-                        ),
+                        (SyncProviderType.webdav, 'WebDAV'),
+                        (SyncProviderType.githubGist, 'GitHub'),
+                        (SyncProviderType.s3, 'S3'),
                       ],
-                      selected: {provider},
-                      onSelectionChanged: (value) => setState(() {
-                        provider = value.first;
+                      value: provider,
+                      onChanged: (value) => setState(() {
+                        provider = value;
                         _syncVersions = null;
                         _syncVersionsError = null;
                       }),
@@ -872,7 +843,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           hintText: 'netcatty/mobile',
                         ),
                       ),
-                      SwitchListTile(
+                      AppleSwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const LText('使用路径式访问'),
                         subtitle: const LText(
@@ -882,7 +853,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         onChanged: (value) =>
                             setState(() => s3ForcePathStyle = value),
                       ),
-                      SwitchListTile(
+                      AppleSwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const LText('允许不安全连接'),
                         subtitle: const LText(
@@ -953,7 +924,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('cloud-auto-sync'),
                       contentPadding: EdgeInsets.zero,
                       secondary: autoSyncState.syncing
@@ -1163,9 +1134,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _setApprovalMode(AiApprovalMode mode) async {
     if (mode == AiApprovalMode.auto) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
               icon: const Icon(Icons.bolt),
               title: const LText('切换到完全自动？'),
               content: const LText(
@@ -1328,7 +1299,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
         onChanged: (value) => _setAppearance(() => liquidGlassMode = value),
       ),
-      if (!floatingNavigationBar) _note('固定底栏使用不透明样式，液态玻璃仅在悬浮底栏生效'),
+      if (!floatingNavigationBar) _note('固定底栏保持不透明，液态玻璃仍会作用于按钮、菜单、弹窗与开关'),
     ];
   }
 
@@ -1718,7 +1689,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final auth = GitHubAuthService(client: ref.read(httpClientProvider));
       final authorization = await auth.start();
       if (!mounted) return;
-      final token = await showDialog<String>(
+      final token = await showAppleDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _GitHubDeviceFlowDialog(
@@ -1776,18 +1747,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _message(result.message);
     } on SyncShrinkException catch (error) {
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('确认大量删除'),
+        builder: (context) => AppleAlertDialog(
+          title: const LText('确认大量删除'),
+          destructive: true,
           content: Text('$error\n\n仅当你确认这些删除是本人操作时才继续。'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消')),
-            TextButton(
+                child: const LText('取消')),
+            FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认删除并同步')),
+                child: const LText('确认删除并同步')),
           ],
         ),
       );
@@ -1951,7 +1923,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _selectTheme(Brightness brightness) async {
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showAppleBottomSheet<String>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -2000,27 +1972,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ).showSnackBar(SnackBar(content: LText(value)));
     }
   }
-}
-
-class _AdaptiveSyncProviderLabel extends StatelessWidget {
-  const _AdaptiveSyncProviderLabel(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 48,
-        height: 24,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: LText(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.visible,
-          ),
-        ),
-      );
 }
 
 enum _SettingsSection {

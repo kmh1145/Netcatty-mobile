@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import 'apple_controls.dart';
 import 'keychain_sheet.dart';
 
 class HostEditor extends ConsumerStatefulWidget {
@@ -148,27 +149,15 @@ class _HostEditorState extends ConsumerState<HostEditor> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            SegmentedButton<HostProtocol>(
+            AppleSegmentedControl<HostProtocol>(
               segments: const [
-                ButtonSegment(
-                  value: HostProtocol.ssh,
-                  label: LText('SSH'),
-                  icon: Icon(Icons.lock_outline),
-                ),
-                ButtonSegment(
-                  value: HostProtocol.telnet,
-                  label: LText('Telnet'),
-                  icon: Icon(Icons.cable),
-                ),
-                ButtonSegment(
-                  value: HostProtocol.mosh,
-                  label: LText('Mosh'),
-                  icon: Icon(Icons.wifi_tethering),
-                ),
+                (HostProtocol.ssh, 'SSH'),
+                (HostProtocol.telnet, 'Telnet'),
+                (HostProtocol.mosh, 'Mosh'),
               ],
-              selected: {protocol},
-              onSelectionChanged: (value) => setState(() {
-                protocol = value.first;
+              value: protocol,
+              onChanged: (value) => setState(() {
+                protocol = value;
                 if (port.text == '22' || port.text == '23') {
                   port.text = protocol == HostProtocol.telnet ? '23' : '22';
                 }
@@ -221,7 +210,7 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                 labelText: '标签（逗号分隔）',
               ),
             ),
-            SwitchListTile(
+            AppleSwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const LText('置顶显示'),
               value: pinned,
@@ -229,21 +218,21 @@ class _HostEditorState extends ConsumerState<HostEditor> {
             ),
             if (protocol != HostProtocol.telnet) ...[
               _section('身份认证'),
-              DropdownButtonFormField<HostAuthMethod>(
-                initialValue: authMethod,
-                decoration: LInputDecoration(labelText: '认证方式'),
+              AppleDropdownField<HostAuthMethod>(
+                value: authMethod,
+                labelText: '认证方式',
                 items: const [
-                  DropdownMenuItem(
+                  AppleMenuEntry(
                     value: HostAuthMethod.auto,
-                    child: LText('自动（私钥 / 密码 / 交互式）'),
+                    label: '自动（私钥 / 密码 / 交互式）',
                   ),
-                  DropdownMenuItem(
+                  AppleMenuEntry(
                     value: HostAuthMethod.password,
-                    child: LText('密码'),
+                    label: '密码',
                   ),
-                  DropdownMenuItem(
+                  AppleMenuEntry(
                     value: HostAuthMethod.key,
-                    child: LText('私钥'),
+                    label: '私钥',
                   ),
                 ],
                 onChanged: (value) =>
@@ -269,18 +258,18 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: identityFileId,
-                      decoration: LInputDecoration(labelText: 'SSH 私钥'),
+                    child: AppleDropdownField<String>(
+                      value: identityFileId ?? '',
+                      labelText: 'SSH 私钥',
                       items: [
-                        const DropdownMenuItem(
+                        const AppleMenuEntry(
                           value: '',
-                          child: LText('不指定'),
+                          label: '不指定',
                         ),
                         for (final key in keys)
-                          DropdownMenuItem(
+                          AppleMenuEntry(
                             value: key.id,
-                            child: LText(key.label),
+                            label: key.label,
                           ),
                       ],
                       onChanged: (value) => setState(
@@ -346,16 +335,16 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                   },
                 ),
               if (availableHosts.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  decoration: LInputDecoration(
-                    labelText: '添加跳板机',
-                    prefixIcon: Icon(Icons.add_road),
-                  ),
+                AppleDropdownField<String>(
+                  value: null,
+                  labelText: '添加跳板机',
+                  hintText: '选择跳板机',
+                  prefixIcon: const Icon(Icons.add_road),
                   items: [
                     for (final value in availableHosts)
-                      DropdownMenuItem(
+                      AppleMenuEntry(
                         value: value.id,
-                        child: LText(value.label),
+                        label: value.label,
                       ),
                   ],
                   onChanged: (value) {
@@ -363,22 +352,22 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                   },
                 ),
               _section('代理'),
-              DropdownButtonFormField<String>(
-                initialValue: proxyMode,
-                decoration: LInputDecoration(labelText: '代理方式'),
+              AppleDropdownField<String>(
+                value: proxyMode,
+                labelText: '代理方式',
                 items: [
-                  const DropdownMenuItem(
+                  const AppleMenuEntry(
                     value: 'none',
-                    child: LText('不使用代理'),
+                    label: '不使用代理',
                   ),
-                  const DropdownMenuItem(
+                  const AppleMenuEntry(
                     value: 'custom',
-                    child: LText('自定义 HTTP / SOCKS5 代理'),
+                    label: '自定义 HTTP / SOCKS5 代理',
                   ),
                   for (final profile in profiles)
-                    DropdownMenuItem(
+                    AppleMenuEntry(
                       value: 'profile:${profile.id}',
-                      child: LText('已保存 · ${profile.label}'),
+                      label: '已保存 · ${profile.label}',
                     ),
                 ],
                 onChanged: (value) =>
@@ -386,17 +375,13 @@ class _HostEditorState extends ConsumerState<HostEditor> {
               ),
               if (proxyMode == 'custom') ...[
                 const SizedBox(height: 12),
-                SegmentedButton<ProxyType>(
+                AppleSegmentedControl<ProxyType>(
                   segments: const [
-                    ButtonSegment(value: ProxyType.http, label: LText('HTTP')),
-                    ButtonSegment(
-                      value: ProxyType.socks5,
-                      label: LText('SOCKS5'),
-                    ),
+                    (ProxyType.http, 'HTTP'),
+                    (ProxyType.socks5, 'SOCKS5'),
                   ],
-                  selected: {proxyType},
-                  onSelectionChanged: (value) =>
-                      setState(() => proxyType = value.first),
+                  value: proxyType,
+                  onChanged: (value) => setState(() => proxyType = value),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -531,7 +516,7 @@ class _HostEditorState extends ConsumerState<HostEditor> {
     return parsed == null || parsed < 1 || parsed > 65535 ? '端口无效' : null;
   }
 
-  Future<void> _openKeychain() => showModalBottomSheet<void>(
+  Future<void> _openKeychain() => showAppleBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,

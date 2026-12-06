@@ -9,8 +9,17 @@ const englishTranslations = <String, String>{
   '无': 'None',
   '标准': 'Standard',
   '极致': 'Ultra',
-  '固定底栏使用不透明样式，液态玻璃仅在悬浮底栏生效':
-      'Docked bar stays opaque; liquid glass only applies to the floating bar',
+  '固定底栏保持不透明，液态玻璃仍会作用于按钮、菜单、弹窗与开关':
+      'Docked bar stays opaque; liquid glass still applies to buttons, menus, dialogs, and switches',
+  '清空搜索': 'Clear search',
+  '对话框': 'Dialog',
+  '隐藏密码': 'Hide password',
+  '更多': 'More',
+  '无搜索结果': 'No search results',
+  '重置': 'Reset',
+  '收起': 'Show less',
+  '展开更多': 'Show more',
+  '显示密码': 'Show password',
   '点击底部胶囊可预览切换动画': 'Tap the mini bar to preview tab transitions',
   '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：开启下面的定位时在灵动岛提醒，否则发系统通知':
       'While the app is in the background, Catty tells you when it replies, fails or needs approval: in the Dynamic Island with the location option below, otherwise with a notification',

@@ -291,8 +291,8 @@ void main() {
         return <String, dynamic>{
           'appName': 'Netcatty',
           'packageName': 'app.netcatty.mobile',
-          'version': '1.5.0',
-          'buildNumber': '29',
+          'version': '1.6.0',
+          'buildNumber': '30',
         };
       }
       return null;

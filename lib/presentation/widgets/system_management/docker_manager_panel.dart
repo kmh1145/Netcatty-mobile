@@ -4,6 +4,7 @@ import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart
 import '../../../domain/models/system_management.dart';
 import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
+import '../apple_controls.dart';
 import 'docker_compose_panel.dart';
 import 'docker_image_badge.dart';
 import 'management_filter_chip.dart';
@@ -97,10 +98,10 @@ class _DockerManagerPanelState extends State<DockerManagerPanel>
   Future<String?> _requestSudoPassword(String message) async {
     final controller = TextEditingController();
     var obscure = true;
-    final result = await showDialog<String>(
+    final result = await showAppleDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AppleAlertDialog(
           icon: const Icon(Icons.lock_outline),
           title: const LText('需要 sudo 权限'),
           content: Column(
@@ -222,9 +223,9 @@ class _DockerManagerPanelState extends State<DockerManagerPanel>
 
   Future<void> _pullImage() async {
     final controller = TextEditingController();
-    final reference = await showDialog<String>(
+    final reference = await showAppleDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         title: const LText('拉取镜像'),
         content: TextField(
           controller: controller,
@@ -279,11 +280,12 @@ class _DockerManagerPanelState extends State<DockerManagerPanel>
     String message,
     String action,
   ) async =>
-      await showDialog<bool>(
+      await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
           icon: const Icon(Icons.warning_amber_outlined),
           title: LText(title),
+          destructive: true,
           content: LText(message),
           actions: [
             TextButton(

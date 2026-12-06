@@ -40,62 +40,61 @@ class HomeShell extends ConsumerWidget {
       index,
       terminalFullscreen || terminalPictureInPicture,
     );
-    final glassQuality = switch (settings.liquidGlassMode) {
-      'standard' => prism.LiquidGlassQuality.standard,
-      'ultra' => prism.LiquidGlassQuality.ultra,
-      _ => null,
-    };
-    final glassEnabled = settings.floatingNavigationBar && glassQuality != null;
-    return HomeBackScope(
-      child: prism.LiquidGlassScope(
-        enabled: glassEnabled,
-        quality: glassQuality ?? prism.LiquidGlassQuality.standard,
-        child: prism.LiquidGlassHost(
-          enabled: glassEnabled,
-          child: Scaffold(
-            // Pages scroll under the floating bar; the docked bar is opaque
-            // and the terminal keeps its own layout unless a global background
-            // image spans every tab.
-            extendBody: settings.floatingNavigationBar &&
-                (globalBackground || index != 1),
-            body: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Keep this slot even without a background: inserting it only on
-                // some tabs shifted the page stack to another child position, so
-                // Flutter rebuilt every page and the terminal lost its state.
-                if (customBackground)
-                  CustomBackgroundImage(settings: settings)
-                else
-                  const SizedBox.shrink(),
-                Theme(
-                  data: customBackground
-                      ? Theme.of(context).copyWith(
-                          scaffoldBackgroundColor: Colors.transparent,
-                          appBarTheme: Theme.of(context).appBarTheme.copyWith(
-                                backgroundColor: Colors.transparent,
-                              ),
-                        )
-                      : Theme.of(context),
-                  child: HomeTabStack(
-                    index: index,
-                    tabAnimation: settings.tabAnimation,
-                    children: _pages,
-                  ),
-                ),
-              ],
+    final glassQuality = PrismAppScope.qualityForMode(settings.liquidGlassMode);
+    final hasRootHost = PrismAppScope.hasRootHost(context);
+    final scaffold = Scaffold(
+      // Pages scroll under the floating bar; the docked bar is opaque
+      // and the terminal keeps its own layout unless a global background
+      // image spans every tab.
+      extendBody:
+          settings.floatingNavigationBar && (globalBackground || index != 1),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Keep this slot even without a background: inserting it only on
+          // some tabs shifted the page stack to another child position, so
+          // Flutter rebuilt every page and the terminal lost its state.
+          if (customBackground)
+            CustomBackgroundImage(settings: settings)
+          else
+            const SizedBox.shrink(),
+          Theme(
+            data: customBackground
+                ? Theme.of(context).copyWith(
+                    scaffoldBackgroundColor: Colors.transparent,
+                    appBarTheme: Theme.of(context).appBarTheme.copyWith(
+                          backgroundColor: Colors.transparent,
+                        ),
+                  )
+                : Theme.of(context),
+            child: HomeTabStack(
+              index: index,
+              tabAnimation: settings.tabAnimation,
+              children: _pages,
             ),
-            bottomNavigationBar: hideNavigation
-                ? null
-                : _navigationBar(
-                    context,
-                    ref,
-                    index,
-                    floating: settings.floatingNavigationBar,
-                  ),
           ),
-        ),
+        ],
       ),
+      bottomNavigationBar: hideNavigation
+          ? null
+          : _navigationBar(
+              context,
+              ref,
+              index,
+              floating: settings.floatingNavigationBar,
+            ),
+    );
+    return HomeBackScope(
+      child: hasRootHost
+          ? scaffold
+          : prism.LiquidGlassScope(
+              enabled: glassQuality != null,
+              quality: glassQuality ?? prism.LiquidGlassQuality.standard,
+              child: prism.LiquidGlassHost(
+                enabled: glassQuality != null,
+                child: scaffold,
+              ),
+            ),
     );
   }
 

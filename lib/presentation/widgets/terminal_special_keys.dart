@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../application/settings_controller.dart';
 import '../../domain/models/settings.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
+import 'apple_controls.dart';
 
 class TerminalSpecialKeys extends ConsumerStatefulWidget {
   const TerminalSpecialKeys({
@@ -357,7 +358,7 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
   ) async {
     final working = [...current];
     final custom = [...widget.customKeys];
-    final result = await showModalBottomSheet<_QuickKeySettingsResult>(
+    final result = await showAppleBottomSheet<_QuickKeySettingsResult>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -538,9 +539,9 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
   }) async {
     final label = TextEditingController(text: initial?.label);
     final value = TextEditingController(text: initial?.value);
-    return showDialog<TerminalCustomKey>(
+    return showAppleDialog<TerminalCustomKey>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         title: LText(initial == null ? '添加自定义快捷键' : '编辑自定义快捷键'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

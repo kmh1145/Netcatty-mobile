@@ -1,6 +1,9 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import 'prism_bridge.dart';
 
 /// Tint, rim and shadow shared by the "liquid glass" surfaces.
 class GlassStyle {
@@ -109,8 +112,8 @@ const _saturate = <double>[
   0, 0, 0, 1, 0,
 ];
 
-/// Round glass button for top bars.
-class GlassIconButton extends StatelessWidget {
+/// FlClash / iOS 27 circular floating glass button for top bars.
+class GlassIconButton extends StatefulWidget {
   const GlassIconButton({
     super.key,
     required this.icon,
@@ -125,27 +128,111 @@ class GlassIconButton extends StatelessWidget {
   final double size;
 
   @override
+  State<GlassIconButton> createState() => _GlassIconButtonState();
+}
+
+class _GlassIconButtonState extends State<GlassIconButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) {
+      setState(() => _pressed = value);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final button = PressScale(
-      child: GlassSurface(
-        borderRadius: BorderRadius.circular(size / 2),
-        child: SizedBox.square(
-          dimension: size,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onPressed,
-              child: IconTheme.merge(
-                data: const IconThemeData(size: 21),
-                child: Center(child: icon),
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final materialTheme = Theme.of(context);
+    final iconTheme = IconTheme.of(context);
+    final scheme = materialTheme.colorScheme;
+    final dark = materialTheme.brightness == Brightness.dark;
+    final interactive = widget.onPressed != null;
+
+    Widget button = PrismWidgetScope(
+      child: Builder(
+        builder: (context) {
+          final prismScheme = prism.Theme.of(context).colorScheme;
+          final glassEnabled = prism.LiquidGlassScope.of(context);
+          final fill =
+              prism.SurfaceLevel.floatingOf(prismScheme).colorOf(prismScheme);
+          final rim = dark
+              ? Colors.white.withValues(alpha: 0.14)
+              : Colors.black.withValues(alpha: 0.08);
+          final shadowColor =
+              Colors.black.withValues(alpha: dark ? 0.34 : 0.10);
+
+          final content = SizedBox.square(
+            dimension: widget.size,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: IconTheme(
+                data: iconTheme.copyWith(size: 21, color: scheme.onSurface),
+                child: Center(child: widget.icon),
               ),
             ),
-          ),
-        ),
+          );
+
+          final surface = glassEnabled
+              ? prism.LiquidGlass(
+                  style: prism.LiquidGlassStyle.regular(prismScheme),
+                  borderRadius: BorderRadius.circular(widget.size / 2),
+                  shadows: [
+                    BoxShadow(
+                      color: shadowColor,
+                      blurRadius: 16,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                  pressed: _pressed,
+                  child: content,
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _pressed
+                        ? Color.alphaBlend(
+                            scheme.onSurface
+                                .withValues(alpha: dark ? 0.08 : 0.05),
+                            fill,
+                          )
+                        : fill,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: rim, width: 0.75),
+                    boxShadow: [
+                      BoxShadow(
+                        color: shadowColor,
+                        blurRadius: 16,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(child: content),
+                );
+
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: interactive ? (_) => _setPressed(true) : null,
+            onPointerUp: interactive ? (_) => _setPressed(false) : null,
+            onPointerCancel: interactive ? (_) => _setPressed(false) : null,
+            child: prism.ElasticPress(
+              enabled: interactive && !disableAnimations,
+              child: surface,
+            ),
+          );
+        },
       ),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+
+    if (widget.tooltip != null) {
+      button = Tooltip(message: widget.tooltip!, child: button);
+    }
+    return Semantics(
+      button: interactive,
+      enabled: interactive,
+      label: widget.tooltip,
+      child: button,
+    );
   }
 }
 
@@ -169,15 +256,20 @@ class _PressScaleState extends State<PressScale> {
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-        onPointerDown: (_) => _set(true),
-        onPointerUp: (_) => _set(false),
-        onPointerCancel: (_) => _set(false),
-        child: AnimatedScale(
-          scale: _pressed ? widget.scale : 1,
-          duration: Duration(milliseconds: _pressed ? 90 : 220),
-          curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
-          child: widget.child,
-        ),
-      );
+  Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: !disableAnimations && _pressed ? widget.scale : 1,
+        duration: disableAnimations
+            ? Duration.zero
+            : Duration(milliseconds: _pressed ? 90 : 220),
+        curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
+        child: widget.child,
+      ),
+    );
+  }
 }

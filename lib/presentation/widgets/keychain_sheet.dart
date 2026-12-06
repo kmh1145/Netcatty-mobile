@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
 import '../../infrastructure/ssh/ssh_identity.dart';
+import 'apple_controls.dart';
 
 class KeychainSheet extends ConsumerWidget {
   const KeychainSheet({super.key});
@@ -95,9 +96,9 @@ class KeychainSheet extends ConsumerWidget {
     final label = TextEditingController(text: file.name);
     final passphrase = TextEditingController();
     if (!context.mounted) return;
-    final key = await showDialog<SshKeyProfile>(
+    final key = await showAppleDialog<SshKeyProfile>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         title: const LText('导入 SSH 私钥'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

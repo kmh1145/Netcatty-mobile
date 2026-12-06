@@ -16,6 +16,7 @@ import '../../infrastructure/ai/ai_agent.dart';
 import '../../infrastructure/ai/ai_service.dart';
 import '../widgets/ai_panel.dart';
 import '../widgets/ai_providers_page.dart';
+import '../widgets/apple_controls.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
 import '../../infrastructure/ssh/terminal_picture_in_picture_service.dart';
 import '../../infrastructure/storage/vault_repository.dart';
@@ -238,15 +239,18 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                 ),
                         ),
                         if (visibleSession != null)
-                          IconButton(
-                            key: const ValueKey(
-                              'terminal-performance-monitor',
+                          ApplePress(
+                            child: IconButton(
+                              key: const ValueKey(
+                                'terminal-performance-monitor',
+                              ),
+                              tooltip: localized('性能监控'),
+                              onPressed: visibleSession.isSsh
+                                  ? () =>
+                                      _openPerformanceMonitor(visibleSession)
+                                  : null,
+                              icon: const Icon(Icons.monitor_heart_outlined),
                             ),
-                            tooltip: localized('性能监控'),
-                            onPressed: visibleSession.isSsh
-                                ? () => _openPerformanceMonitor(visibleSession)
-                                : null,
-                            icon: const Icon(Icons.monitor_heart_outlined),
                           ),
                       ],
                     ),
@@ -357,7 +361,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                     onSend: ref.read(sessionControllerProvider.notifier).send,
                     onAi: () => _openAi(visibleSession),
                     onPortForward: visibleSession.isSsh
-                        ? () => showModalBottomSheet<void>(
+                        ? () => showAppleBottomSheet<void>(
                               context: context,
                               isScrollControlled: true,
                               builder: (_) =>
@@ -365,10 +369,11 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                             )
                         : null,
                     onSystemManagement: visibleSession.isSsh
-                        ? () => showModalBottomSheet<void>(
+                        ? () => showAppleBottomSheet<void>(
                               context: context,
                               useSafeArea: true,
                               isScrollControlled: true,
+                              showGrabHandle: false,
                               backgroundColor: Colors.transparent,
                               builder: (_) => SystemManagementSheet(
                                 session: visibleSession,
@@ -470,7 +475,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   }
 
   void _openPerformanceMonitor(ActiveTerminalSession session) {
-    showModalBottomSheet<void>(
+    showAppleBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -482,11 +487,12 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     int index,
     ActiveTerminalSession session,
   ) async {
-    final close = await showDialog<bool>(
+    final close = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             icon: const Icon(Icons.warning_amber_outlined),
             title: const LText('关闭 SSH 标签页？'),
+            destructive: true,
             content: LText(
               '将断开 ${session.host.label} '
               '(${session.host.username}@${session.host.hostname}) 的当前会话。',
@@ -568,10 +574,11 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
             .read(liveActivityControllerProvider)
             .requestNotificationPermission());
       }
-      await showModalBottomSheet<void>(
+      await showAppleBottomSheet<void>(
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
+        showGrabHandle: false,
         backgroundColor: Colors.transparent,
         enableDrag: false,
         builder: (context) => ResizableAiPanel(

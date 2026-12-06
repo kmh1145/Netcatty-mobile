@@ -157,8 +157,9 @@ Netcatty-mobile/
 | `widgets/glass.dart` | 通用玻璃表面与玻璃质感圆形按钮 |
 | `widgets/appearance_preview.dart` | 外观设置的迷你手机实时预览与选项缩略图 |
 | `widgets/navigation_glyphs.dart` | 底部导航栏的 5 个 24×24 描边图标定义 |
-| `widgets/prism_bridge.dart` | 将 Material 主题色映射至 `prism_ui` 主题系统 |
-| `widgets/context_menu.dart` | 长按上下文菜单 |
+| `widgets/prism_bridge.dart` | 将 Material 主题与本地化映射至 `prism_ui` 主题系统，提供应用级 `PrismAppScope` 液态玻璃宿主 |
+| `widgets/apple_controls.dart` | FlClash / iOS 27 风格的弹性按压、锚定弹出菜单、下拉选择器、超椭圆弹窗、开关、分段控件与底部弹窗封装 |
+| `widgets/context_menu.dart` | 长按上下文菜单（支持毛玻璃与超椭圆浮层） |
 | `widgets/ai_approval.dart` | Catty 权限模式的名称、说明和图标 |
 | `widgets/home_back_scope.dart` | 根路由上的系统返回键处理：关闭标签页内的子页面、退出全屏、回到上一个标签页、有会话时退到后台 |
 | `widgets/empty_state.dart` | 通用空状态 |

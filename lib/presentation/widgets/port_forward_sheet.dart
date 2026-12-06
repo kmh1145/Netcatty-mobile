@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/port_forward_controller.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
+import 'apple_controls.dart';
 
 class PortForwardSheet extends ConsumerStatefulWidget {
   const PortForwardSheet({super.key, required this.session});
@@ -37,16 +38,13 @@ class _PortForwardSheetState extends ConsumerState<PortForwardSheet> {
           children: [
             LText('端口转发', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            SegmentedButton<ForwardKind>(
+            AppleSegmentedControl<ForwardKind>(
               segments: const [
-                ButtonSegment(value: ForwardKind.local, label: LText('本地转发')),
-                ButtonSegment(
-                  value: ForwardKind.dynamic,
-                  label: LText('SOCKS5'),
-                ),
+                (ForwardKind.local, '本地转发'),
+                (ForwardKind.dynamic, 'SOCKS5'),
               ],
-              selected: {kind},
-              onSelectionChanged: (value) => setState(() => kind = value.first),
+              value: kind,
+              onChanged: (value) => setState(() => kind = value),
             ),
             const SizedBox(height: 12),
             TextField(

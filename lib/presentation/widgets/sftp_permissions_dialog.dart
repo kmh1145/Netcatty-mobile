@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../infrastructure/ssh/sftp_service.dart';
 import '../localization/localized_widgets.dart';
+import 'apple_controls.dart';
 
 class SftpPermissionsDialog extends StatefulWidget {
   const SftpPermissionsDialog(
@@ -23,7 +24,7 @@ class _SftpPermissionsDialogState extends State<SftpPermissionsDialog> {
   @override
   Widget build(BuildContext context) {
     final title = localized('修改文件权限');
-    return AlertDialog(
+    return AppleAlertDialog(
       title: Text('$title：${widget.name}'),
       content: SingleChildScrollView(
           child: Form(

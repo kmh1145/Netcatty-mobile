@@ -6,6 +6,7 @@ import 'package:netcatty_mobile/application/home_navigation.dart';
 import 'package:netcatty_mobile/infrastructure/storage/vault_repository.dart';
 import 'package:netcatty_mobile/presentation/screens/settings_screen.dart';
 import 'package:netcatty_mobile/presentation/screens/terminal_screen.dart';
+import 'package:netcatty_mobile/presentation/widgets/apple_controls.dart';
 import 'package:netcatty_mobile/presentation/widgets/home_back_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -297,11 +298,11 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('settings-appearance')));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.byType(SegmentedButton<String>), findsOneWidget);
+      expect(find.byType(AppleSegmentedControl<String>), findsOneWidget);
 
       await pressBack(tester);
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(find.byType(AppleSegmentedControl<String>), findsNothing);
       expect(container.read(homeTabProvider), settingsTabIndex);
 
       // With the section closed, Back leaves the tab as on any other one.

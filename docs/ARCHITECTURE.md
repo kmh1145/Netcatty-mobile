@@ -249,7 +249,7 @@ AI 的使用方式、权限模式和隐私边界见 `AI_ASSISTANT.md`。实现�
 
 ## 主题与资源
 
-`presentation/theme.dart` 提供 8 套主题，各有浅色与深色，每套带 16 色终端配色（`TerminalPalette`）；`ThemeData` 按（亮度，ID）缓存。旧版本的主题 ID 回退到第一套。`HomeShell` 外层通过 `LiquidGlassScope` / `LiquidGlassHost` 与 `prism_ui` 片段着色器驱动悬浮胶囊底栏与液态玻璃效果（可切换「固定」不透明底栏及「无 / 标准 / 极致」玻璃质量，底栏子树通过 `prismThemeFromMaterial` 独立同步配色，避免覆盖页面内 Material 图标主题）。界面字体为 DM Sans 与 Lora（SIL OFL，许可文本通过 `LicenseRegistry` 展示），中文回退到系统字体。发行版图标位于 `assets/distro_png`，Docker 图标位于 `assets/docker`。主题颜色会同时影响应用组件、终端和 iOS PiP 文本帧。
+`presentation/theme.dart` 提供 8 套主题，各有浅色与深色，每套带 16 色终端配色（`TerminalPalette`）；`ThemeData` 按（亮度，ID）缓存。旧版本的主题 ID 回退到第一套。`NetcattyApp` 通过 `PrismAppScope` 在根 `Navigator` 外层挂载共享的 `LiquidGlassScope` / `LiquidGlassHost` 与 `prism_ui` 片段着色器（并借助 `PrismWidgetScope` 与 `prismThemeFromMaterial` 同步配色同时保留 Material 图标主题），统一驱动悬浮胶囊底栏及 `apple_controls.dart` 中的按钮、弹出列表、上下文菜单、超椭圆弹窗、开关与分段控件等交互组件（底栏可切换「固定」不透明样式，液态玻璃仍可作用于浮层与交互控件）。界面字体为 DM Sans 与 Lora（SIL OFL，许可文本通过 `LicenseRegistry` 展示），中文回退到系统字体。发行版图标位于 `assets/distro_png`，Docker 图标位于 `assets/docker`。主题颜色会同时影响应用组件、终端和 iOS PiP 文本帧。
 
 新增资源后必须：
 
