@@ -27,11 +27,13 @@ import '../../infrastructure/sync/github_auth_service.dart';
 import '../../infrastructure/update_check_service.dart';
 import '../theme.dart';
 import '../localization/localized_widgets.dart';
+import '../widgets/appearance_preview.dart';
 import '../widgets/keychain_sheet.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/ai_providers_page.dart';
 import '../widgets/github_manual_config.dart';
 import '../widgets/home_back_scope.dart';
+import '../widgets/prism_bridge.dart';
 import '../../infrastructure/ai/ai_agent_step.dart';
 import '../widgets/ai_approval.dart';
 
@@ -72,6 +74,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   var customBackgroundOpacity = 0.35;
   var customBackgroundAlignment = 'center';
   var customBackgroundScope = 'global';
+  var floatingNavigationBar = true;
+  var tabAnimation = 'fade';
+  var liquidGlassMode = 'none';
   var _persistedBackgroundPath = '';
   var _savingTerminalSecureKeyboard = false;
   var autoSyncEnabled = false;
@@ -155,6 +160,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     customBackgroundOpacity = settings.customBackgroundOpacity;
     customBackgroundAlignment = settings.customBackgroundAlignment;
     customBackgroundScope = settings.customBackgroundScope;
+    floatingNavigationBar = settings.floatingNavigationBar;
+    tabAnimation = settings.tabAnimation;
+    liquidGlassMode = settings.liquidGlassMode;
     _persistedBackgroundPath = settings.customBackgroundPath;
     language = settings.language;
     _githubUser =
@@ -353,6 +361,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) =>
       switch (section) {
         _SettingsSection.appearance => _page('外观', [
+            _appearanceLivePreviewCard(),
+            const SizedBox(height: 12),
             Card(
               margin: EdgeInsets.zero,
               child: Padding(
@@ -384,11 +394,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const SizedBox(height: 12),
                     Builder(
                       builder: (context) {
-                        final brightness = themeMode == 'light'
-                            ? Brightness.light
-                            : themeMode == 'dark'
-                                ? Brightness.dark
-                                : MediaQuery.platformBrightnessOf(context);
+                        final brightness = _effectiveBrightness(context);
                         final selected =
                             NetcattyTheme.resolve(brightness, uiThemeId);
                         return ListTile(
@@ -551,6 +557,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
             ),
+            ..._appearanceNavigationCards(),
             _note('外观设置会立即生效；移动端偏好不会覆盖桌面端专属布局字段'),
           ]),
         _SettingsSection.terminal => _page('终端与连接', [
@@ -1184,6 +1191,180 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         .update(current.copyWith(aiApprovalMode: mode.id));
   }
 
+  Brightness _effectiveBrightness(BuildContext context) => switch (themeMode) {
+        'light' => Brightness.light,
+        'dark' => Brightness.dark,
+        _ => MediaQuery.platformBrightnessOf(context),
+      };
+
+  Widget _appearanceLivePreviewCard() {
+    final brightness = _effectiveBrightness(context);
+    final previewScheme = prismThemeFromMaterial(
+      NetcattyTheme.build(brightness, uiThemeId),
+    ).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppearanceLivePreview(
+          colorScheme: previewScheme,
+          floatingNavigationBar: floatingNavigationBar,
+          tabAnimation: tabAnimation,
+          liquidGlassEnabled: liquidGlassMode != 'none',
+        ),
+        _note('点击底部胶囊可预览切换动画'),
+      ],
+    );
+  }
+
+  List<Widget> _appearanceNavigationCards() {
+    final brightness = _effectiveBrightness(context);
+    final previewScheme = prismThemeFromMaterial(
+      NetcattyTheme.build(brightness, uiThemeId),
+    ).colorScheme;
+    final glassActive = liquidGlassMode != 'none';
+    return [
+      _groupLabel('底栏样式'),
+      _appearanceChoiceCard<bool>(
+        key: const ValueKey('settings-navigation-bar-style'),
+        selected: floatingNavigationBar,
+        choices: [
+          (
+            value: true,
+            label: '悬浮',
+            key: const ValueKey('settings-nav-floating'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: glassActive,
+            ),
+          ),
+          (
+            value: false,
+            label: '固定',
+            key: const ValueKey('settings-nav-docked'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: false,
+            ),
+          ),
+        ],
+        onChanged: (value) =>
+            _setAppearance(() => floatingNavigationBar = value),
+      ),
+      _groupLabel('选项卡动画'),
+      _appearanceChoiceCard<String>(
+        key: const ValueKey('settings-tab-animation'),
+        selected: tabAnimation,
+        choices: [
+          (
+            value: 'fade',
+            label: '淡入',
+            key: const ValueKey('settings-tab-fade'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: floatingNavigationBar,
+              liquidGlass: glassActive,
+              selected: 1,
+              previous: 0,
+              progress: 0.55,
+              tabAnimation: 'fade',
+            ),
+          ),
+          (
+            value: 'slide',
+            label: '滑动',
+            key: const ValueKey('settings-tab-slide'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: floatingNavigationBar,
+              liquidGlass: glassActive,
+              selected: 1,
+              previous: 0,
+              progress: 0.55,
+              tabAnimation: 'slide',
+            ),
+          ),
+        ],
+        onChanged: (value) => _setAppearance(() => tabAnimation = value),
+      ),
+      _groupLabel('液态玻璃'),
+      _appearanceChoiceCard<String>(
+        key: const ValueKey('settings-liquid-glass'),
+        selected: liquidGlassMode,
+        choices: [
+          (
+            value: 'none',
+            label: '无',
+            key: const ValueKey('settings-glass-none'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: false,
+              selected: 1,
+            ),
+          ),
+          (
+            value: 'standard',
+            label: '标准',
+            key: const ValueKey('settings-glass-standard'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: true,
+              selected: 1,
+            ),
+          ),
+          (
+            value: 'ultra',
+            label: '极致',
+            key: const ValueKey('settings-glass-ultra'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: true,
+              selected: 1,
+            ),
+          ),
+        ],
+        onChanged: (value) => _setAppearance(() => liquidGlassMode = value),
+      ),
+      if (!floatingNavigationBar) _note('固定底栏使用不透明样式，液态玻璃仅在悬浮底栏生效'),
+    ];
+  }
+
+  Widget _appearanceChoiceCard<T>({
+    Key? key,
+    required T selected,
+    required List<({T value, String label, Key key, Widget screen})> choices,
+    required ValueChanged<T> onChanged,
+  }) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Card(
+      key: key,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var index = 0; index < choices.length; index++) ...[
+            if (index > 0) const Divider(indent: 68, height: 1),
+            ListTile(
+              key: choices[index].key,
+              minTileHeight: 54,
+              leading: ExcludeSemantics(
+                child: AppearanceOptionThumb(screen: choices[index].screen),
+              ),
+              title: LText(choices[index].label),
+              trailing: choices[index].value == selected
+                  ? Icon(Icons.check, size: 20, color: primary)
+                  : null,
+              onTap: () => onChanged(choices[index].value),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Appearance changes apply immediately, like iOS settings.
   void _setAppearance(VoidCallback change) {
     setState(change);
@@ -1733,6 +1914,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             customBackgroundOpacity: customBackgroundOpacity,
             customBackgroundAlignment: customBackgroundAlignment,
             customBackgroundScope: customBackgroundScope,
+            floatingNavigationBar: floatingNavigationBar,
+            tabAnimation: tabAnimation,
+            liquidGlassMode: liquidGlassMode,
             language: language,
           ),
         );

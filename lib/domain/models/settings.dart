@@ -24,6 +24,8 @@ const supportedCustomBackgroundAlignments = <String>{
   'bottomRight',
 };
 const supportedCustomBackgroundScopes = <String>{'global', 'terminal'};
+const supportedTabAnimations = <String>{'fade', 'slide'};
+const supportedLiquidGlassModes = <String>{'none', 'standard', 'ultra'};
 
 class TerminalCustomKey {
   const TerminalCustomKey({
@@ -70,6 +72,9 @@ class AppSettings {
     this.customBackgroundOpacity = 0.35,
     this.customBackgroundAlignment = 'center',
     this.customBackgroundScope = 'global',
+    this.floatingNavigationBar = true,
+    this.tabAnimation = 'fade',
+    this.liquidGlassMode = 'none',
     this.language = 'zh-CN',
     this.aiEndpoint = 'https://api.openai.com/v1',
     this.aiModel = defaultAiModel,
@@ -150,6 +155,9 @@ class AppSettings {
       customBackgroundScope: _customBackgroundScope(
         json['customBackgroundScope']?.toString(),
       ),
+      floatingNavigationBar: json['floatingNavigationBar'] != false,
+      tabAnimation: _tabAnimation(json['tabAnimation']?.toString()),
+      liquidGlassMode: _liquidGlassMode(json['liquidGlassMode']?.toString()),
       language: json['language']?.toString() ?? 'zh-CN',
       aiEndpoint: json['aiEndpoint']?.toString() ?? 'https://api.openai.com/v1',
       aiModel:
@@ -208,6 +216,15 @@ class AppSettings {
   final double customBackgroundOpacity;
   final String customBackgroundAlignment;
   final String customBackgroundScope;
+
+  /// Floating liquid-glass capsule dock (`true`) or opaque docked bar (`false`).
+  final bool floatingNavigationBar;
+
+  /// Home tab switch transition: 'fade' or 'slide'.
+  final String tabAnimation;
+
+  /// Liquid glass shader quality on the floating bar: 'none', 'standard' or 'ultra'.
+  final String liquidGlassMode;
   final String language;
   final String aiEndpoint;
   final String aiModel;
@@ -251,6 +268,9 @@ class AppSettings {
     double? customBackgroundOpacity,
     String? customBackgroundAlignment,
     String? customBackgroundScope,
+    bool? floatingNavigationBar,
+    String? tabAnimation,
+    String? liquidGlassMode,
     String? language,
     String? aiEndpoint,
     String? aiModel,
@@ -291,6 +311,10 @@ class AppSettings {
             customBackgroundAlignment ?? this.customBackgroundAlignment,
         customBackgroundScope:
             customBackgroundScope ?? this.customBackgroundScope,
+        floatingNavigationBar:
+            floatingNavigationBar ?? this.floatingNavigationBar,
+        tabAnimation: tabAnimation ?? this.tabAnimation,
+        liquidGlassMode: liquidGlassMode ?? this.liquidGlassMode,
         language: language ?? this.language,
         aiEndpoint: aiEndpoint ?? this.aiEndpoint,
         aiModel: aiModel ?? this.aiModel,
@@ -325,6 +349,9 @@ class AppSettings {
         'customBackgroundOpacity': customBackgroundOpacity,
         'customBackgroundAlignment': customBackgroundAlignment,
         'customBackgroundScope': customBackgroundScope,
+        'floatingNavigationBar': floatingNavigationBar,
+        'tabAnimation': tabAnimation,
+        'liquidGlassMode': liquidGlassMode,
         'language': language,
         'aiEndpoint': aiEndpoint,
         'aiModel': aiModel,
@@ -348,6 +375,12 @@ class AppSettings {
 
   static String _customBackgroundScope(String? value) =>
       supportedCustomBackgroundScopes.contains(value) ? value! : 'global';
+
+  static String _tabAnimation(String? value) =>
+      supportedTabAnimations.contains(value) ? value! : 'fade';
+
+  static String _liquidGlassMode(String? value) =>
+      supportedLiquidGlassModes.contains(value) ? value! : 'none';
 
   static String _aiReasoningEffort(String? value) =>
       supportedAiReasoningEfforts.contains(value)

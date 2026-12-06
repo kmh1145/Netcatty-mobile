@@ -38,7 +38,7 @@ flowchart LR
 
 `LiveActivityController`（`application/live_activity_controller.dart`）不是 StateNotifier：它监听会话与设置，把数据镜像到 iOS 实时活动（见下文）。`home_navigation.dart` 保存底部标签页、标签页历史和系统返回键的动作判定，以及 SFTP 跳转请求；`host_sorting.dart` 负责主机列表的名称、最近连接和手动排序。
 
-五个主页面是 `HomeShell` 里 `IndexedStack` 的标签页，不是独立路由，因此系统返回键由 `HomeBackScope`（`widgets/home_back_scope.dart`）在根路由上处理。压在它上面的页面和弹窗照常退出：
+五个主页面在 `HomeShell` 的 `HomeTabStack` 中固定挂载于各自槽位（支持「淡入」/「滑动」切换动画并尊重系统减少动画设置，静止时仅当前页启用 `TickerMode`），不是独立路由，因此系统返回键由 `HomeBackScope`（`widgets/home_back_scope.dart`）在根路由上处理。压在它上面的页面和弹窗照常退出：
 
 1. 标签页内的子页面：当前标签页在自己的嵌套 `Navigator` 里打开的页面（设置的分区页）先关闭，回到该标签页的首页。系统只询问根 Navigator，所以标签页把嵌套 Navigator 的 key 登记到 `nestedNavigators`，`HomeBackScope` 按当前标签页取用。
 2. 终端全屏或画中画：先退出全屏或停止画中画。
@@ -60,7 +60,7 @@ flowchart LR
 
 `HostProfile` 和 `VaultData` 保存原始 JSON Map，并通过 typed getter 读取移动端认识的字段。这个设计用于兼容桌面端和未来插件字段：反序列化后再序列化时，不能只重建已知字段，否则会丢失桌面端数据。
 
-普通 Vault 快照保存在 `SharedPreferences`，保存前由 `VaultRepository` 分离敏感值；密码、私钥、私钥口令、同步主密码、Provider Token 和 AI API Key 存入 `FlutterSecureStorage`：
+普通 Vault 快照保存在 `SharedPreferences`，保存前由 `VaultRepository` 分离敏感值；密码、私钥、私钥口令、桌面端同步 `identities` / `groupConfigs` 密码、同步主密码、Provider Token 和 AI API Key 存入 `FlutterSecureStorage`：
 
 - Android：Encrypted Shared Preferences / Keystore
 - iOS：Keychain，设备绑定的可访问级别
@@ -101,7 +101,7 @@ sequenceDiagram
 
 终端模拟器 `Terminal`、`TerminalView` 与 `CustomTextEdit` 来自仓库内 vendored 的 `packages/xterm2`（pub.dev 5.2.0 加一个默认关闭的输入法联想开关，见 `packages/xterm2/VENDORED.md`），不再从 pub.dev 解析。
 
-私钥由 `loadHostIdentities` 装配，并且在打开任何 Socket 之前完成，口令弹窗不会与服务器的认证超时竞争。未加密的私钥直接解析；加密私钥在未保存口令或口令错误时通过 `KeyPassphraseHandler` 询问用户（最多 5 次），用户输入的口令只缓存在本次进程的内存中。解密在后台 isolate 中执行。PKCS#8 和 PuTTY 私钥会被拒绝并给出转换提示，因为 dartssh2 只支持 OpenSSH、RSA 和 EC 三种 PEM。
+私钥由 `loadHostIdentities` 装配，并且在打开任何 Socket 之前完成，口令弹窗不会与服务器的认证超时竞争。连接前还会通过 `resolveHostAuth` 合并桌面端分组 `groupConfigs` 继承默认项与 `identities` 凭据（并兼容未带 `authPolicyVersion: 1` 的旧版 `authMethod: 'password'` 记录，在存在有效私钥时允许公钥认证）。未加密的私钥直接解析；加密私钥在未保存口令或口令错误时通过 `KeyPassphraseHandler` 询问用户（最多 5 次），用户输入的口令只缓存在本次进程的内存中。解密在后台 isolate 中执行。PKCS#8 和 PuTTY 私钥会被拒绝并给出转换提示，因为 dartssh2 只支持 OpenSSH、RSA 和 EC 三种 PEM。
 
 SSH 与 Telnet 输出用流式 `Utf8Decoder` 解码，跨包的多字节字符不再显示成替换符；Telnet 的协商命令由 `TelnetStreamFilter` 过滤。主机名里带方括号的 IPv6 字面量会被剥离，并在 HTTP CONNECT 和 SOCKS5 握手中按相应格式编码。`shell_command_capture.dart` 在按下回车时读取光标行的命令，只用于 iOS 实时活动。
 
@@ -249,7 +249,7 @@ AI 的使用方式、权限模式和隐私边界见 `AI_ASSISTANT.md`。实现�
 
 ## 主题与资源
 
-`presentation/theme.dart` 提供 8 套主题，各有浅色与深色，每套带 16 色终端配色（`TerminalPalette`）；`ThemeData` 按（亮度，ID）缓存。旧版本的主题 ID 回退到第一套。界面字体为 DM Sans 与 Lora（SIL OFL，许可文本通过 `LicenseRegistry` 展示），中文回退到系统字体。发行版图标位于 `assets/distro_png`，Docker 图标位于 `assets/docker`。主题颜色会同时影响应用组件、终端和 iOS PiP 文本帧。
+`presentation/theme.dart` 提供 8 套主题，各有浅色与深色，每套带 16 色终端配色（`TerminalPalette`）；`ThemeData` 按（亮度，ID）缓存。旧版本的主题 ID 回退到第一套。`HomeShell` 外层通过 `LiquidGlassScope` / `LiquidGlassHost` 与 `prism_ui` 片段着色器驱动悬浮胶囊底栏与液态玻璃效果（可切换「固定」不透明底栏及「无 / 标准 / 极致」玻璃质量，底栏子树通过 `prismThemeFromMaterial` 独立同步配色，避免覆盖页面内 Material 图标主题）。界面字体为 DM Sans 与 Lora（SIL OFL，许可文本通过 `LicenseRegistry` 展示），中文回退到系统字体。发行版图标位于 `assets/distro_png`，Docker 图标位于 `assets/docker`。主题颜色会同时影响应用组件、终端和 iOS PiP 文本帧。
 
 新增资源后必须：
 

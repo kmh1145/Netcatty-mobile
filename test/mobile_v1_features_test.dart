@@ -55,6 +55,9 @@ void main() {
     expect(settings.customBackgroundOpacity, 0.65);
     expect(settings.customBackgroundAlignment, 'bottomRight');
     expect(settings.customBackgroundScope, 'terminal');
+    expect(settings.floatingNavigationBar, isTrue);
+    expect(settings.tabAnimation, 'fade');
+    expect(settings.liquidGlassMode, 'none');
     expect(settings.language, 'en');
     expect(AppSettings.fromJson({'serverViewMode': 'invalid'}).serverViewMode,
         'grid');
@@ -63,7 +66,35 @@ void main() {
     expect(settings.toJson()['autoSyncEnabled'], isTrue);
     expect(settings.toJson()['customBackgroundPath'], '/app/background.jpg');
     expect(settings.toJson()['customBackgroundScope'], 'terminal');
+    expect(settings.toJson()['floatingNavigationBar'], isTrue);
+    expect(settings.toJson()['tabAnimation'], 'fade');
+    expect(settings.toJson()['liquidGlassMode'], 'none');
     expect(const AppSettings().autoSyncEnabled, isFalse);
+    expect(const AppSettings().floatingNavigationBar, isTrue);
+    expect(const AppSettings().tabAnimation, 'fade');
+    expect(const AppSettings().liquidGlassMode, 'none');
+
+    final customUi = AppSettings.fromJson({
+      'floatingNavigationBar': false,
+      'tabAnimation': 'slide',
+      'liquidGlassMode': 'ultra',
+    });
+    expect(customUi.floatingNavigationBar, isFalse);
+    expect(customUi.tabAnimation, 'slide');
+    expect(customUi.liquidGlassMode, 'ultra');
+    expect(customUi.toJson()['floatingNavigationBar'], isFalse);
+    expect(customUi.toJson()['tabAnimation'], 'slide');
+    expect(customUi.toJson()['liquidGlassMode'], 'ultra');
+    expect(
+      AppSettings.fromJson({
+        'tabAnimation': 'invalid',
+        'liquidGlassMode': 'invalid',
+      }),
+      predicate<AppSettings>(
+        (value) =>
+            value.tabAnimation == 'fade' && value.liquidGlassMode == 'none',
+      ),
+    );
     expect(
       AppSettings.fromJson({
         'customBackgroundOpacity': 5,

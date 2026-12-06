@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' show AnimatedGlyph;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../application/home_navigation.dart';
@@ -39,17 +40,24 @@ class HomeShell extends ConsumerWidget {
       index,
       terminalFullscreen || terminalPictureInPicture,
     );
+    final glassQuality = switch (settings.liquidGlassMode) {
+      'standard' => prism.LiquidGlassQuality.standard,
+      'ultra' => prism.LiquidGlassQuality.ultra,
+      _ => null,
+    };
+    final glassEnabled = settings.floatingNavigationBar && glassQuality != null;
     return HomeBackScope(
       child: prism.LiquidGlassScope(
-        enabled: true,
-        quality: prism.LiquidGlassQuality.ultra,
+        enabled: glassEnabled,
+        quality: glassQuality ?? prism.LiquidGlassQuality.standard,
         child: prism.LiquidGlassHost(
-          enabled: true,
+          enabled: glassEnabled,
           child: Scaffold(
-            // Pages scroll under the floating glass tab bar. The terminal keeps
-            // its own layout (it stops above the bar) unless a background image
-            // spans every tab.
-            extendBody: globalBackground || index != 1,
+            // Pages scroll under the floating bar; the docked bar is opaque
+            // and the terminal keeps its own layout unless a global background
+            // image spans every tab.
+            extendBody: settings.floatingNavigationBar &&
+                (globalBackground || index != 1),
             body: Stack(
               fit: StackFit.expand,
               children: [
@@ -69,20 +77,22 @@ class HomeShell extends ConsumerWidget {
                               ),
                         )
                       : Theme.of(context),
-                  // Hidden tabs stay alive but their animations pause (cursor
-                  // blink, spinners, progress), so they stop using frames.
-                  child: IndexedStack(
+                  child: HomeTabStack(
                     index: index,
-                    children: [
-                      for (var page = 0; page < _pages.length; page++)
-                        TickerMode(enabled: page == index, child: _pages[page]),
-                    ],
+                    tabAnimation: settings.tabAnimation,
+                    children: _pages,
                   ),
                 ),
               ],
             ),
-            bottomNavigationBar:
-                hideNavigation ? null : _navigationBar(context, ref, index),
+            bottomNavigationBar: hideNavigation
+                ? null
+                : _navigationBar(
+                    context,
+                    ref,
+                    index,
+                    floating: settings.floatingNavigationBar,
+                  ),
           ),
         ),
       ),
@@ -92,46 +102,177 @@ class HomeShell extends ConsumerWidget {
   Widget _navigationBar(
     BuildContext context,
     WidgetRef ref,
-    int selectedIndex,
-  ) =>
-      prism.Theme(
-        data: prismThemeFromMaterial(Theme.of(context)),
-        child: prism.BarItemPresence.held(
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: true,
-            removeBottom: false,
-            removeLeft: true,
-            removeRight: true,
-            child: prism.NavigationDock(
-              key: const ValueKey('home-navigation-bar'),
-              selectedIndex: selectedIndex,
-              onSelected: (value) =>
-                  ref.read(homeTabProvider.notifier).state = value,
-              destinations: [
-                prism.NavigationDockDestination(
-                  glyph: NavigationGlyphs.vault,
-                  label: localized('保险库'),
+    int selectedIndex, {
+    required bool floating,
+  }) {
+    final destinations = [
+      (glyph: NavigationGlyphs.vault, label: localized('保险库')),
+      (glyph: NavigationGlyphs.terminal, label: localized('终端')),
+      (glyph: NavigationGlyphs.files, label: localized('文件')),
+      (glyph: NavigationGlyphs.snippets, label: localized('片段')),
+      (glyph: NavigationGlyphs.settings, label: localized('设置')),
+    ];
+    void onSelected(int value) =>
+        ref.read(homeTabProvider.notifier).state = value;
+
+    return prism.Theme(
+      data: prismThemeFromMaterial(Theme.of(context)),
+      child: MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        removeBottom: false,
+        removeLeft: true,
+        removeRight: true,
+        child: floating
+            ? prism.BarItemPresence.held(
+                child: prism.NavigationDock(
+                  key: const ValueKey('home-navigation-bar'),
+                  selectedIndex: selectedIndex,
+                  onSelected: onSelected,
+                  destinations: [
+                    for (final item in destinations)
+                      prism.NavigationDockDestination(
+                        glyph: item.glyph,
+                        label: item.label,
+                      ),
+                  ],
                 ),
-                prism.NavigationDockDestination(
-                  glyph: NavigationGlyphs.terminal,
-                  label: localized('终端'),
-                ),
-                prism.NavigationDockDestination(
-                  glyph: NavigationGlyphs.files,
-                  label: localized('文件'),
-                ),
-                prism.NavigationDockDestination(
-                  glyph: NavigationGlyphs.snippets,
-                  label: localized('片段'),
-                ),
-                prism.NavigationDockDestination(
-                  glyph: NavigationGlyphs.settings,
-                  label: localized('设置'),
-                ),
-              ],
+              )
+            : prism.NavigationBar(
+                key: const ValueKey('home-navigation-bar'),
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onSelected,
+                destinations: [
+                  for (var i = 0; i < destinations.length; i++)
+                    prism.NavigationDestination(
+                      icon: AnimatedGlyph(
+                        glyph: destinations[i].glyph,
+                        filled: i == selectedIndex,
+                      ),
+                      label: destinations[i].label,
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Keeps every tab page mounted in a fixed slot so switching tabs or changing
+/// appearance settings never recreates terminal or nested-navigation state.
+class HomeTabStack extends StatefulWidget {
+  const HomeTabStack({
+    super.key,
+    required this.index,
+    required this.tabAnimation,
+    required this.children,
+  });
+
+  final int index;
+  final String tabAnimation;
+  final List<Widget> children;
+
+  @override
+  State<HomeTabStack> createState() => _HomeTabStackState();
+}
+
+class _HomeTabStackState extends State<HomeTabStack>
+    with SingleTickerProviderStateMixin {
+  static const _fadeDuration = Duration(milliseconds: 220);
+  static const _slideDuration = Duration(milliseconds: 300);
+
+  late int _current = widget.index;
+  int? _previous;
+  late final AnimationController _controller = AnimationController(vsync: this)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && _previous != null) {
+        setState(() => _previous = null);
+      }
+    });
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void didUpdateWidget(covariant HomeTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != _current) {
+      final disableAnimations = MediaQuery.disableAnimationsOf(context);
+      if (disableAnimations) {
+        _controller.stop();
+        _previous = null;
+        _current = widget.index;
+      } else {
+        final fade = widget.tabAnimation != 'slide';
+        _controller.duration = fade ? _fadeDuration : _slideDuration;
+        _curved.curve = fade ? Curves.easeOutCubic : Curves.easeOut;
+        _previous = _current;
+        _current = widget.index;
+        _controller.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (var i = 0; i < widget.children.length; i++)
+            _buildSlot(i, widget.children[i]),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSlot(int index, Widget child) {
+    final isCurrent = index == _current;
+    final isPrevious = index == _previous;
+    final visible = isCurrent || isPrevious;
+    return Offstage(
+      offstage: !visible,
+      child: TickerMode(
+        enabled: isCurrent,
+        child: ExcludeFocus(
+          excluding: !isCurrent,
+          child: IgnorePointer(
+            ignoring: !isCurrent,
+            child: AnimatedBuilder(
+              animation: _curved,
+              builder: (context, inner) {
+                var dx = 0.0;
+                var opacity = 1.0;
+                if (_previous != null && visible) {
+                  final t = _curved.value;
+                  if (widget.tabAnimation == 'slide') {
+                    final direction = _previous! > _current ? -1.0 : 1.0;
+                    dx = isCurrent ? direction * (1.0 - t) : -direction * t;
+                  } else {
+                    opacity = (isCurrent ? t : 1.0 - t).clamp(0.0, 1.0);
+                  }
+                }
+                return FractionalTranslation(
+                  translation: Offset(dx, 0),
+                  child: Opacity(
+                    opacity: opacity,
+                    child: inner,
+                  ),
+                );
+              },
+              child: child,
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }

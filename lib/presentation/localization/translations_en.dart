@@ -1,4 +1,17 @@
 const englishTranslations = <String, String>{
+  '底栏样式': 'Navigation bar style',
+  '悬浮': 'Floating',
+  '固定': 'Docked',
+  '选项卡动画': 'Tab animation',
+  '淡入': 'Fade',
+  '滑动': 'Slide',
+  '液态玻璃': 'Liquid glass',
+  '无': 'None',
+  '标准': 'Standard',
+  '极致': 'Ultra',
+  '固定底栏使用不透明样式，液态玻璃仅在悬浮底栏生效':
+      'Docked bar stays opaque; liquid glass only applies to the floating bar',
+  '点击底部胶囊可预览切换动画': 'Tap the mini bar to preview tab transitions',
   '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：开启下面的定位时在灵动岛提醒，否则发系统通知':
       'While the app is in the background, Catty tells you when it replies, fails or needs approval: in the Dynamic Island with the location option below, otherwise with a notification',
   'iOS 只允许用定位运行的 App 在后台更新灵动岛。开启后仅在 Catty 处理期间使用低精度定位，状态栏会显示定位图标；不记录、不上传位置':
