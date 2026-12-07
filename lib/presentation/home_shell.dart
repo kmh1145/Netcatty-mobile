@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/icons.dart' show AnimatedGlyph;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../application/app_update_controller.dart';
 import '../application/home_navigation.dart';
 import '../application/settings_controller.dart';
+import '../infrastructure/update_check_service.dart';
 import 'localization/localized_widgets.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sftp_screen.dart';
@@ -15,10 +19,16 @@ import 'widgets/custom_background.dart';
 import 'widgets/home_back_scope.dart';
 import 'widgets/navigation_glyphs.dart';
 import 'widgets/prism_bridge.dart';
+import 'widgets/update_prompt_dialog.dart';
 
-class HomeShell extends ConsumerWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
+  @override
+  ConsumerState<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<HomeShell> {
   static const _pages = [
     VaultScreen(),
     TerminalScreen(),
@@ -28,7 +38,75 @@ class HomeShell extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_checkStartupUpdate()),
+    );
+  }
+
+  Future<void> _checkStartupUpdate() async {
+    if (!mounted || ref.read(startupUpdateCheckTriggeredProvider)) {
+      return;
+    }
+    ref.read(startupUpdateCheckTriggeredProvider.notifier).state = true;
+    final settings = ref.read(settingsControllerProvider);
+    if (!settings.autoCheckUpdates) {
+      return;
+    }
+    late final UpdateCheckResult result;
+    try {
+      result = await ref.read(appUpdateSessionProvider).check(
+            loadVersion: () => ref.read(currentAppVersionProvider.future),
+            service: ref.read(updateCheckServiceProvider),
+          );
+    } on Object {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final latestSettings = ref.read(settingsControllerProvider);
+    if (!shouldPromptForUpdate(
+      result,
+      autoCheckUpdates: latestSettings.autoCheckUpdates,
+      skippedVersion: latestSettings.skippedUpdateVersion,
+    )) {
+      return;
+    }
+    final action = await showAppleUpdatePromptDialog(
+      context: context,
+      result: result,
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    switch (action) {
+      case UpdatePromptAction.skipVersion:
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .updateSkippedUpdateVersion(result.latestVersion);
+      case UpdatePromptAction.update:
+        var opened = false;
+        try {
+          opened = await ref.read(updateReleaseLauncherProvider)(
+            result.releaseUri,
+          );
+        } on Object {
+          opened = false;
+        }
+        if (!opened && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: LText('无法打开 GitHub Release 页面')),
+          );
+        }
+      case UpdatePromptAction.later:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final index = ref.watch(homeTabProvider);
     final terminalFullscreen = ref.watch(terminalFullscreenProvider);
     final terminalPictureInPicture =
@@ -79,7 +157,6 @@ class HomeShell extends ConsumerWidget {
           ? null
           : _navigationBar(
               context,
-              ref,
               index,
               floating: settings.floatingNavigationBar,
             ),
@@ -100,7 +177,6 @@ class HomeShell extends ConsumerWidget {
 
   Widget _navigationBar(
     BuildContext context,
-    WidgetRef ref,
     int selectedIndex, {
     required bool floating,
   }) {

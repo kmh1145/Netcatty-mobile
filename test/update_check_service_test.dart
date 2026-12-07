@@ -16,6 +16,7 @@ void main() {
             'tag_name': 'v1.2.2',
             'html_url':
                 'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.2.2',
+            'body': '  Bug fixes and improvements  ',
           }),
           200,
         );
@@ -32,6 +33,7 @@ void main() {
     expect(result.updateAvailable, isFalse);
     expect(result.isDevelopmentVersion, isFalse);
     expect(result.releaseUri.path, endsWith('/releases/tag/v1.2.2'));
+    expect(result.releaseNotes, 'Bug fixes and improvements');
   });
 
   test('newer GitHub release is reported as an available update', () async {
@@ -145,5 +147,104 @@ void main() {
       lessThan(0),
     );
     expect(compareReleaseVersions('1.2.2+4', '1.2.2+30'), 0);
+  });
+
+  test('shouldPromptForUpdate respects autoCheck and skipped version', () {
+    final newer = UpdateCheckResult(
+      currentVersion: '1.6.0',
+      latestVersion: '1.6.1',
+      releaseUri: UpdateCheckService.latestReleasePage,
+    );
+    final same = UpdateCheckResult(
+      currentVersion: '1.6.1',
+      latestVersion: '1.6.1',
+      releaseUri: UpdateCheckService.latestReleasePage,
+    );
+    final dev = UpdateCheckResult(
+      currentVersion: '1.7.0',
+      latestVersion: '1.6.1',
+      releaseUri: UpdateCheckService.latestReleasePage,
+    );
+
+    expect(
+      shouldPromptForUpdate(
+        newer,
+        autoCheckUpdates: false,
+        skippedVersion: '',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPromptForUpdate(
+        same,
+        autoCheckUpdates: true,
+        skippedVersion: '',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPromptForUpdate(
+        dev,
+        autoCheckUpdates: true,
+        skippedVersion: '',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPromptForUpdate(
+        newer,
+        autoCheckUpdates: true,
+        skippedVersion: '',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldPromptForUpdate(
+        newer,
+        autoCheckUpdates: true,
+        skippedVersion: '1.6.1',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPromptForUpdate(
+        newer,
+        autoCheckUpdates: true,
+        skippedVersion: 'v1.6.1',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPromptForUpdate(
+        UpdateCheckResult(
+          currentVersion: '1.6.0',
+          latestVersion: '1.6.2',
+          releaseUri: UpdateCheckService.latestReleasePage,
+        ),
+        autoCheckUpdates: true,
+        skippedVersion: '1.6.1',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldPromptForUpdate(
+        newer,
+        autoCheckUpdates: true,
+        skippedVersion: 'not-a-semver',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldPromptForUpdate(
+        UpdateCheckResult(
+          currentVersion: '1.6.0',
+          latestVersion: '1.6.1',
+          releaseUri: UpdateCheckService.latestReleasePage,
+        ),
+        autoCheckUpdates: true,
+        skippedVersion: '1.6.1',
+      ),
+      isFalse,
+    );
   });
 }

@@ -87,6 +87,8 @@ class AppSettings {
     this.aiBackgroundAlerts = true,
     this.aiBackgroundLocation = false,
     this.autoSyncEnabled = false,
+    this.autoCheckUpdates = true,
+    this.skippedUpdateVersion = '',
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
   });
@@ -179,6 +181,9 @@ class AppSettings {
       aiBackgroundAlerts: json['aiBackgroundAlerts'] != false,
       aiBackgroundLocation: json['aiBackgroundLocation'] == true,
       autoSyncEnabled: json['autoSyncEnabled'] == true,
+      autoCheckUpdates: json['autoCheckUpdates'] != false,
+      skippedUpdateVersion:
+          json['skippedUpdateVersion']?.toString().trim() ?? '',
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
     );
@@ -255,6 +260,12 @@ class AppSettings {
   /// drops Live Activity updates from background-audio apps).
   final bool aiBackgroundLocation;
   final bool autoSyncEnabled;
+
+  /// Automatically check GitHub Releases for app updates on launch (local only).
+  final bool autoCheckUpdates;
+
+  /// Latest release version explicitly skipped by the user (local only).
+  final String skippedUpdateVersion;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
 
@@ -291,6 +302,8 @@ class AppSettings {
     bool? aiBackgroundAlerts,
     bool? aiBackgroundLocation,
     bool? autoSyncEnabled,
+    bool? autoCheckUpdates,
+    String? skippedUpdateVersion,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
   }) =>
@@ -338,6 +351,8 @@ class AppSettings {
         aiBackgroundAlerts: aiBackgroundAlerts ?? this.aiBackgroundAlerts,
         aiBackgroundLocation: aiBackgroundLocation ?? this.aiBackgroundLocation,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
+        autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+        skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
       );
@@ -375,6 +390,8 @@ class AppSettings {
         'aiBackgroundAlerts': aiBackgroundAlerts,
         'aiBackgroundLocation': aiBackgroundLocation,
         'autoSyncEnabled': autoSyncEnabled,
+        'autoCheckUpdates': autoCheckUpdates,
+        'skippedUpdateVersion': skippedUpdateVersion,
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':
             terminalCustomKeys.map((key) => key.toJson()).toList(),

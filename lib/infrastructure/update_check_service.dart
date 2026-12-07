@@ -17,11 +17,13 @@ class UpdateCheckResult {
     required this.currentVersion,
     required this.latestVersion,
     required this.releaseUri,
+    this.releaseNotes = '',
   });
 
   final String currentVersion;
   final String latestVersion;
   final Uri releaseUri;
+  final String releaseNotes;
 
   bool get isLatest =>
       compareReleaseVersions(currentVersion, latestVersion) == 0;
@@ -106,15 +108,36 @@ class UpdateCheckService {
             candidate.host == 'github.com'
         ? candidate
         : latestReleasePage;
+    final releaseNotes = (decoded['body']?.toString() ?? '').trim();
     return UpdateCheckResult(
       currentVersion: currentVersion,
       latestVersion: latestVersion,
       releaseUri: releaseUri,
+      releaseNotes: releaseNotes,
     );
   }
 
   void close() {
     if (_ownsClient) _client.close();
+  }
+}
+
+bool shouldPromptForUpdate(
+  UpdateCheckResult result, {
+  required bool autoCheckUpdates,
+  required String skippedVersion,
+}) {
+  if (!autoCheckUpdates || !result.updateAvailable) {
+    return false;
+  }
+  final skipped = skippedVersion.trim();
+  if (skipped.isEmpty) {
+    return true;
+  }
+  try {
+    return compareReleaseVersions(result.latestVersion, skipped) > 0;
+  } on FormatException {
+    return result.latestVersion.trim() != skipped;
   }
 }
 

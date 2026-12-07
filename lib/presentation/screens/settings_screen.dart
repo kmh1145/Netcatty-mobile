@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../application/app_update_controller.dart';
 import '../../application/auto_sync_controller.dart';
 import '../../application/home_navigation.dart';
 import '../../application/live_activity_controller.dart';
@@ -49,9 +50,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late final Future<PackageInfo> _packageInfo;
-  late final UpdateCheckService _updateCheckService;
   final _backgroundImageService = BackgroundImageService();
-  late Future<UpdateCheckResult> _updateCheck;
+  Future<UpdateCheckResult>? _updateCheck;
   final endpoint = TextEditingController();
   final username = TextEditingController();
   final providerSecret = TextEditingController();
@@ -96,10 +96,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void initState() {
     super.initState();
     _packageInfo = PackageInfo.fromPlatform();
-    _updateCheckService = UpdateCheckService(
-      client: ref.read(httpClientProvider),
-    );
-    _updateCheck = _checkForUpdates();
+    if (ref.read(settingsControllerProvider).autoCheckUpdates) {
+      _updateCheck = _checkForUpdates(forceRefresh: false);
+    }
     nestedNavigators[settingsTabIndex] = _navigatorKey;
   }
 
@@ -119,7 +118,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       unawaited(_backgroundImageService.remove(customBackgroundPath));
     }
     nestedNavigators.remove(settingsTabIndex);
-    _updateCheckService.close();
     endpoint.dispose();
     username.dispose();
     providerSecret.dispose();
@@ -343,6 +341,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _groupLabel('关于'),
           _group([
             _updateCheckTile(),
+            AppleSwitchListTile(
+              key: const ValueKey('settings-auto-check-updates'),
+              secondary: const Icon(Icons.update_outlined, size: 22),
+              title: const LText('自动检查更新'),
+              subtitle: const LText('启动应用时检查 GitHub 最新 Release'),
+              value: settings.autoCheckUpdates,
+              onChanged: (value) async {
+                await ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateAutoCheckUpdates(value);
+                if (value && _updateCheck == null && mounted) {
+                  _retryUpdateCheck();
+                }
+              },
+            ),
             _navRow(
               key: const ValueKey('settings-security'),
               icon: Icons.shield_outlined,
@@ -1521,76 +1534,93 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return '本地与云端版本一致';
   }
 
-  Widget _updateCheckTile() => FutureBuilder<UpdateCheckResult>(
-        future: _updateCheck,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const ListTile(
-              leading: SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-              title: LText('正在检查更新'),
-              subtitle: LText('正在查询 GitHub 最新 Release'),
-            );
-          }
-          if (snapshot.hasError) {
-            return ListTile(
-              leading: Icon(
-                Icons.error_outline,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: const LText('检查更新失败'),
-              subtitle: LText('${snapshot.error}\n点按重试'),
-              isThreeLine: true,
-              trailing: const Icon(Icons.refresh),
-              onTap: _retryUpdateCheck,
-            );
-          }
-
-          final result = snapshot.requireData;
-          final title = result.updateAvailable
-              ? '发现新版本 ${result.latestVersion}'
-              : result.isLatest
-                  ? '已是最新版本'
-                  : '当前为开发版本';
-          final subtitle = result.updateAvailable
-              ? '当前版本 ${result.currentVersion} · 点按前往下载'
-              : result.isLatest
-                  ? '当前版本 ${result.currentVersion} · 点按查看最新 Release'
-                  : '当前 ${result.currentVersion} · 最新正式版 ${result.latestVersion}';
-          final icon = result.updateAvailable
-              ? Icons.system_update_alt
-              : result.isLatest
-                  ? Icons.check_circle_outline
-                  : Icons.science_outlined;
+  Widget _updateCheckTile() {
+    final updateCheck = _updateCheck;
+    if (updateCheck == null) {
+      return ListTile(
+        key: const ValueKey('settings-manual-update-check'),
+        leading: const Icon(Icons.system_update_alt),
+        title: const LText('检查更新'),
+        subtitle: const LText('点按检查 GitHub 最新 Release'),
+        trailing: const Icon(Icons.refresh),
+        onTap: _retryUpdateCheck,
+      );
+    }
+    return FutureBuilder<UpdateCheckResult>(
+      future: updateCheck,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const ListTile(
+            leading: SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            title: LText('正在检查更新'),
+            subtitle: LText('正在查询 GitHub 最新 Release'),
+          );
+        }
+        if (snapshot.hasError) {
           return ListTile(
             leading: Icon(
-              icon,
-              color: result.updateAvailable
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
+              Icons.error_outline,
+              color: Theme.of(context).colorScheme.error,
             ),
-            title: LText(title),
-            subtitle: LText(subtitle),
-            trailing: const Icon(Icons.open_in_new),
-            onTap: () => _openLatestRelease(result.releaseUri),
+            title: const LText('检查更新失败'),
+            subtitle: LText('${snapshot.error}\n点按重试'),
+            isThreeLine: true,
+            trailing: const Icon(Icons.refresh),
+            onTap: _retryUpdateCheck,
           );
-        },
-      );
+        }
 
-  Future<UpdateCheckResult> _checkForUpdates() async {
-    final info = await _packageInfo;
-    return _updateCheckService.check(info.version);
+        final result = snapshot.requireData;
+        final title = result.updateAvailable
+            ? '发现新版本 ${result.latestVersion}'
+            : result.isLatest
+                ? '已是最新版本'
+                : '当前为开发版本';
+        final subtitle = result.updateAvailable
+            ? '当前版本 ${result.currentVersion} · 点按前往下载'
+            : result.isLatest
+                ? '当前版本 ${result.currentVersion} · 点按查看最新 Release'
+                : '当前 ${result.currentVersion} · 最新正式版 ${result.latestVersion}';
+        final icon = result.updateAvailable
+            ? Icons.system_update_alt
+            : result.isLatest
+                ? Icons.check_circle_outline
+                : Icons.science_outlined;
+        return ListTile(
+          leading: Icon(
+            icon,
+            color: result.updateAvailable
+                ? Theme.of(context).colorScheme.primary
+                : null,
+          ),
+          title: LText(title),
+          subtitle: LText(subtitle),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => _openLatestRelease(result.releaseUri),
+        );
+      },
+    );
   }
 
+  Future<UpdateCheckResult> _checkForUpdates({required bool forceRefresh}) =>
+      ref.read(appUpdateSessionProvider).check(
+            loadVersion: () => ref.read(currentAppVersionProvider.future),
+            service: ref.read(updateCheckServiceProvider),
+            forceRefresh: forceRefresh,
+          );
+
   void _retryUpdateCheck() {
-    setState(() => _updateCheck = _checkForUpdates());
+    setState(() {
+      _updateCheck = _checkForUpdates(forceRefresh: true);
+    });
   }
 
   Future<void> _openLatestRelease(Uri uri) async {
     try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final opened = await ref.read(updateReleaseLauncherProvider)(uri);
       if (!opened) _message('无法打开 GitHub Release 页面');
     } on Object {
       _message('无法打开 GitHub Release 页面');
