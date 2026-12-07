@@ -167,6 +167,10 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
 | `prism_navigation_dock_test.dart` | `prism_ui` 悬浮/固定底栏、`HomeTabStack` 状态保持及外观设置页交互 |
 | `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史、根路由接线，设置分区页先回设置主页 |
+| `apple_controls_test.dart` | Apple / FlClash 风格弹窗、胶囊按钮、开关、分段控件与下拉选择器 |
+| `terminal_split_and_tab_drag_test.dart` | 终端分屏偏好设置、同机/跨机分屏选择器及药丸标签拖动 |
+| `rsa_key_pair_variants_test.dart` | `rsa-sha2-512` / `ssh-rsa` 纯 Dart RSA 签名扩展与 Ed25519 保持不变 |
+| `auto_update_prompt_test.dart` | 冷启动更新弹窗、跳过此版本/下次再说、自动与 Beta 更新本地开关及同步隔离 |
 | `mobile_v1_features_test.dart` | 关键移动端功能回归 |
 
 协议解析、Shell 参数转义、模型序列化和控制器状态转换优先写单元测试。触屏布局问题应补充固定窗口尺寸的 Widget Test，并使用 `tester.takeException()` 检查 RenderFlex Overflow。
@@ -307,7 +311,7 @@ Beta 版本必须同时满足以下约束：
 gh release create vX.Y.Z-beta.N <assets...> --prerelease --title "Netcatty Mobile X.Y.Z Beta N" --notes-file <notes.md>
 ```
 
-应用内更新检查固定使用 GitHub `/releases/latest` 正式版通道，并额外拒绝响应中的 Draft/Pre-release，因此普通用户不会收到 Beta 更新提示。Beta 测试用户需要从 Releases 页面或对应 PR 的 Actions Artifacts 手动下载安装。仅使用 `-beta.N` 标签但遗漏 `--prerelease` 会被 GitHub 当作正式 Release，严禁这样发布。
+应用内更新检查默认使用 GitHub `/releases/latest` 正式版通道并拒绝响应中的 Draft/Pre-release；仅当用户主动开启「设置 → 关于 → 接收 Beta 版本更新」时才会查询预发布版本并提示 `beta.1` / `beta.2` 等更新。Beta 测试用户也可从 Releases 页面或对应 PR 的 Actions Artifacts 手动下载安装。仅使用 `-beta.N` 标签但遗漏 `--prerelease` 会被 GitHub 当作正式 Release，严禁这样发布。
 
 ## 隐私与调试信息
 
