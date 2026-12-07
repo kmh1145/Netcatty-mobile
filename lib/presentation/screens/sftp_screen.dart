@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import '../../infrastructure/ssh/remote_archive.dart';
 import '../../infrastructure/ssh/file_selection.dart';
 import '../../infrastructure/ssh/zip_selection.dart';
@@ -16,6 +17,7 @@ import '../../application/home_navigation.dart';
 import '../../application/settings_controller.dart';
 import '../../infrastructure/ssh/android_document_tree_service.dart';
 import '../../infrastructure/ssh/sftp_service.dart';
+import '../widgets/apple_controls.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/sftp_editor.dart';
 import '../widgets/sftp_permissions_dialog.dart';
@@ -31,7 +33,8 @@ class SftpScreen extends ConsumerStatefulWidget {
   ConsumerState<SftpScreen> createState() => _SftpScreenState();
 }
 
-class _SftpScreenState extends ConsumerState<SftpScreen> {
+class _SftpScreenState extends ConsumerState<SftpScreen>
+    with SingleTickerProviderStateMixin {
   late final Future<MountableFileTransferService> _localService;
   final _remoteServices = <String, SftpService>{};
   var _leftKey = GlobalKey<_SftpPaneState>();
@@ -42,13 +45,32 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
   _TransferProgressSnapshot? _transfer;
   TransferCancellationToken? _transferCancellation;
   var _dualPane = true;
+  late final AnimationController _paneController = AnimationController(
+    vsync: this,
+    value: _dualPane ? 1.0 : 0.0,
+  );
   final _clipboard = ValueNotifier<FileSelection?>(null);
 
   @override
   void dispose() {
+    _paneController.dispose();
     _transferCancellation?.cancel();
     _clipboard.dispose();
     super.dispose();
+  }
+
+  void _togglePaneMode() {
+    setState(() => _dualPane = !_dualPane);
+    final target = _dualPane ? 1.0 : 0.0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _paneController.value = target;
+    } else {
+      _paneController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -136,19 +158,21 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
                                 style: TextStyle(fontSize: 11),
                               ),
                             ),
-                          IconButton(
-                            key: const ValueKey('sftp-pane-mode-toggle'),
-                            tooltip: localized(
-                              _dualPane ? '切换为单栏模式' : '切换为双栏模式',
-                            ),
-                            onPressed: _transfer == null
-                                ? () => setState(() => _dualPane = !_dualPane)
-                                : null,
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(
-                              _dualPane
-                                  ? Icons.view_column_outlined
-                                  : Icons.view_stream_outlined,
+                          ApplePress(
+                            enabled: _transfer == null,
+                            child: IconButton(
+                              key: const ValueKey('sftp-pane-mode-toggle'),
+                              tooltip: localized(
+                                _dualPane ? '切换为单栏模式' : '切换为双栏模式',
+                              ),
+                              onPressed:
+                                  _transfer == null ? _togglePaneMode : null,
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                _dualPane
+                                    ? Icons.view_column_outlined
+                                    : Icons.view_stream_outlined,
+                              ),
                             ),
                           ),
                         ],
@@ -163,61 +187,114 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
                 ),
               ),
               Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: KeyedSubtree(
-                        key: const ValueKey('sftp-left-pane'),
-                        child: _SftpPane(
-                          key: _leftKey,
-                          label: _dualPane ? '左侧' : '当前',
-                          service: left,
-                          sources: sources,
-                          clipboard: _clipboard,
-                          sharedTransferBusy: _transfer != null,
-                          onPaste: _paste,
-                          onSourceChanged: (id) => _changeSource(true, id),
-                          onPhoneMountChanged: _phoneMountChanged,
-                          onOpenInTerminal: left.isLocal
-                              ? null
-                              : (path) => _openInTerminal(left, path),
-                          onCopyToOther: _dualPane
-                              ? (entry) =>
-                                  _copy(entry, _leftKey, _rightKey, '右侧')
-                              : null,
-                        ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final leftPane = KeyedSubtree(
+                      key: const ValueKey('sftp-left-pane'),
+                      child: _SftpPane(
+                        key: _leftKey,
+                        label: _dualPane ? '左侧' : '当前',
+                        service: left,
+                        sources: sources,
+                        clipboard: _clipboard,
+                        sharedTransferBusy: _transfer != null,
+                        onPaste: _paste,
+                        onSourceChanged: (id) => _changeSource(true, id),
+                        onPhoneMountChanged: _phoneMountChanged,
+                        onOpenInTerminal: left.isLocal
+                            ? null
+                            : (path) => _openInTerminal(left, path),
+                        onCopyToOther: _dualPane
+                            ? (entry) => _copy(entry, _leftKey, _rightKey, '右侧')
+                            : null,
                       ),
-                    ),
-                    if (_dualPane) ...[
-                      VerticalDivider(
-                        width: 1,
-                        thickness: 1,
-                        color: Theme.of(context).colorScheme.outlineVariant,
+                    );
+                    final rightPane = KeyedSubtree(
+                      key: _dualPane ? const ValueKey('sftp-right-pane') : null,
+                      child: _SftpPane(
+                        key: _rightKey,
+                        label: '右侧',
+                        service: right,
+                        sources: sources,
+                        clipboard: _clipboard,
+                        sharedTransferBusy: _transfer != null,
+                        onPaste: _paste,
+                        onSourceChanged: (id) => _changeSource(false, id),
+                        onPhoneMountChanged: _phoneMountChanged,
+                        onOpenInTerminal: right.isLocal
+                            ? null
+                            : (path) => _openInTerminal(right, path),
+                        onCopyToOther: (entry) =>
+                            _copy(entry, _rightKey, _leftKey, '左侧'),
                       ),
-                      Expanded(
-                        child: KeyedSubtree(
-                          key: const ValueKey('sftp-right-pane'),
-                          child: _SftpPane(
-                            key: _rightKey,
-                            label: '右侧',
-                            service: right,
-                            sources: sources,
-                            clipboard: _clipboard,
-                            sharedTransferBusy: _transfer != null,
-                            onPaste: _paste,
-                            onSourceChanged: (id) => _changeSource(false, id),
-                            onPhoneMountChanged: _phoneMountChanged,
-                            onOpenInTerminal: right.isLocal
-                                ? null
-                                : (path) => _openInTerminal(right, path),
-                            onCopyToOther: (entry) =>
-                                _copy(entry, _rightKey, _leftKey, '左侧'),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                    );
+                    return AnimatedBuilder(
+                      animation: _paneController,
+                      builder: (context, child) {
+                        final split = _paneController.value.clamp(0.0, 1.0);
+                        final totalWidth = constraints.maxWidth;
+                        final halfWidth =
+                            math.max(0.0, (totalWidth - 1.0) * 0.5);
+                        final showRight = _dualPane || split > 0.0;
+                        final dividerWidth = showRight ? 1.0 : 0.0;
+                        final rightSlotWidth =
+                            (halfWidth * split).clamp(0.0, totalWidth);
+                        final leftWidth =
+                            (totalWidth - rightSlotWidth - dividerWidth)
+                                .clamp(0.0, totalWidth);
+                        return Stack(
+                          clipBehavior: Clip.hardEdge,
+                          children: [
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: leftWidth,
+                              child: child!,
+                            ),
+                            if (showRight) ...[
+                              Positioned(
+                                left: leftWidth,
+                                top: 0,
+                                bottom: 0,
+                                width: dividerWidth,
+                                child: Opacity(
+                                  opacity: split,
+                                  child: ColoredBox(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: leftWidth + dividerWidth,
+                                top: 0,
+                                bottom: 0,
+                                width: rightSlotWidth,
+                                child: IgnorePointer(
+                                  ignoring: !_dualPane,
+                                  child: ClipRect(
+                                    child: OverflowBox(
+                                      alignment: Alignment.centerLeft,
+                                      minWidth: halfWidth,
+                                      maxWidth: halfWidth,
+                                      child: Opacity(
+                                        opacity: (0.35 + 0.65 * split)
+                                            .clamp(0.0, 1.0),
+                                        child: rightPane,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                      child: leftPane,
+                    );
+                  },
                 ),
               ),
             ],
@@ -325,9 +402,9 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
       {bool resumePhoneCopy = false}) async {
     if (_transfer != null) return;
     if (selection.move) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
                   title: const LText('移动所选文件？'),
                   content: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text(
@@ -363,9 +440,9 @@ class _SftpScreenState extends ConsumerState<SftpScreen> {
           targetDirectory: path);
       if (!mounted) return;
       if (plan.relayReason != null) {
-        final accepted = await showDialog<bool>(
+        final accepted = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
                   title: const LText('改用手机中转？'),
                   content: SingleChildScrollView(
                       child: Column(

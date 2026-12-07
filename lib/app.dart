@@ -11,6 +11,7 @@ import 'infrastructure/ssh/connection_platform_service.dart';
 import 'presentation/home_shell.dart';
 import 'presentation/localization/localized_widgets.dart';
 import 'presentation/theme.dart';
+import 'presentation/widgets/prism_bridge.dart';
 
 class NetcattyApp extends ConsumerStatefulWidget {
   const NetcattyApp({super.key});
@@ -110,6 +111,7 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
           themeMode: value.themeMode,
           uiThemeId: value.uiThemeId,
           language: value.language,
+          liquidGlassMode: value.liquidGlassMode,
         ),
       ),
     );
@@ -133,10 +135,15 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
           : const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: const [
+        NetcattyUiLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) => PrismAppScope(
+        liquidGlassMode: settings.liquidGlassMode,
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: const HomeShell(),
       // A cold start from a link sets the engine's initial route to the
       // link path; always start on the home shell instead.

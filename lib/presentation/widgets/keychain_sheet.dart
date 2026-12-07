@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
 import '../../infrastructure/ssh/ssh_identity.dart';
+import 'apple_controls.dart';
 
 class KeychainSheet extends ConsumerWidget {
   const KeychainSheet({super.key});
@@ -47,11 +48,19 @@ class KeychainSheet extends ConsumerWidget {
                 separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (_, index) {
                   final key = keys[index];
+                  final baseType =
+                      key.data['type']?.toString() ?? 'OpenSSH / PEM';
+                  final missingMaterial = key.privateKey.trim().isEmpty;
+                  final isReference = key.data['source'] == 'reference';
                   return ListTile(
                     leading: const CircleAvatar(child: Icon(Icons.key)),
                     title: LText(key.label),
                     subtitle: LText(
-                      key.data['type']?.toString() ?? 'OpenSSH / PEM',
+                      missingMaterial
+                          ? (isReference
+                              ? '$baseType · 仅桌面引用（无私钥内容）'
+                              : '$baseType · 私钥内容为空')
+                          : baseType,
                     ),
                     trailing: IconButton(
                       onPressed: () async {
@@ -95,9 +104,9 @@ class KeychainSheet extends ConsumerWidget {
     final label = TextEditingController(text: file.name);
     final passphrase = TextEditingController();
     if (!context.mounted) return;
-    final key = await showDialog<SshKeyProfile>(
+    final key = await showAppleDialog<SshKeyProfile>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         title: const LText('导入 SSH 私钥'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

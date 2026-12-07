@@ -4,6 +4,7 @@ import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart
 import '../../../domain/models/system_management.dart';
 import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
+import '../apple_controls.dart';
 import 'management_filter_chip.dart';
 
 enum _ServiceFilter { all, running, stopped, failed }
@@ -117,10 +118,10 @@ class _ServiceManagerPanelState extends State<ServiceManagerPanel> {
   Future<String?> _requestSudoPassword(String message) async {
     final controller = TextEditingController();
     var obscure = true;
-    final result = await showDialog<String>(
+    final result = await showAppleDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AppleAlertDialog(
           icon: const Icon(Icons.lock_outline),
           title: const LText('需要 sudo 权限'),
           content: Column(

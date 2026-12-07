@@ -2,8 +2,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import '../../application/settings_controller.dart';
 import '../localization/localized_widgets.dart';
+import 'apple_controls.dart';
 
 enum EditorSearchMode { text, wholeWord, regularExpression }
 
@@ -570,17 +572,19 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
   Future<void> _close() async {
     if (saving) return;
     if (saved != code.text) {
-      final discard = await showDialog<bool>(
+      final discard = await showAppleDialog<bool>(
           context: context,
-          builder: (context) =>
-              AlertDialog(title: const LText('放弃未保存的修改？'), actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const LText('取消')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const LText('放弃'))
-              ]));
+          builder: (context) => AppleAlertDialog(
+                  title: const LText('放弃未保存的修改？'),
+                  destructive: true,
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const LText('取消')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const LText('放弃'))
+                  ]));
       if (discard != true || !mounted) return;
     }
     if (mounted) Navigator.pop(context);
@@ -836,10 +840,10 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
           ]),
           const SizedBox(height: 4),
           Row(children: [
-            PopupMenuButton<EditorSearchMode>(
+            ApplePopupMenuButton<EditorSearchMode>(
               key: const ValueKey('editor-search-mode'),
               tooltip: localized('匹配方式'),
-              initialValue: searchMode,
+              placement: prism.PopupPlacement.overAnchorStart,
               onSelected: (value) {
                 setState(() {
                   searchMode = value;
@@ -847,14 +851,22 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
                 });
                 _showCurrentMatch();
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                    value: EditorSearchMode.text, child: LText('普通文本')),
-                PopupMenuItem(
-                    value: EditorSearchMode.wholeWord, child: LText('全词匹配')),
-                PopupMenuItem(
-                    value: EditorSearchMode.regularExpression,
-                    child: LText('正则表达式')),
+              itemBuilder: (_) => [
+                AppleMenuEntry(
+                  value: EditorSearchMode.text,
+                  label: '普通文本',
+                  checked: searchMode == EditorSearchMode.text,
+                ),
+                AppleMenuEntry(
+                  value: EditorSearchMode.wholeWord,
+                  label: '全词匹配',
+                  checked: searchMode == EditorSearchMode.wholeWord,
+                ),
+                AppleMenuEntry(
+                  value: EditorSearchMode.regularExpression,
+                  label: '正则表达式',
+                  checked: searchMode == EditorSearchMode.regularExpression,
+                ),
               ],
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

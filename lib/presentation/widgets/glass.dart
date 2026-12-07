@@ -1,7 +1,9 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import 'prism_bridge.dart';
 
 /// Tint, rim and shadow shared by the "liquid glass" surfaces.
 class GlassStyle {
@@ -110,8 +112,8 @@ const _saturate = <double>[
   0, 0, 0, 1, 0,
 ];
 
-/// Round glass button for top bars.
-class GlassIconButton extends StatelessWidget {
+/// FlClash / iOS 27 circular floating glass button for top bars.
+class GlassIconButton extends StatefulWidget {
   const GlassIconButton({
     super.key,
     required this.icon,
@@ -126,27 +128,111 @@ class GlassIconButton extends StatelessWidget {
   final double size;
 
   @override
+  State<GlassIconButton> createState() => _GlassIconButtonState();
+}
+
+class _GlassIconButtonState extends State<GlassIconButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) {
+      setState(() => _pressed = value);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final button = PressScale(
-      child: GlassSurface(
-        borderRadius: BorderRadius.circular(size / 2),
-        child: SizedBox.square(
-          dimension: size,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onPressed,
-              child: IconTheme.merge(
-                data: const IconThemeData(size: 21),
-                child: Center(child: icon),
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final materialTheme = Theme.of(context);
+    final iconTheme = IconTheme.of(context);
+    final scheme = materialTheme.colorScheme;
+    final dark = materialTheme.brightness == Brightness.dark;
+    final interactive = widget.onPressed != null;
+
+    Widget button = PrismWidgetScope(
+      child: Builder(
+        builder: (context) {
+          final prismScheme = prism.Theme.of(context).colorScheme;
+          final glassEnabled = prism.LiquidGlassScope.of(context);
+          final fill =
+              prism.SurfaceLevel.floatingOf(prismScheme).colorOf(prismScheme);
+          final rim = dark
+              ? Colors.white.withValues(alpha: 0.14)
+              : Colors.black.withValues(alpha: 0.08);
+          final shadowColor =
+              Colors.black.withValues(alpha: dark ? 0.34 : 0.10);
+
+          final content = SizedBox.square(
+            dimension: widget.size,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: IconTheme(
+                data: iconTheme.copyWith(size: 21, color: scheme.onSurface),
+                child: Center(child: widget.icon),
               ),
             ),
-          ),
-        ),
+          );
+
+          final surface = glassEnabled
+              ? prism.LiquidGlass(
+                  style: prism.LiquidGlassStyle.regular(prismScheme),
+                  borderRadius: BorderRadius.circular(widget.size / 2),
+                  shadows: [
+                    BoxShadow(
+                      color: shadowColor,
+                      blurRadius: 16,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                  pressed: _pressed,
+                  child: content,
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _pressed
+                        ? Color.alphaBlend(
+                            scheme.onSurface
+                                .withValues(alpha: dark ? 0.08 : 0.05),
+                            fill,
+                          )
+                        : fill,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: rim, width: 0.75),
+                    boxShadow: [
+                      BoxShadow(
+                        color: shadowColor,
+                        blurRadius: 16,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(child: content),
+                );
+
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: interactive ? (_) => _setPressed(true) : null,
+            onPointerUp: interactive ? (_) => _setPressed(false) : null,
+            onPointerCancel: interactive ? (_) => _setPressed(false) : null,
+            child: prism.ElasticPress(
+              enabled: interactive && !disableAnimations,
+              child: surface,
+            ),
+          );
+        },
       ),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+
+    if (widget.tooltip != null) {
+      button = Tooltip(message: widget.tooltip!, child: button);
+    }
+    return Semantics(
+      button: interactive,
+      enabled: interactive,
+      label: widget.tooltip,
+      child: button,
+    );
   }
 }
 
@@ -170,179 +256,19 @@ class _PressScaleState extends State<PressScale> {
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-        onPointerDown: (_) => _set(true),
-        onPointerUp: (_) => _set(false),
-        onPointerCancel: (_) => _set(false),
-        child: AnimatedScale(
-          scale: _pressed ? widget.scale : 1,
-          duration: Duration(milliseconds: _pressed ? 90 : 220),
-          curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
-          child: widget.child,
-        ),
-      );
-}
-
-class GlassTabItem {
-  const GlassTabItem({
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-  });
-
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-}
-
-/// Floating capsule tab bar with a glass pill that glides to the selected
-/// tab (iOS 26 "Liquid Glass" style).
-class GlassTabBar extends StatelessWidget {
-  const GlassTabBar({
-    super.key,
-    required this.items,
-    required this.selectedIndex,
-    required this.onSelected,
-  });
-
-  static const barHeight = 62.0;
-
-  final List<GlassTabItem> items;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-
-  /// Bottom gap: sits just above the home indicator, like system tab bars.
-  static double bottomGap(BuildContext context) {
-    final safe = MediaQuery.paddingOf(context).bottom;
-    return safe > 0 ? (safe - 12).clamp(8.0, 40.0) : 10.0;
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(14, 0, 14, bottomGap(context)),
-      // No backdrop blur: the bar sits over scrolling lists, where a blur
-      // would be recomputed every frame. A 95% tint reads the same.
-      child: GlassSurface(
-        opacity: 0.95,
-        borderRadius: BorderRadius.circular(barHeight / 2),
-        child: SizedBox(
-          height: barHeight,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              const inset = 4.0;
-              final slot = (constraints.maxWidth - inset * 2) / items.length;
-              return Stack(
-                children: [
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 420),
-                    curve: const Cubic(0.34, 1.32, 0.64, 1),
-                    left: inset + slot * selectedIndex,
-                    top: inset,
-                    bottom: inset,
-                    width: slot,
-                    child: DecoratedBox(
-                      key: const ValueKey('glass-tab-indicator'),
-                      decoration: BoxDecoration(
-                        borderRadius:
-                            BorderRadius.circular(barHeight / 2 - inset),
-                        color: scheme.onSurface
-                            .withValues(alpha: dark ? 0.12 : 0.07),
-                        border: Border.all(
-                          color:
-                              Colors.white.withValues(alpha: dark ? 0.10 : 0.6),
-                          width: 0.8,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: inset),
-                    child: Row(
-                      children: [
-                        for (var index = 0; index < items.length; index++)
-                          Expanded(
-                            child: _GlassTab(
-                              item: items[index],
-                              selected: index == selectedIndex,
-                              onTap: () {
-                                if (index != selectedIndex) {
-                                  HapticFeedback.selectionClick();
-                                }
-                                onSelected(index);
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GlassTab extends StatelessWidget {
-  const _GlassTab({
-    required this.item,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final GlassTabItem item;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context)
-        .colorScheme
-        .onSurface
-        .withValues(alpha: selected ? 1 : 0.62);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: item.label,
-      excludeSemantics: true,
-      child: PressScale(
-        scale: 0.9,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: Icon(
-                  selected ? item.selectedIcon : item.icon,
-                  key: ValueKey(selected),
-                  size: 24,
-                  color: color,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                item.label,
-                maxLines: 1,
-                overflow: TextOverflow.fade,
-                softWrap: false,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.2,
-                  color: color,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: !disableAnimations && _pressed ? widget.scale : 1,
+        duration: disableAnimations
+            ? Duration.zero
+            : Duration(milliseconds: _pressed ? 90 : 220),
+        curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
+        child: widget.child,
       ),
     );
   }

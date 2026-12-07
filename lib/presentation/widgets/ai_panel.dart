@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../infrastructure/ai/ai_workspace.dart';
 import '../localization/localized_widgets.dart';
+import 'apple_controls.dart';
 
 Future<bool> confirmAiRisk(BuildContext context, AiWorkspace workspace) async {
   if (await workspace.riskAcknowledged()) return true;
   if (!context.mounted) return false;
-  final accepted = await showDialog<bool>(
+  final accepted = await showAppleDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => AlertDialog(
+    builder: (context) => AppleAlertDialog(
       title: const LText('使用 AI Agent 前请了解风险'),
       content: const SingleChildScrollView(
           child: LText(

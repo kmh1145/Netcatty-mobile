@@ -1,4 +1,46 @@
 const englishTranslations = <String, String>{
+  '私钥为桌面端加密占位符，移动端无法解密；请在桌面端重新同步或在移动端重新导入':
+      'Private key is a desktop encrypted placeholder and cannot be decrypted on mobile; resync from desktop or re-import the key on mobile',
+  '找不到关联的 SSH 私钥，请在主机设置中重新选择或导入私钥':
+      'Associated SSH private key not found; reselect or import the key in host settings',
+  '该主机使用桌面端本地路径私钥，移动端无法读取；请在「SSH 密钥」中导入私钥后绑定':
+      'This host uses a desktop local key file path that mobile cannot read; import the private key in SSH Keys and bind it',
+  '当前主机已设为私钥认证，但未绑定可用私钥，请在主机设置中选择或导入私钥':
+      'Key authentication is enabled for this host, but no usable private key is bound; select or import one in host settings',
+  '找不到关联的身份凭据，请重新同步云端保险库或在主机设置中重新配置认证':
+      'Associated identity credential not found; resync the cloud vault or reconfigure authentication in host settings',
+  '该私钥不含私钥内容（可能为桌面端本地文件引用），请在「SSH 密钥」中重新导入':
+      'This key has no private key material (possibly a desktop file reference); re-import it in SSH Keys',
+  '(未填用户名)': '(no username)',
+  '分屏偏好': 'Split-screen preference',
+  '单击终端分屏按钮时默认使用的布局；长按分屏按钮可随时选择':
+      'Default layout when tapping the terminal split button; long-press it to choose anytime',
+  '上下分屏': 'Top / Bottom split',
+  '左右分屏': 'Left / Right split',
+  '退出分屏': 'Exit split screen',
+  '选择终端服务器': 'Select terminal server',
+  '底栏样式': 'Navigation bar style',
+  '悬浮': 'Floating',
+  '固定': 'Docked',
+  '选项卡动画': 'Tab animation',
+  '淡入': 'Fade',
+  '滑动': 'Slide',
+  '液态玻璃': 'Liquid glass',
+  '无': 'None',
+  '标准': 'Standard',
+  '极致': 'Ultra',
+  '固定底栏保持不透明，液态玻璃仍会作用于按钮、菜单、弹窗与开关':
+      'Docked bar stays opaque; liquid glass still applies to buttons, menus, dialogs, and switches',
+  '清空搜索': 'Clear search',
+  '对话框': 'Dialog',
+  '隐藏密码': 'Hide password',
+  '更多': 'More',
+  '无搜索结果': 'No search results',
+  '重置': 'Reset',
+  '收起': 'Show less',
+  '展开更多': 'Show more',
+  '显示密码': 'Show password',
+  '点击底部胶囊可预览切换动画': 'Tap the mini bar to preview tab transitions',
   '切到后台后，Catty 回答完成、出错或等你确认命令时提醒你：开启下面的定位时在灵动岛提醒，否则发系统通知':
       'While the app is in the background, Catty tells you when it replies, fails or needs approval: in the Dynamic Island with the location option below, otherwise with a notification',
   'iOS 只允许用定位运行的 App 在后台更新灵动岛。开启后仅在 Catty 处理期间使用低精度定位，状态栏会显示定位图标；不记录、不上传位置':
@@ -746,6 +788,16 @@ const englishTranslations = <String, String>{
   '检查更新失败': 'Update check failed',
   '发现新版本': 'New version available',
   '更新': 'Update',
+  '自动检查更新': 'Automatic update check',
+  '启动应用时检查 GitHub 最新 Release': 'Check the latest GitHub Release on launch',
+  '检查更新': 'Check for updates',
+  '点按检查 GitHub 最新 Release': 'Tap to check the latest GitHub Release',
+  '跳过此版本': 'Skip this version',
+  '下次再说': 'Remind me later',
+  '接收 Beta 版本更新': 'Receive Beta updates',
+  '开启后检测预发布版本，关闭后仅检测最新正式版':
+      'Include pre-release builds; off checks latest stable only',
+  '未找到可用的 GitHub Release': 'No published GitHub Release found',
   'Mosh 需要平台原生 UDP 运行时，当前版本尚未启用。':
       'Mosh requires a native UDP runtime and is not enabled in this version.',
   'PID 必须大于 0': 'PID must be greater than 0',
@@ -804,6 +856,23 @@ const englishReplacements = <(String, String)>[
     '暂不支持 PKCS#8 私钥，请执行 ssh-keygen -p -f <私钥文件> 转换为 OpenSSH 格式后重新导入',
     'PKCS#8 keys are not supported. Run ssh-keygen -p -f <key file> to convert it to OpenSSH format, then import it again'
   ),
+  (' · 仅桌面引用（无私钥内容）', ' · Desktop reference only (no private key)'),
+  (' · 私钥内容为空', ' · Private key is empty'),
+  ('（无私钥内容）', ' (no private key)'),
+  (
+    '内容为空，请在「SSH 密钥」中重新导入',
+    ' has no private key content; re-import it in SSH Keys'
+  ),
+  (
+    '为桌面端本地文件引用，不含私钥内容；请在桌面端改为导入私钥，或在移动端重新导入',
+    ' is a desktop local file reference with no private key content; import the key on desktop or re-import on mobile'
+  ),
+  ('服务器拒绝了认证（用户 ', 'Server rejected authentication (user '),
+  ('，已尝试私钥', ', tried private key '),
+  ('，未发送可用私钥', ', no usable private key sent'),
+  ('且未配置密码', ' and no password configured'),
+  ('「', '"'),
+  ('」', '"'),
   (
     '私钥内容无法识别，请重新导入私钥文件',
     'The private key could not be read. Import the key file again'
@@ -1163,6 +1232,7 @@ const englishReplacements = <(String, String)>[
   ('检查更新失败', 'Update check failed'),
   ('最新 Release 版本号格式无效', 'The latest Release version is invalid'),
   ('最新 Release 缺少版本号', 'The latest Release has no version number'),
+  ('未找到可用的 GitHub Release', 'No published GitHub Release found'),
   ('GitHub 返回了无法识别的版本信息', 'GitHub returned unrecognized version information'),
   (
     'GitHub 返回的不是正式 Release',
@@ -1171,9 +1241,12 @@ const englishReplacements = <(String, String)>[
   ('当前为开发版本', 'This is a development build'),
   ('已是最新版本', 'Up to date'),
   ('发现新版本', 'New version available'),
+  ('，GitHub 已发布最新正式版本 ', '. Latest GitHub Release: '),
+  ('，GitHub 已发布最新 Beta 版本 ', '. Latest GitHub Beta Release: '),
   ('点按前往下载', 'tap to download'),
   ('点按查看最新 Release', 'tap to view the latest Release'),
   ('最新正式版', 'latest stable release'),
+  ('最新 Beta 版', 'latest Beta release'),
   ('当前版本', 'Current version'),
   ('GitHub 授权已取消', 'GitHub authorization cancelled'),
   ('GitHub 登录已取消', 'GitHub sign-in cancelled'),

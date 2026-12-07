@@ -471,6 +471,71 @@ void main() {
     },
   );
 
+  testWidgets(
+    'SFTP pane toggle slides the left pane edge nonlinearly between dual and single mode',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      final settingsController = _SeededSettingsController(
+        repository,
+        const AppSettings(),
+      );
+      final localService = _MemoryMountableTransferService('local');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            vaultRepositoryProvider.overrideWithValue(repository),
+            settingsControllerProvider.overrideWith(
+              (ref) => settingsController,
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SftpScreen(localService: Future.value(localService)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final dualWidth =
+          tester.getSize(find.byKey(const ValueKey('sftp-left-pane'))).width;
+      expect(dualWidth, closeTo(399.5, 1.0));
+
+      await tester.tap(find.byKey(const ValueKey('sftp-pane-mode-toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final midToSingle =
+          tester.getSize(find.byKey(const ValueKey('sftp-left-pane'))).width;
+      expect(midToSingle, greaterThan(dualWidth + (800.0 - dualWidth) * 0.5));
+      expect(midToSingle, lessThan(800.0));
+
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const ValueKey('sftp-left-pane'))).width,
+        closeTo(800.0, 0.5),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('sftp-pane-mode-toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final midToDual =
+          tester.getSize(find.byKey(const ValueKey('sftp-left-pane'))).width;
+      expect(midToDual, lessThan(800.0));
+      expect(midToDual, greaterThan(dualWidth));
+
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const ValueKey('sftp-left-pane'))).width,
+        closeTo(dualWidth, 0.5),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('quick key region keeps exactly six adaptive columns',
       (tester) async {
     await tester.pumpWidget(

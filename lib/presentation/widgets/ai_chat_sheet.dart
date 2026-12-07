@@ -10,6 +10,7 @@ import '../../infrastructure/ai/ai_workspace.dart';
 import '../localization/localized_widgets.dart';
 import 'ai_approval.dart';
 import 'ai_markdown.dart';
+import 'apple_controls.dart';
 
 class AiChatSheet extends StatefulWidget {
   const AiChatSheet({
@@ -406,9 +407,9 @@ class _AiChatSheetState extends State<AiChatSheet> {
   Future<void> _selectApproval(AiApprovalMode mode) async {
     if (_sending || mode == _approval) return;
     if (mode == AiApprovalMode.auto) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
               icon: const Icon(Icons.bolt),
               title: const LText('切换到完全自动？'),
               content: const LText(
@@ -551,10 +552,11 @@ class _AiChatSheetState extends State<AiChatSheet> {
     if (_sending || (_messages.isEmpty && _summary.isEmpty)) {
       return;
     }
-    final clear = await showDialog<bool>(
+    final clear = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             title: const LText('开始新对话？'),
+            destructive: true,
             content: const LText('当前终端的 AI 对话记录将被清空。'),
             actions: [
               TextButton(
@@ -604,9 +606,9 @@ class _AiChatSheetState extends State<AiChatSheet> {
       return;
     }
     if (execute) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
               title: const LText('确认执行命令'),
               content: SingleChildScrollView(
                   child: Column(
@@ -654,14 +656,14 @@ class _AiChatSheetState extends State<AiChatSheet> {
 
   Future<void> _privacy() async {
     if (_sending) return;
-    await showDialog<void>(
+    await showAppleDialog<void>(
         context: context,
         builder: (dialog) => StatefulBuilder(
-            builder: (context, update) => AlertDialog(
+            builder: (context, update) => AppleAlertDialog(
                     title: const LText('本次对话隐私'),
                     content: SingleChildScrollView(
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      SwitchListTile(
+                      AppleSwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const LText('隐藏服务器身份'),
                           value: _hideIdentity,
@@ -669,7 +671,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
                             setState(() => _hideIdentity = v);
                             update(() {});
                           }),
-                      SwitchListTile(
+                      AppleSwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const LText('常见密钥脱敏'),
                           subtitle: const LText('不能识别所有敏感内容，发送前请预览'),
@@ -679,7 +681,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
                             update(() {});
                           }),
                       if (widget.workspace != null)
-                        SwitchListTile(
+                        AppleSwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             title: const LText('在本机保存聊天历史'),
                             subtitle: const LText('关闭会删除该服务器已保存的历史；不进行云同步'),
@@ -708,10 +710,11 @@ class _AiChatSheetState extends State<AiChatSheet> {
 
   Future<void> _preview() async {
     final contextInput = TextEditingController(text: _context);
-    await showDialog<void>(
+    await showAppleDialog<void>(
         context: context,
-        builder: (dialog) => AlertDialog(
+        builder: (dialog) => AppleAlertDialog(
                 title: const LText('发送内容预览'),
+                maxWidth: 440,
                 content: SizedBox(
                     width: double.maxFinite,
                     child: _includeContext
@@ -746,9 +749,9 @@ class _AiChatSheetState extends State<AiChatSheet> {
     if (_sending) return;
     final next = widget.profiles.where((p) => p.id == id).firstOrNull;
     if (next == _profile) return;
-    final confirm = await showDialog<bool>(
+    final confirm = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
                 title: const LText('切换服务商？'),
                 content: const LText('后续提问会把当前对话及摘要发送给新的服务商。若不希望共享历史，请先开始新对话。'),
                 actions: [
@@ -919,7 +922,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
                 ],
               ),
             ),
-            PopupMenuButton<String>(
+            ApplePopupMenuButton<String>(
               tooltip: localized('服务商与预览'),
               enabled: !_sending,
               onSelected: (id) {
@@ -934,12 +937,28 @@ class _AiChatSheetState extends State<AiChatSheet> {
                 }
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'privacy', child: LText('隐私与上下文')),
-                const PopupMenuItem(value: 'analyze', child: LText('读取终端并分析')),
-                const PopupMenuItem(
-                    value: 'preview', child: LText('预览 / 编辑发送内容')),
-                for (final p in widget.profiles)
-                  PopupMenuItem(value: p.id, child: LText('服务商：${p.name}')),
+                const AppleMenuEntry(
+                  value: 'privacy',
+                  label: '隐私与上下文',
+                  icon: Icons.privacy_tip_outlined,
+                ),
+                const AppleMenuEntry(
+                  value: 'analyze',
+                  label: '读取终端并分析',
+                  icon: Icons.terminal_outlined,
+                ),
+                const AppleMenuEntry(
+                  value: 'preview',
+                  label: '预览 / 编辑发送内容',
+                  icon: Icons.preview_outlined,
+                ),
+                for (final (index, p) in widget.profiles.indexed)
+                  AppleMenuEntry(
+                    value: p.id,
+                    label: '服务商：${p.name}',
+                    checked: p.id == _profile?.id,
+                    startsSection: index == 0,
+                  ),
               ],
             ),
             IconButton(
@@ -1084,25 +1103,20 @@ class _AiChatSheetState extends State<AiChatSheet> {
   Widget _buildApprovalSelector(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = _approval.color(scheme);
-    return PopupMenuButton<AiApprovalMode>(
+    return ApplePopupMenuButton<AiApprovalMode>(
       key: const ValueKey('ai-chat-approval-selector'),
       enabled: !_sending,
       tooltip: localized('执行权限'),
       onSelected: (mode) => unawaited(_selectApproval(mode)),
       itemBuilder: (context) => [
         for (final mode in AiApprovalMode.values)
-          PopupMenuItem(
+          AppleMenuEntry(
             key: ValueKey('ai-approval-${mode.id}'),
             value: mode,
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(mode.icon, color: mode.color(scheme)),
-              title: LText(mode.label),
-              subtitle: LText(mode.description),
-              trailing: mode == _approval
-                  ? Icon(Icons.check, color: scheme.primary)
-                  : null,
-            ),
+            icon: mode.icon,
+            label: mode.label,
+            subtitle: mode.description,
+            checked: mode == _approval,
           ),
       ],
       child: Container(
@@ -1131,7 +1145,8 @@ class _AiChatSheetState extends State<AiChatSheet> {
     );
   }
 
-  Widget _buildUploadSelector(BuildContext context) => PopupMenuButton<bool>(
+  Widget _buildUploadSelector(BuildContext context) =>
+      ApplePopupMenuButton<bool>(
         key: const ValueKey('ai-chat-upload-selector'),
         tooltip: localized('终端输出上传'),
         enabled: !_sending,
@@ -1150,8 +1165,16 @@ class _AiChatSheetState extends State<AiChatSheet> {
           }
         },
         itemBuilder: (_) => [
-          const PopupMenuItem(value: true, child: LText('开启终端输出上传')),
-          const PopupMenuItem(value: false, child: LText('关闭终端输出上传')),
+          AppleMenuEntry(
+            value: true,
+            label: '开启终端输出上传',
+            checked: _includeContext,
+          ),
+          AppleMenuEntry(
+            value: false,
+            label: '关闭终端输出上传',
+            checked: !_includeContext,
+          ),
         ],
         child: _selectorFace(context,
             icon: Icons.terminal,
@@ -1163,10 +1186,11 @@ class _AiChatSheetState extends State<AiChatSheet> {
     if (_sending) return;
     // Capture once, preview exactly that snapshot, and never infer exit status.
     final snapshot = _filter(widget.terminalContext());
-    final share = await showDialog<bool>(
+    final share = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
                 title: const LText('读取终端并分析'),
+                maxWidth: 440,
                 content: SizedBox(
                     width: double.maxFinite,
                     child: SingleChildScrollView(
@@ -1193,20 +1217,18 @@ class _AiChatSheetState extends State<AiChatSheet> {
     }
   }
 
-  Widget _buildModelSelector(BuildContext context) => PopupMenuButton<String>(
+  Widget _buildModelSelector(BuildContext context) =>
+      ApplePopupMenuButton<String>(
         key: const ValueKey('ai-chat-model-selector'),
         enabled: !_sending,
         tooltip: _modelTooltip,
         onSelected: (model) => unawaited(_selectModel(model)),
         itemBuilder: (context) => [
           for (final model in _settings.aiModels)
-            PopupMenuItem(
+            AppleMenuEntry(
               value: model,
-              child: _popupItem(
-                context,
-                model,
-                selected: model == _selectedModel,
-              ),
+              label: model,
+              checked: model == _selectedModel,
             ),
         ],
         child: _selectorFace(
@@ -1217,20 +1239,17 @@ class _AiChatSheetState extends State<AiChatSheet> {
       );
 
   Widget _buildReasoningSelector(BuildContext context) =>
-      PopupMenuButton<String>(
+      ApplePopupMenuButton<String>(
         key: const ValueKey('ai-chat-reasoning-selector'),
         enabled: !_sending,
         tooltip: localized('调整思考强度'),
         onSelected: (effort) => unawaited(_selectReasoningEffort(effort)),
         itemBuilder: (context) => [
           for (final effort in supportedAiReasoningEfforts)
-            PopupMenuItem(
+            AppleMenuEntry(
               value: effort,
-              child: _popupItem(
-                context,
-                _reasoningEffortLabel(effort),
-                selected: effort == _selectedReasoningEffort,
-              ),
+              label: _reasoningEffortLabel(effort),
+              checked: effort == _selectedReasoningEffort,
             ),
         ],
         child: _selectorFace(
@@ -1274,33 +1293,6 @@ class _AiChatSheetState extends State<AiChatSheet> {
             const Icon(Icons.arrow_drop_down, size: 18),
           ],
         ),
-      );
-
-  Widget _popupItem(
-    BuildContext context,
-    String label, {
-    required bool selected,
-  }) =>
-      Row(
-        children: [
-          SizedBox(
-            width: 28,
-            child: selected
-                ? Icon(
-                    Icons.check,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.primary,
-                  )
-                : null,
-          ),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
       );
 
   String _reasoningEffortLabel(String effort) => switch (effort) {

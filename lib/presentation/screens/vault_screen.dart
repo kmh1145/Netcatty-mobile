@@ -7,11 +7,13 @@ import '../../application/session_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../infrastructure/ssh/host_auth_resolver.dart';
 import '../../application/home_navigation.dart';
 import '../../application/host_sorting.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/host_editor.dart';
 import '../theme.dart';
+import '../widgets/apple_controls.dart';
 import '../widgets/context_menu.dart';
 import '../widgets/glass.dart';
 import '../widgets/host_system_icon.dart';
@@ -96,7 +98,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                       ),
                 ),
                 const Spacer(),
-                PopupMenuButton<String>(
+                ApplePopupMenuButton<String>(
                   key: const ValueKey('vault-view-menu'),
                   tooltip: localized('服务器视图'),
                   onSelected: (value) {
@@ -112,50 +114,38 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                       notifier.update(settings.copyWith(serverViewMode: value));
                     }
                   },
-                  itemBuilder: (_) {
-                    final check = Icon(
-                      Icons.check,
-                      color: Theme.of(context).colorScheme.primary,
-                    );
-                    return [
-                      for (final (label, mode, icon) in const [
-                        ('网格视图', 'grid', Icons.grid_view_outlined),
-                        ('列表视图', 'list', Icons.view_list_outlined),
-                        ('树形视图', 'tree', Icons.account_tree_outlined),
-                      ])
-                        PopupMenuItem(
-                          value: mode,
-                          child: ListTile(
-                            leading: Icon(icon),
-                            title: LText(label),
-                            trailing: viewMode == mode ? check : null,
-                          ),
-                        ),
-                      const PopupMenuDivider(),
-                      for (final (label, mode, icon) in const [
-                        ('按名称排序', 'name', Icons.sort_by_alpha),
-                        ('按最近连接排序', 'recent', Icons.history),
-                        ('自定义顺序', 'manual', Icons.low_priority),
-                      ])
-                        PopupMenuItem(
-                          value: 'sort:$mode',
-                          child: ListTile(
-                            leading: Icon(icon),
-                            title: LText(label),
-                            trailing:
-                                settings.hostSortMode == mode ? check : null,
-                          ),
-                        ),
-                      const PopupMenuItem(
-                        key: ValueKey('vault-reorder'),
-                        value: 'reorder',
-                        child: ListTile(
-                          leading: Icon(Icons.swap_vert),
-                          title: LText('调整顺序…'),
-                        ),
+                  itemBuilder: (_) => [
+                    for (final (label, mode, icon) in const [
+                      ('网格视图', 'grid', Icons.grid_view_outlined),
+                      ('列表视图', 'list', Icons.view_list_outlined),
+                      ('树形视图', 'tree', Icons.account_tree_outlined),
+                    ])
+                      AppleMenuEntry(
+                        value: mode,
+                        label: label,
+                        icon: icon,
+                        checked: viewMode == mode,
                       ),
-                    ];
-                  },
+                    for (final (index, item) in const [
+                      ('按名称排序', 'name', Icons.sort_by_alpha),
+                      ('按最近连接排序', 'recent', Icons.history),
+                      ('自定义顺序', 'manual', Icons.low_priority),
+                    ].indexed)
+                      AppleMenuEntry(
+                        value: 'sort:${item.$2}',
+                        label: item.$1,
+                        icon: item.$3,
+                        checked: settings.hostSortMode == item.$2,
+                        startsSection: index == 0,
+                      ),
+                    const AppleMenuEntry(
+                      key: ValueKey('vault-reorder'),
+                      value: 'reorder',
+                      label: '调整顺序…',
+                      icon: Icons.swap_vert,
+                      startsSection: true,
+                    ),
+                  ],
                   // The menu button handles the tap; the glass button is
                   // only the visual (its own onPressed stays null).
                   child: GlassIconButton(
@@ -240,10 +230,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                         icon: Icons.dns_outlined,
                         title: '还没有服务器',
                         subtitle: '添加 SSH 或 Telnet 连接，云同步后也会出现在这里。',
-                        action: FilledButton.icon(
-                          onPressed: () => _editHost(),
-                          icon: const Icon(Icons.add),
-                          label: const LText('添加主机'),
+                        action: ApplePress(
+                          child: FilledButton.icon(
+                            onPressed: () => _editHost(),
+                            icon: const Icon(Icons.add),
+                            label: const LText('添加主机'),
+                          ),
                         ),
                       )
                     : RefreshIndicator(
@@ -317,7 +309,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       mode: settings.hostSortMode,
       manualOrder: settings.hostOrder,
     );
-    final order = await showModalBottomSheet<List<String>>(
+    final order = await showAppleBottomSheet<List<String>>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -530,8 +522,15 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       orElse: () => host,
     );
     if (!mounted) return null;
+    final resolved = resolveHostAuth(
+      host,
+      identities: vaultIdentitiesOf(vault),
+      groupConfigs: vaultGroupConfigsOf(vault),
+      proxyProfiles: vault.proxyProfiles,
+      keys: vault.keys,
+    );
     final key = vault.keys.cast<SshKeyProfile?>().firstWhere(
-          (value) => value?.id == host.identityFileId,
+          (value) => value?.id == resolved.identityFileId,
           orElse: () => null,
         );
     final jumps = host.hostChainIds
@@ -546,13 +545,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
           orElse: () => null,
         );
     final proxy = profile?.config ?? host.proxyConfig;
-    final action = await showDialog<_HostAction>(
+    final action = await showAppleDialog<_HostAction>(
       context: context,
-      builder: (context) => AlertDialog(
-        // AlertDialog stretches its icon to the full width; keep the logo
-        // at its own size instead of a long coloured bar.
-        icon: Center(child: HostSystemIcon(host: host, size: 52)),
-        title: LText(host.label),
+      builder: (context) => AppleAlertDialog(
+        icon: HostSystemIcon(host: host, size: 52),
+        title: LText(host.label, textAlign: TextAlign.center),
+        maxWidth: 420,
         content: SizedBox(
           width: 440,
           child: Column(
@@ -562,7 +560,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                 icon: Icons.link,
                 label: '连接地址',
                 value:
-                    '${host.protocol.name.toUpperCase()}  ${host.username}@${host.hostname}:${host.port}',
+                    '${host.protocol.name.toUpperCase()}  ${resolved.username}@${host.hostname}:${resolved.effectiveHost.port}',
               ),
               if (host.systemInfo != null)
                 _DetailRow(
@@ -580,8 +578,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                 icon: Icons.key_outlined,
                 label: '认证',
                 value: key == null
-                    ? (host.password?.isNotEmpty == true ? '密码' : '自动 / 交互式')
-                    : '私钥 · ${key.label}',
+                    ? (resolved.password?.isNotEmpty == true
+                        ? '密码'
+                        : '自动 / 交互式')
+                    : (key.privateKey.trim().isEmpty
+                        ? '私钥 · ${key.label}（无私钥内容）'
+                        : '私钥 · ${key.label}'),
               ),
               if (jumps.isNotEmpty)
                 _DetailRow(
@@ -643,8 +645,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     String algorithm,
     String fingerprint,
   ) async {
-    final vault = ref.read(vaultControllerProvider).data;
-    if (vault == null) return false;
+    final vault = await ref.read(vaultControllerProvider.notifier).ready();
+    if (!mounted) return false;
     final entries = (vault.extras['knownHosts'] as List? ?? const [])
         .whereType<Map>()
         .map((value) => Map<String, dynamic>.from(value))
@@ -661,15 +663,16 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     }
     if (!mounted) return false;
     final changed = existing != null;
-    final accepted = await showDialog<bool>(
+    final accepted = await showAppleDialog<bool>(
           context: context,
           barrierDismissible: false,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             icon: Icon(
               changed ? Icons.warning_amber : Icons.verified_user_outlined,
               color: changed ? Colors.redAccent : null,
             ),
             title: LText(changed ? '服务器指纹已变化' : '确认服务器指纹'),
+            destructive: changed,
             content: LSelectableText(
               '${host.hostname}:${host.port}\n$algorithm\n$fingerprint\n\n'
               '${changed ? '这可能表示服务器重装，也可能是中间人攻击。请重新向管理员核对。' : '首次连接前请与管理员核对。'}',
@@ -713,10 +716,10 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
   ) async {
     if (!mounted) return null;
     final controllers = prompts.map((_) => TextEditingController()).toList();
-    return showDialog<List<String>>(
+    return showAppleDialog<List<String>>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         title: LText(name.isEmpty ? '交互式认证' : name),
         content: SingleChildScrollView(
           child: Column(
@@ -768,11 +771,11 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     final controller = TextEditingController();
     var remember = true;
     var obscure = true;
-    final value = await showDialog<String>(
+    final value = await showAppleDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AppleAlertDialog(
           icon: const Icon(Icons.key_outlined),
           title: const LText('输入私钥口令'),
           content: Column(
@@ -883,7 +886,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       );
     }
     if (!mounted) return;
-    final result = await showModalBottomSheet<HostProfile>(
+    final result = await showAppleBottomSheet<HostProfile>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -900,11 +903,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
   }
 
   Future<bool> _confirmDeleteHost(HostProfile host) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             icon: const Icon(Icons.delete_outline),
             title: const LText('删除服务器？'),
+            destructive: true,
             content: LText('将从保险库中删除“${host.label}”，此操作可通过云同步传播到其他设备。'),
             actions: [
               TextButton(

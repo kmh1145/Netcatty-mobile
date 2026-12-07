@@ -18,6 +18,7 @@ Netcatty-mobile/
 │  ├─ infrastructure/            网络、协议、存储与平台适配
 │  └─ presentation/              页面、主题和组件
 ├─ packages/
+│  ├─ prism_ui/                  vendored 的悬浮底栏与液态玻璃着色器组件（0.1.3，GPL-3.0）
 │  └─ xterm2/                    vendored 的终端模拟器（pub.dev 5.2.0 加本地改动）
 ├─ test/                          单元测试与 Widget Test
 ├─ pubspec.yaml                   版本、依赖和资源声明
@@ -76,6 +77,7 @@ Netcatty-mobile/
 | 文件 | 职责 |
 | --- | --- |
 | `ssh/ssh_service.dart` | SSH/Telnet 连接、认证、主机指纹、代理、跳板机、Shell 和端口转发底层 |
+| `ssh/host_auth_resolver.dart` | 解析桌面端同步主机的 `identities`、分组 `groupConfigs` 继承链与旧版认证兼容 |
 | `ssh/ssh_identity.dart` | 主机身份的私钥装配、加密私钥的口令询问与内存缓存、不支持的私钥格式提示 |
 | `ssh/terminal_input_filter.dart` | 终端输出管线：工具栏一次性修饰状态与 iOS 软键盘回车重复上报的折叠 |
 | `ssh/shell_command_capture.dart` | 按下回车时读取光标行的命令，供 iOS 实时活动使用 |
@@ -152,8 +154,12 @@ Netcatty-mobile/
 | `widgets/port_forward_sheet.dart` | 端口转发配置和活动转发列表 |
 | `widgets/process_widgets.dart` | 进程卡片、进程页行操作与信号、优先级的确认弹窗 |
 | `widgets/network_widgets.dart` | 网络详情卡片与连接列表 |
-| `widgets/glass.dart` | 悬浮标签栏与玻璃质感按钮 |
-| `widgets/context_menu.dart` | 长按上下文菜单 |
+| `widgets/glass.dart` | 通用玻璃表面与玻璃质感圆形按钮 |
+| `widgets/appearance_preview.dart` | 外观设置的迷你手机实时预览与选项缩略图 |
+| `widgets/navigation_glyphs.dart` | 底部导航栏的 5 个 24×24 描边图标定义 |
+| `widgets/prism_bridge.dart` | 将 Material 主题与本地化映射至 `prism_ui` 主题系统，提供应用级 `PrismAppScope` 液态玻璃宿主 |
+| `widgets/apple_controls.dart` | FlClash / iOS 27 风格的弹性按压、锚定弹出菜单、下拉选择器、超椭圆弹窗、开关、分段控件与底部弹窗封装 |
+| `widgets/context_menu.dart` | 长按上下文菜单（支持毛玻璃与超椭圆浮层） |
 | `widgets/ai_approval.dart` | Catty 权限模式的名称、说明和图标 |
 | `widgets/home_back_scope.dart` | 根路由上的系统返回键处理：关闭标签页内的子页面、退出全屏、回到上一个标签页、有会话时退到后台 |
 | `widgets/empty_state.dart` | 通用空状态 |
@@ -247,6 +253,7 @@ assets/
 | 路径 | 职责 |
 | --- | --- |
 | `.github/workflows/mobile.yml` | PR/main 自动分析、测试、Android 签名 APK、iOS 无签名 IPA |
+| `packages/prism_ui/VENDORED.md` | vendored prism_ui 的来源、GPL/第三方许可与本地改动说明 |
 | `packages/xterm2/VENDORED.md` | vendored xterm2 的来源与本地改动说明 |
 | `README.md` | 用户功能、截图、下载与快速开发入口 |
 | `docs/ARCHITECTURE.md` | 依赖与数据流 |

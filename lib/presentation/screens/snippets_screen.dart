@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../application/session_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../widgets/apple_controls.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 
@@ -37,10 +38,12 @@ class SnippetsScreen extends ConsumerWidget {
                 icon: Icons.code,
                 title: '还没有命令片段',
                 subtitle: '保存常用命令，一次点击即可发送到当前终端。',
-                action: FilledButton.icon(
-                  onPressed: () => _edit(context, ref),
-                  icon: const Icon(Icons.add),
-                  label: const LText('新建片段'),
+                action: ApplePress(
+                  child: FilledButton.icon(
+                    onPressed: () => _edit(context, ref),
+                    icon: const Icon(Icons.add),
+                    label: const LText('新建片段'),
+                  ),
                 ),
               )
             : ListView.separated(
@@ -82,7 +85,7 @@ class SnippetsScreen extends ConsumerWidget {
                           );
                         }
                       },
-                      trailing: PopupMenuButton<_SnippetAction>(
+                      trailing: ApplePopupMenuButton<_SnippetAction>(
                         key: ValueKey('snippet-actions-${snippet.id}'),
                         tooltip: localized('片段操作'),
                         onSelected: (action) async {
@@ -96,34 +99,18 @@ class SnippetsScreen extends ConsumerWidget {
                           }
                         },
                         itemBuilder: (context) => [
-                          const PopupMenuItem(
+                          const AppleMenuEntry(
                             value: _SnippetAction.edit,
-                            child: Row(
-                              children: [
-                                Icon(Icons.edit_outlined),
-                                SizedBox(width: 12),
-                                LText('编辑'),
-                              ],
-                            ),
+                            label: '编辑',
+                            icon: Icons.edit_outlined,
                           ),
-                          PopupMenuItem(
+                          AppleMenuEntry(
                             key: ValueKey('delete-snippet-${snippet.id}'),
                             value: _SnippetAction.delete,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.delete_outline,
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                                const SizedBox(width: 12),
-                                LText(
-                                  '删除',
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
-                                ),
-                              ],
-                            ),
+                            label: '删除',
+                            icon: Icons.delete_outline,
+                            destructive: true,
+                            startsSection: true,
                           ),
                         ],
                       ),
@@ -143,7 +130,7 @@ class SnippetsScreen extends ConsumerWidget {
     final label = TextEditingController(text: snippet?.label);
     final command = TextEditingController(text: snippet?.command);
     var autoRun = snippet?.autoRun ?? true;
-    final result = await showModalBottomSheet<CommandSnippet>(
+    final result = await showAppleBottomSheet<CommandSnippet>(
       context: context,
       isScrollControlled: true,
       builder: (context) => StatefulBuilder(
@@ -174,7 +161,7 @@ class SnippetsScreen extends ConsumerWidget {
                 style: const TextStyle(fontFamily: 'monospace'),
                 decoration: LInputDecoration(labelText: '命令'),
               ),
-              SwitchListTile(
+              AppleSwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const LText('发送后立即执行'),
                 value: autoRun,
@@ -182,25 +169,27 @@ class SnippetsScreen extends ConsumerWidget {
               ),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(
-                  onPressed: () {
-                    if (label.text.trim().isEmpty ||
-                        command.text.trim().isEmpty) {
-                      return;
-                    }
-                    Navigator.pop(
-                      context,
-                      CommandSnippet({
-                        ...?snippet?.data,
-                        'id': snippet?.id ?? const Uuid().v4(),
-                        'label': label.text.trim(),
-                        'command': command.text,
-                        'noAutoRun': !autoRun,
-                        'kind': 'snippet',
-                      }),
-                    );
-                  },
-                  child: const LText('保存'),
+                child: ApplePress(
+                  child: FilledButton(
+                    onPressed: () {
+                      if (label.text.trim().isEmpty ||
+                          command.text.trim().isEmpty) {
+                        return;
+                      }
+                      Navigator.pop(
+                        context,
+                        CommandSnippet({
+                          ...?snippet?.data,
+                          'id': snippet?.id ?? const Uuid().v4(),
+                          'label': label.text.trim(),
+                          'command': command.text,
+                          'noAutoRun': !autoRun,
+                          'kind': 'snippet',
+                        }),
+                      );
+                    },
+                    child: const LText('保存'),
+                  ),
                 ),
               ),
             ],
@@ -217,14 +206,15 @@ class SnippetsScreen extends ConsumerWidget {
     WidgetRef ref,
     CommandSnippet snippet,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             icon: Icon(
               Icons.delete_outline,
               color: Theme.of(context).colorScheme.error,
             ),
             title: const LText('删除命令片段？'),
+            destructive: true,
             content: LText(
               '将删除“${snippet.label}”，此操作可通过云同步传播到其他设备。',
             ),
@@ -236,10 +226,6 @@ class SnippetsScreen extends ConsumerWidget {
               FilledButton(
                 key: const ValueKey('confirm-delete-snippet'),
                 onPressed: () => Navigator.pop(context, true),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                  foregroundColor: Theme.of(context).colorScheme.onError,
-                ),
                 child: const LText('删除'),
               ),
             ],

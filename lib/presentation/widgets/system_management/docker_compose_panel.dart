@@ -4,6 +4,7 @@ import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart
 import '../../../domain/models/system_management.dart';
 import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
+import '../apple_controls.dart';
 import 'docker_image_badge.dart';
 
 class DockerComposePanel extends StatefulWidget {
@@ -206,11 +207,12 @@ class _DockerComposePanelState extends State<DockerComposePanel> {
     String message,
     String action,
   ) async =>
-      await showDialog<bool>(
+      await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
           icon: const Icon(Icons.warning_amber_outlined),
           title: LText(title),
+          destructive: true,
           content: LText(message),
           actions: [
             TextButton(
@@ -458,31 +460,27 @@ class _ComposeProjectCard extends StatelessWidget {
                     onPressed: busy ? null : onLogs,
                     icon: const Icon(Icons.article_outlined),
                   ),
-                  PopupMenuButton<DockerComposeAction>(
+                  ApplePopupMenuButton<DockerComposeAction>(
                     tooltip: localized('更多 Compose 操作'),
                     enabled: !busy,
                     onSelected: onAction,
                     itemBuilder: (context) => const [
-                      PopupMenuItem(
+                      AppleMenuEntry(
                         value: DockerComposeAction.pull,
-                        child: ListTile(
-                          leading: Icon(Icons.download),
-                          title: LText('仅拉取最新镜像'),
-                        ),
+                        icon: Icons.download,
+                        label: '仅拉取最新镜像',
                       ),
-                      PopupMenuItem(
+                      AppleMenuEntry(
                         value: DockerComposeAction.recreate,
-                        child: ListTile(
-                          leading: Icon(Icons.autorenew),
-                          title: LText('使用当前镜像重建容器'),
-                        ),
+                        icon: Icons.autorenew,
+                        label: '使用当前镜像重建容器',
                       ),
-                      PopupMenuItem(
+                      AppleMenuEntry(
                         value: DockerComposeAction.down,
-                        child: ListTile(
-                          leading: Icon(Icons.delete_sweep_outlined),
-                          title: LText('停止并移除项目'),
-                        ),
+                        icon: Icons.delete_sweep_outlined,
+                        label: '停止并移除项目',
+                        destructive: true,
+                        startsSection: true,
                       ),
                     ],
                   ),

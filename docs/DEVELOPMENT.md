@@ -57,9 +57,11 @@ flutter run
 dart format --output=none --set-exit-if-changed lib test
 ```
 
-### 依赖：vendored 的 xterm2
+### 依赖：vendored 的 xterm2 与 prism_ui
 
 终端模拟器 `xterm2` 不从 pub.dev 解析，而是以 vendored 形式放在 `packages/xterm2`（来源 5.2.0，MIT）。本地改动只有输入法联想开关，记录在 `packages/xterm2/VENDORED.md`。格式检查范围仍是 `lib test`，`analysis_options.yaml` 排除了 `packages/**`。升级时复制新版 `lib/`、`LICENSE` 和 `pubspec.yaml`，再按 `VENDORED.md` 重新应用本地改动。
+
+悬浮底栏、固定底栏与液态玻璃着色器组件 `prism_ui` 同样以 vendored 形式放在 `packages/prism_ui`（来源 0.1.3，GPL-3.0，保留 `NOTICE` 第三方声明），说明见 `packages/prism_ui/VENDORED.md`。必须保留包名 `prism_ui`，以便正确加载 `packages/prism_ui/shaders/*.frag` 着色器资产。
 
 ### Windows 上的本地运行
 
@@ -151,6 +153,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `terminal_connection_dialog_test.dart` | Pending 标签、连接弹窗和会话隔离 |
 | `terminal_input_controller_test.dart` | 软键盘输入、iOS 回车重复上报折叠与工具栏修饰键 |
 | `ssh_identity_test.dart` | 主机私钥装配、空口令归一化与私钥类型识别 |
+| `host_auth_resolver_test.dart` | 桌面端 `identities`/`groupConfigs` 凭据解析、旧版认证兼容与安全存储脱敏 |
 | `sftp_terminal_usability_test.dart` | SFTP 递归传输、进度、零拷贝、快捷键与 PiP 文本 |
 | `system_management_service_test.dart` | 进程、Docker、Compose、服务、Caddy、tmux 命令与解析 |
 | `ssh_key_passphrase_test.dart` | 加密私钥的口令询问、内存缓存、格式检查与后台解密 |
@@ -162,7 +165,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `monitor_details_test.dart` | 监控面板缓存读数、详情展开、按需采样与后台暂停 |
 | `live_activity_test.dart` | 提示符后的命令提取、灵动岛载荷与深链 |
 | `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
-| `glass_tab_bar_test.dart` | 悬浮标签栏的选中与指示器布局 |
+| `prism_navigation_dock_test.dart` | `prism_ui` 悬浮/固定底栏、`HomeTabStack` 状态保持及外观设置页交互 |
 | `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史、根路由接线，设置分区页先回设置主页 |
 | `mobile_v1_features_test.dart` | 关键移动端功能回归 |
 

@@ -4,16 +4,26 @@ import 'package:dartssh2/dartssh2.dart';
 
 import '../../domain/models/host.dart';
 
+/// Finds the stored [SshKeyProfile] referenced by [host.identityFileId].
+SshKeyProfile? findHostKeyProfile(
+  HostProfile host,
+  List<SshKeyProfile> keys,
+) {
+  final targetId = host.identityFileId?.trim() ?? '';
+  if (targetId.isEmpty) return null;
+  for (final value in keys) {
+    if (value.id.trim() == targetId) return value;
+  }
+  return null;
+}
+
 /// Builds the client identities for [host] from the vault [keys].
 ///
 /// Returns null when the host does not reference a usable private key, so the
 /// caller can fall back to password authentication.
 List<SSHKeyPair>? buildHostIdentities(
     HostProfile host, List<SshKeyProfile> keys) {
-  final identity = keys.cast<SshKeyProfile?>().firstWhere(
-        (value) => value?.id == host.identityFileId,
-        orElse: () => null,
-      );
+  final identity = findHostKeyProfile(host, keys);
   if (identity == null || identity.privateKey.isEmpty) return null;
   return SSHKeyPair.fromPem(
       identity.privateKey, normalizedPassphrase(identity));
@@ -75,12 +85,32 @@ String normalizePrivateKeyText(String text) {
     value = value.replaceAll(r'\r\n', '\n').replaceAll(r'\n', '\n');
   }
   value = value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-  return value.split('\n').map((line) => line.trim()).join('\n').trim();
+  final lines = value.split('\n').map((line) => line.trim()).toList();
+  final beginIndex = lines.indexWhere(
+    (line) =>
+        line.startsWith('-----BEGIN ') && line.endsWith('PRIVATE KEY-----'),
+  );
+  if (beginIndex >= 0) {
+    final endIndex = lines.indexWhere(
+      (line) =>
+          line.startsWith('-----END ') && line.endsWith('PRIVATE KEY-----'),
+      beginIndex + 1,
+    );
+    if (endIndex > beginIndex) {
+      return lines.sublist(beginIndex, endIndex + 1).join('\n').trim();
+    }
+  }
+  return lines.join('\n').trim();
 }
 
 /// Rejects key formats dartssh2 cannot read with a message that says how to
 /// convert them, instead of a bare "Unsupported key type".
 void _ensureSupportedKeyFormat(String pem) {
+  if (pem.startsWith('enc:v1:')) {
+    throw const SshKeyException(
+      '私钥为桌面端加密占位符，移动端无法解密；请在桌面端重新同步或在移动端重新导入',
+    );
+  }
   if (pem.startsWith('PuTTY-User-Key-File')) {
     throw const SshKeyException(
       '暂不支持 PuTTY 私钥（.ppk），请用 PuTTYgen 导出为 OpenSSH 格式后重新导入',
@@ -112,12 +142,32 @@ Future<List<SSHKeyPair>?> loadHostIdentities(
   List<SshKeyProfile> keys, {
   KeyPassphraseHandler? requestPassphrase,
   Map<String, String>? passphraseCache,
+  bool requireKey = false,
 }) async {
-  final identity = keys.cast<SshKeyProfile?>().firstWhere(
-        (value) => value?.id == host.identityFileId,
-        orElse: () => null,
+  final identity = findHostKeyProfile(host, keys);
+  if (identity == null) {
+    if (!requireKey) return null;
+    if ((host.identityFileId ?? '').trim().isNotEmpty) {
+      throw const SshKeyException('找不到关联的 SSH 私钥，请在主机设置中重新选择或导入私钥');
+    }
+    if (host.data['identityFilePaths'] is List &&
+        (host.data['identityFilePaths'] as List).isNotEmpty) {
+      throw const SshKeyException(
+        '该主机使用桌面端本地路径私钥，移动端无法读取；请在「SSH 密钥」中导入私钥后绑定',
       );
-  if (identity == null || identity.privateKey.trim().isEmpty) return null;
+    }
+    throw const SshKeyException('当前主机已设为私钥认证，但未绑定可用私钥，请在主机设置中选择或导入私钥');
+  }
+  if (identity.privateKey.trim().isEmpty) {
+    if (identity.data['source'] == 'reference') {
+      throw SshKeyException(
+        '私钥「${identity.label}」为桌面端本地文件引用，不含私钥内容；请在桌面端改为导入私钥，或在移动端重新导入',
+      );
+    }
+    throw SshKeyException(
+      '私钥「${identity.label}」内容为空，请在「SSH 密钥」中重新导入',
+    );
+  }
   final pem = normalizePrivateKeyText(identity.privateKey);
   _ensureSupportedKeyFormat(pem);
 

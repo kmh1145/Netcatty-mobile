@@ -8,6 +8,7 @@ import '../../../domain/models/host.dart';
 import '../../../domain/models/system_management.dart';
 import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
+import '../apple_controls.dart';
 
 class TmuxManagerPanel extends StatefulWidget {
   const TmuxManagerPanel({
@@ -97,11 +98,12 @@ class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
     final name = TextEditingController();
     final command = TextEditingController();
     CommandSnippet? selectedSnippet;
-    final result = await showDialog<({String name, String command})>(
+    final result = await showAppleDialog<({String name, String command})>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AppleAlertDialog(
           title: const LText('新建 tmux session'),
+          maxWidth: 420,
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -116,21 +118,14 @@ class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
                 ),
                 const SizedBox(height: 12),
                 if (widget.snippets.isNotEmpty) ...[
-                  DropdownButtonFormField<CommandSnippet>(
-                    initialValue: selectedSnippet,
-                    isExpanded: true,
-                    decoration: LInputDecoration(
-                      labelText: '从命令片段选择（可选）',
-                    ),
+                  AppleDropdownField<CommandSnippet>(
+                    value: selectedSnippet,
+                    labelText: '从命令片段选择（可选）',
                     items: widget.snippets
                         .map(
-                          (snippet) => DropdownMenuItem(
+                          (snippet) => AppleMenuEntry(
                             value: snippet,
-                            child: LText(
-                              snippet.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            label: snippet.label,
                           ),
                         )
                         .toList(growable: false),
@@ -188,11 +183,12 @@ class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
   }
 
   Future<void> _killSession(TmuxSessionInfo session) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             icon: const Icon(Icons.warning_amber_outlined),
             title: const LText('结束 tmux session？'),
+            destructive: true,
             content: LText(
               '${session.name} 中的所有窗口和程序都会被终止，此操作无法撤销。',
             ),

@@ -2,8 +2,10 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../localization/localized_widgets.dart';
+import 'prism_bridge.dart';
 
 class ContextMenuAction<T> {
   const ContextMenuAction({
@@ -35,28 +37,32 @@ Future<T?> showContextMenu<T>({
   required Rect anchor,
   required Widget preview,
   required List<ContextMenuAction<T>> actions,
-}) =>
-    Navigator.of(context, rootNavigator: true).push<T>(
-      _ContextMenuRoute<T>(
-        anchor: anchor,
-        preview: preview,
-        actions: actions,
-        barrierLabel:
-            MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      ),
-    );
+}) {
+  final callerTheme = Theme.of(context);
+  return Navigator.of(context, rootNavigator: true).push<T>(
+    _ContextMenuRoute<T>(
+      anchor: anchor,
+      preview: preview,
+      actions: actions,
+      callerTheme: callerTheme,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    ),
+  );
+}
 
 class _ContextMenuRoute<T> extends PopupRoute<T> {
   _ContextMenuRoute({
     required this.anchor,
     required this.preview,
     required this.actions,
+    required this.callerTheme,
     required this.barrierLabel,
   });
 
   final Rect anchor;
   final Widget preview;
   final List<ContextMenuAction<T>> actions;
+  final ThemeData callerTheme;
 
   @override
   final String barrierLabel;
@@ -79,76 +85,89 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-    final pop = CurvedAnimation(
-      parent: animation,
-      curve: const Cubic(0.34, 1.32, 0.64, 1),
-      reverseCurve: Curves.easeIn,
-    );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // The blur is static while the menu is open, so it is only computed
-        // during the short fade.
-        FadeTransition(
-          opacity: fade,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => Navigator.pop(context),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: ColoredBox(
-                color: Colors.black.withValues(alpha: dark ? 0.35 : 0.14),
-              ),
-            ),
-          ),
-        ),
-        CustomMultiChildLayout(
-          delegate: _ContextMenuLayout(
-            anchor: anchor,
-            padding: MediaQuery.paddingOf(context),
-          ),
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final dark = callerTheme.brightness == Brightness.dark;
+    final fade = disableAnimations
+        ? kAlwaysCompleteAnimation
+        : CurvedAnimation(parent: animation, curve: Curves.easeOut);
+    final pop = disableAnimations
+        ? kAlwaysCompleteAnimation
+        : CurvedAnimation(
+            parent: animation,
+            curve: const Cubic(0.34, 1.32, 0.64, 1),
+            reverseCurve: Curves.easeIn,
+          );
+    return Theme(
+      data: callerTheme,
+      child: PrismWidgetScope(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            LayoutId(
-              id: _Slot.preview,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.97, end: 1).animate(pop),
-                child: FadeTransition(
-                  opacity: fade,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black
-                                .withValues(alpha: dark ? 0.45 : 0.16),
-                            blurRadius: 24,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: preview,
-                    ),
+            // The blur is static while the menu is open, so it is only computed
+            // during the short fade.
+            FadeTransition(
+              opacity: fade,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.pop(context),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: dark ? 0.35 : 0.14),
                   ),
                 ),
               ),
             ),
-            LayoutId(
-              id: _Slot.menu,
-              child: FadeTransition(
-                opacity: fade,
-                child: ScaleTransition(
-                  alignment: Alignment.topLeft,
-                  scale: Tween<double>(begin: 0.85, end: 1).animate(pop),
-                  child: _ContextMenuPanel<T>(actions: actions),
-                ),
+            CustomMultiChildLayout(
+              delegate: _ContextMenuLayout(
+                anchor: anchor,
+                padding: MediaQuery.paddingOf(context),
               ),
+              children: [
+                LayoutId(
+                  id: _Slot.preview,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.97, end: 1).animate(pop),
+                    child: FadeTransition(
+                      opacity: fade,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black
+                                    .withValues(alpha: dark ? 0.45 : 0.16),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: preview,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                LayoutId(
+                  id: _Slot.menu,
+                  child: FadeTransition(
+                    opacity: fade,
+                    child: ScaleTransition(
+                      alignment: Alignment.topLeft,
+                      scale: Tween<double>(begin: 0.85, end: 1).animate(pop),
+                      child: prism.ElasticPress(
+                        enabled: !disableAnimations,
+                        child: _ContextMenuPanel<T>(actions: actions),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -175,7 +194,7 @@ class _ContextMenuLayout extends MultiChildLayoutDelegate {
     );
     final menuSize = layoutChild(
       _Slot.menu,
-      BoxConstraints.tightFor(width: math.min(250.0, available)),
+      BoxConstraints.tightFor(width: math.min(256.0, available)),
     );
     final top = padding.top + 8;
     final bottom = size.height - padding.bottom - 8;
@@ -211,6 +230,9 @@ class _ContextMenuPanel<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
+    final prismScheme = prism.Theme.of(context).colorScheme;
+    final glassEnabled = prism.LiquidGlassScope.of(context);
+    final shadows = prism.menuShadows(prismScheme);
     final rows = <Widget>[];
     for (var index = 0; index < actions.length; index++) {
       final action = actions[index];
@@ -223,44 +245,113 @@ class _ContextMenuPanel<T> extends StatelessWidget {
                   color: theme.colorScheme.onSurface
                       .withValues(alpha: dark ? 0.12 : 0.06),
                 )
-              : const Divider(height: 1, indent: 48),
+              : Divider(
+                  height: 1,
+                  indent: 48,
+                  color: theme.colorScheme.outlineVariant
+                      .withValues(alpha: dark ? 0.45 : 0.6),
+                ),
         );
       }
       final color = action.destructive
           ? theme.colorScheme.error
           : theme.colorScheme.onSurface;
       rows.add(
-        InkWell(
-          key: ValueKey('context-menu-${action.value}'),
-          onTap: () => Navigator.pop(context, action.value),
-          child: SizedBox(
-            height: 48,
-            child: Row(
-              children: [
-                const SizedBox(width: 16),
-                Icon(action.icon, size: 20, color: color),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: LText(
-                    action.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 16, color: color),
-                  ),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey('context-menu-${action.value}'),
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: action.destructive
+                ? theme.colorScheme.error.withValues(alpha: 0.08)
+                : theme.colorScheme.onSurface.withValues(alpha: 0.06),
+            highlightColor: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+            onTap: () => Navigator.pop(context, action.value),
+            child: SizedBox(
+              height: 48,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    Icon(action.icon, size: 20, color: color),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: LText(
+                        action.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w500,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
       );
     }
-    return Material(
-      color: theme.colorScheme.surface,
-      elevation: 10,
-      shadowColor: Colors.black.withValues(alpha: dark ? 0.5 : 0.2),
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
+
+    const radius = prism.AppCorner.listGroup;
+    final body = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
       child: Column(mainAxisSize: MainAxisSize.min, children: rows),
     );
+
+    if (glassEnabled) {
+      final rim = prism.LiquidGlassRim.menu(prismScheme);
+      return CustomPaint(
+        foregroundPainter: _ContextMenuRimPainter(rim: rim, radius: radius),
+        child: prism.LiquidGlass(
+          style: prism.LiquidGlassStyle.menu(prismScheme),
+          borderRadius: BorderRadius.circular(radius),
+          shadows: shadows,
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.all(Radius.circular(radius)),
+              ),
+            ),
+            child: body,
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: ShapeDecoration(
+        color: prism.SurfaceLevel.floatingOf(prismScheme).colorOf(prismScheme),
+        shape: prism.AppShape.all(radius).copyWith(
+          side: BorderSide(
+            color: theme.colorScheme.outlineVariant
+                .withValues(alpha: dark ? 0.55 : 0.7),
+            width: 0.7,
+          ),
+        ),
+        shadows: shadows,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: body,
+    );
   }
+}
+
+class _ContextMenuRimPainter extends CustomPainter {
+  const _ContextMenuRimPainter({required this.rim, required this.radius});
+
+  final prism.LiquidGlassRim rim;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    rim.paintLine(canvas, Offset.zero & size, radius);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ContextMenuRimPainter oldDelegate) =>
+      oldDelegate.rim != rim || oldDelegate.radius != radius;
 }

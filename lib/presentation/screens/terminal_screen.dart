@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:xterm2/xterm.dart';
 
 import '../../application/session_controller.dart';
@@ -12,10 +13,12 @@ import '../../application/home_navigation.dart';
 import '../../application/live_activity_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
+import '../../domain/models/settings.dart';
 import '../../infrastructure/ai/ai_agent.dart';
 import '../../infrastructure/ai/ai_service.dart';
 import '../widgets/ai_panel.dart';
 import '../widgets/ai_providers_page.dart';
+import '../widgets/apple_controls.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
 import '../../infrastructure/ssh/terminal_picture_in_picture_service.dart';
 import '../../infrastructure/storage/vault_repository.dart';
@@ -42,7 +45,10 @@ class TerminalScreen extends ConsumerStatefulWidget {
 }
 
 class _TerminalScreenState extends ConsumerState<TerminalScreen> {
-  var _split = false;
+  String? _splitDirection;
+  String? _primarySplitSessionId;
+  String? _secondarySplitSessionId;
+  int _focusedSplitPane = 0;
   StreamSubscription<bool>? _pictureInPictureSubscription;
   final _keyboard = _TerminalKeyboardBridge();
 
@@ -77,6 +83,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           terminalImeSuggestions: value.terminalImeSuggestions,
           terminalQuickKeys: value.terminalQuickKeys,
           terminalCustomKeys: value.terminalCustomKeys,
+          terminalSplitDirection: value.terminalSplitDirection,
           customBackground: hasCustomBackground(value),
         ),
       ),
@@ -129,6 +136,37 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                   scrollDirection: Axis.horizontal,
                                   buildDefaultDragHandles: false,
                                   itemCount: state.tabCount,
+                                  proxyDecorator: (child, index, animation) {
+                                    final disableAnimations =
+                                        MediaQuery.disableAnimationsOf(context);
+                                    if (disableAnimations) {
+                                      return Material(
+                                        type: MaterialType.transparency,
+                                        color: Colors.transparent,
+                                        shadowColor: Colors.transparent,
+                                        elevation: 0,
+                                        child: child,
+                                      );
+                                    }
+                                    return AnimatedBuilder(
+                                      animation: animation,
+                                      builder: (context, child) {
+                                        final t = Curves.easeOutCubic
+                                            .transform(animation.value);
+                                        return Transform.scale(
+                                          scale: 1.0 + 0.04 * t,
+                                          child: Material(
+                                            type: MaterialType.transparency,
+                                            color: Colors.transparent,
+                                            shadowColor: Colors.transparent,
+                                            elevation: 0,
+                                            child: child,
+                                          ),
+                                        );
+                                      },
+                                      child: child,
+                                    );
+                                  },
                                   onReorderItem: ref
                                       .read(
                                         sessionControllerProvider.notifier,
@@ -223,12 +261,25 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                                 ? '${session.host.label} #$occurrence'
                                                 : session.host.label,
                                           ),
-                                          onPressed: () => ref
-                                              .read(
-                                                sessionControllerProvider
-                                                    .notifier,
-                                              )
-                                              .activate(index),
+                                          onPressed: () {
+                                            ref
+                                                .read(
+                                                  sessionControllerProvider
+                                                      .notifier,
+                                                )
+                                                .activate(index);
+                                            if (_splitDirection != null) {
+                                              setState(() {
+                                                if (_focusedSplitPane == 0) {
+                                                  _primarySplitSessionId =
+                                                      session.id;
+                                                } else {
+                                                  _secondarySplitSessionId =
+                                                      session.id;
+                                                }
+                                              });
+                                            }
+                                          },
                                           onDeleted: () =>
                                               _confirmClose(index, session),
                                         ),
@@ -238,15 +289,18 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                 ),
                         ),
                         if (visibleSession != null)
-                          IconButton(
-                            key: const ValueKey(
-                              'terminal-performance-monitor',
+                          ApplePress(
+                            child: IconButton(
+                              key: const ValueKey(
+                                'terminal-performance-monitor',
+                              ),
+                              tooltip: localized('性能监控'),
+                              onPressed: visibleSession.isSsh
+                                  ? () =>
+                                      _openPerformanceMonitor(visibleSession)
+                                  : null,
+                              icon: const Icon(Icons.monitor_heart_outlined),
                             ),
-                            tooltip: localized('性能监控'),
-                            onPressed: visibleSession.isSsh
-                                ? () => _openPerformanceMonitor(visibleSession)
-                                : null,
-                            icon: const Icon(Icons.monitor_heart_outlined),
                           ),
                       ],
                     ),
@@ -281,11 +335,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                               title: '没有活动会话',
                               subtitle: '从“保险库”选择主机开始连接。',
                             )
-                          : LayoutBuilder(
-                              builder: (context, constraints) {
+                          : Builder(
+                              builder: (context) {
                                 if (pictureInPicture ||
-                                    !_split ||
-                                    state.sessions.length < 2) {
+                                    _splitDirection == null) {
                                   return _TerminalPane(
                                     key: ValueKey(state.active!.id),
                                     session: state.active!,
@@ -303,45 +356,57 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                         customBackground && !pictureInPicture,
                                   );
                                 }
-                                final secondIndex = (state.activeIndex + 1) %
-                                    state.sessions.length;
+                                final fallback = state.active!;
+                                final primarySession = _resolveSplitSession(
+                                  state.sessions,
+                                  _primarySplitSessionId,
+                                  fallback,
+                                );
+                                final secondarySession = _resolveSplitSession(
+                                  state.sessions,
+                                  _secondarySplitSessionId,
+                                  fallback,
+                                );
+                                final isLeftRight =
+                                    _splitDirection == 'leftRight';
+                                final sharedSession =
+                                    primarySession.id == secondarySession.id;
                                 final children = [
                                   Expanded(
-                                    child: _TerminalPane(
-                                      key: ValueKey(state.active!.id),
-                                      session: state.active!,
-                                      fontSize: settings.terminalFontSize,
-                                      secureKeyboard:
-                                          settings.terminalSecureKeyboard,
-                                      tapToKeyboard:
-                                          settings.terminalTapToKeyboard,
-                                      imeSuggestions:
-                                          settings.terminalImeSuggestions,
-                                      keyboard: _keyboard,
-                                      pictureInPicture: false,
-                                      transparentBackground: customBackground,
+                                    child: _buildSplitPane(
+                                      paneIndex: 0,
+                                      paneSession: primarySession,
+                                      sessions: state.sessions,
+                                      settings: settings,
+                                      customBackground: customBackground,
+                                      autoResize: true,
+                                      avoidFullscreenPerfButton:
+                                          fullscreen && !isLeftRight,
                                     ),
                                   ),
-                                  const Divider(height: 1, thickness: 1),
+                                  isLeftRight
+                                      ? const VerticalDivider(
+                                          width: 1,
+                                          thickness: 1,
+                                        )
+                                      : const Divider(
+                                          height: 1,
+                                          thickness: 1,
+                                        ),
                                   Expanded(
-                                    child: _TerminalPane(
-                                      key: ValueKey(
-                                          state.sessions[secondIndex].id),
-                                      session: state.sessions[secondIndex],
-                                      fontSize: settings.terminalFontSize,
-                                      secureKeyboard:
-                                          settings.terminalSecureKeyboard,
-                                      tapToKeyboard:
-                                          settings.terminalTapToKeyboard,
-                                      imeSuggestions:
-                                          settings.terminalImeSuggestions,
-                                      pictureInPicture: false,
-                                      transparentBackground: customBackground,
+                                    child: _buildSplitPane(
+                                      paneIndex: 1,
+                                      paneSession: secondarySession,
+                                      sessions: state.sessions,
+                                      settings: settings,
+                                      customBackground: customBackground,
+                                      autoResize: !sharedSession,
+                                      avoidFullscreenPerfButton:
+                                          fullscreen && isLeftRight,
                                     ),
                                   ),
                                 ];
-                                return constraints.maxWidth >
-                                        constraints.maxHeight
+                                return isLeftRight
                                     ? Row(children: children)
                                     : Column(children: children);
                               },
@@ -357,7 +422,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                     onSend: ref.read(sessionControllerProvider.notifier).send,
                     onAi: () => _openAi(visibleSession),
                     onPortForward: visibleSession.isSsh
-                        ? () => showModalBottomSheet<void>(
+                        ? () => showAppleBottomSheet<void>(
                               context: context,
                               isScrollControlled: true,
                               builder: (_) =>
@@ -365,10 +430,11 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                             )
                         : null,
                     onSystemManagement: visibleSession.isSsh
-                        ? () => showModalBottomSheet<void>(
+                        ? () => showAppleBottomSheet<void>(
                               context: context,
                               useSafeArea: true,
                               isScrollControlled: true,
+                              showGrabHandle: false,
                               backgroundColor: Colors.transparent,
                               builder: (_) => SystemManagementSheet(
                                 session: visibleSession,
@@ -399,9 +465,17 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                     onFullscreen: () => ref
                         .read(terminalFullscreenProvider.notifier)
                         .state = !fullscreen,
-                    split: _split,
-                    onSplit: state.sessions.length > 1
-                        ? () => setState(() => _split = !_split)
+                    split: _splitDirection != null && state.sessions.isNotEmpty,
+                    splitDirection:
+                        _splitDirection ?? settings.terminalSplitDirection,
+                    onSplit: state.sessions.isNotEmpty
+                        ? () =>
+                            _toggleSplit(state, settings.terminalSplitDirection)
+                        : null,
+                    onSelectSplitDirection: state.sessions.isNotEmpty
+                        ? (direction) => direction == null
+                            ? _exitSplit()
+                            : _enterOrSwitchSplit(state, direction)
                         : null,
                     transparentBackground: customBackground,
                   ),
@@ -432,6 +506,160 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  ActiveTerminalSession _resolveSplitSession(
+    List<ActiveTerminalSession> sessions,
+    String? preferredId,
+    ActiveTerminalSession fallback,
+  ) {
+    if (preferredId != null) {
+      for (final session in sessions) {
+        if (session.id == preferredId) return session;
+      }
+    }
+    return fallback;
+  }
+
+  String _sessionLabel(
+    List<ActiveTerminalSession> sessions,
+    int index,
+  ) {
+    final hostId = sessions[index].host.id;
+    final duplicateCount =
+        sessions.where((value) => value.host.id == hostId).length;
+    if (duplicateCount <= 1) return sessions[index].host.label;
+    final occurrence = sessions
+        .take(index + 1)
+        .where((value) => value.host.id == hostId)
+        .length;
+    return '${sessions[index].host.label} #$occurrence';
+  }
+
+  void _enterOrSwitchSplit(SessionState state, String direction) {
+    if (state.sessions.isEmpty) return;
+    if (_splitDirection != null) {
+      setState(() => _splitDirection = direction);
+      return;
+    }
+    final active = state.active!;
+    final activeIndex = state.activeIndex.clamp(0, state.sessions.length - 1);
+    final secondaryIndex = state.sessions.length > 1
+        ? (activeIndex + 1) % state.sessions.length
+        : activeIndex;
+    setState(() {
+      _primarySplitSessionId = active.id;
+      _secondarySplitSessionId = state.sessions[secondaryIndex].id;
+      _focusedSplitPane = 0;
+      _splitDirection = direction;
+    });
+  }
+
+  void _toggleSplit(SessionState state, String preferredDirection) {
+    if (_splitDirection != null) {
+      _exitSplit();
+    } else {
+      _enterOrSwitchSplit(state, preferredDirection);
+    }
+  }
+
+  void _exitSplit() {
+    if (_splitDirection == null) return;
+    setState(() {
+      _splitDirection = null;
+      _focusedSplitPane = 0;
+    });
+  }
+
+  void _focusSplitPane(
+    int paneIndex,
+    ActiveTerminalSession session,
+    List<ActiveTerminalSession> sessions,
+  ) {
+    if (_focusedSplitPane != paneIndex && mounted) {
+      setState(() => _focusedSplitPane = paneIndex);
+    }
+    final index = sessions.indexWhere((value) => value.id == session.id);
+    if (index >= 0 &&
+        ref.read(sessionControllerProvider).activeIndex != index) {
+      ref.read(sessionControllerProvider.notifier).activate(index);
+    }
+  }
+
+  void _selectSplitPaneSession(
+    int paneIndex,
+    ActiveTerminalSession session,
+    List<ActiveTerminalSession> sessions,
+  ) {
+    setState(() {
+      if (paneIndex == 0) {
+        _primarySplitSessionId = session.id;
+      } else {
+        _secondarySplitSessionId = session.id;
+      }
+      _focusedSplitPane = paneIndex;
+    });
+    final index = sessions.indexWhere((value) => value.id == session.id);
+    if (index >= 0) {
+      ref.read(sessionControllerProvider.notifier).activate(index);
+    }
+  }
+
+  Widget _buildSplitPane({
+    required int paneIndex,
+    required ActiveTerminalSession paneSession,
+    required List<ActiveTerminalSession> sessions,
+    required ({
+      double terminalFontSize,
+      bool terminalSecureKeyboard,
+      bool terminalTapToKeyboard,
+      bool terminalImeSuggestions,
+      List<String> terminalQuickKeys,
+      List<TerminalCustomKey> terminalCustomKeys,
+      String terminalSplitDirection,
+      bool customBackground,
+    }) settings,
+    required bool customBackground,
+    required bool autoResize,
+    required bool avoidFullscreenPerfButton,
+  }) {
+    final focused = _focusedSplitPane == paneIndex;
+    final labels = {
+      for (var i = 0; i < sessions.length; i++)
+        sessions[i].id: _sessionLabel(sessions, i),
+    };
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _TerminalPane(
+          key: ValueKey('split-pane-$paneIndex-${paneSession.id}'),
+          session: paneSession,
+          fontSize: settings.terminalFontSize,
+          secureKeyboard: settings.terminalSecureKeyboard,
+          tapToKeyboard: settings.terminalTapToKeyboard,
+          imeSuggestions: settings.terminalImeSuggestions,
+          autoResize: autoResize,
+          keyboard: focused ? _keyboard : null,
+          pictureInPicture: false,
+          transparentBackground: customBackground,
+          onActivate: () => _focusSplitPane(paneIndex, paneSession, sessions),
+          hasTopRightOverlay: true,
+        ),
+        Positioned(
+          top: 8,
+          right: avoidFullscreenPerfButton ? 56 : 8,
+          child: _SplitPaneServerPill(
+            paneIndex: paneIndex,
+            currentSession: paneSession,
+            sessions: sessions,
+            sessionLabels: labels,
+            focused: focused,
+            onSelected: (selected) =>
+                _selectSplitPaneSession(paneIndex, selected, sessions),
+          ),
+        ),
+      ],
     );
   }
 
@@ -470,7 +698,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   }
 
   void _openPerformanceMonitor(ActiveTerminalSession session) {
-    showModalBottomSheet<void>(
+    showAppleBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -482,11 +710,12 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     int index,
     ActiveTerminalSession session,
   ) async {
-    final close = await showDialog<bool>(
+    final close = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             icon: const Icon(Icons.warning_amber_outlined),
             title: const LText('关闭 SSH 标签页？'),
+            destructive: true,
             content: LText(
               '将断开 ${session.host.label} '
               '(${session.host.username}@${session.host.hostname}) 的当前会话。',
@@ -568,10 +797,11 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
             .read(liveActivityControllerProvider)
             .requestNotificationPermission());
       }
-      await showModalBottomSheet<void>(
+      await showAppleBottomSheet<void>(
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
+        showGrabHandle: false,
         backgroundColor: Colors.transparent,
         enableDrag: false,
         builder: (context) => ResizableAiPanel(

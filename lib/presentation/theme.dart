@@ -162,7 +162,9 @@ class NetcattyTheme {
         color: preset.card,
         elevation: 0,
         margin: const EdgeInsets.symmetric(vertical: 6),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.all(Radius.circular(22)),
+        ),
       ),
       dividerTheme: DividerThemeData(
         color: preset.border.withValues(alpha: dark ? 0.8 : 1),
@@ -202,6 +204,7 @@ class NetcattyTheme {
         style: FilledButton.styleFrom(
           backgroundColor: ink,
           foregroundColor: onInk,
+          minimumSize: const Size(64, 42),
           shape: const StadiumBorder(),
           textStyle: const TextStyle(
             fontFamily: uiFont,
@@ -212,12 +215,21 @@ class NetcattyTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: preset.foreground,
+          minimumSize: const Size(64, 42),
           shape: const StadiumBorder(),
           side: BorderSide(color: preset.border),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: preset.foreground),
+        style: TextButton.styleFrom(
+          foregroundColor: preset.foreground,
+          shape: const StadiumBorder(),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          shape: const CircleBorder(),
+        ),
       ),
       switchTheme: SwitchThemeData(
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -250,22 +262,26 @@ class NetcattyTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 8,
         shadowColor: Colors.black.withValues(alpha: dark ? 0.5 : 0.16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(26),
           side: BorderSide(color: preset.border.withValues(alpha: 0.5)),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: preset.background,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        showDragHandle: false,
+        modalBarrierColor: Colors.black.withValues(alpha: dark ? 0.45 : 0.25),
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: preset.card,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.all(Radius.circular(34)),
+        ),
       ),
       // Floating so it sits above the tab bar instead of under it.
       snackBarTheme: SnackBarThemeData(

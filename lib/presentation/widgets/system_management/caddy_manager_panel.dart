@@ -4,6 +4,7 @@ import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart
 import '../../../domain/models/system_management.dart';
 import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
+import '../apple_controls.dart';
 
 class CaddyManagerPanel extends StatefulWidget {
   const CaddyManagerPanel({
@@ -90,7 +91,7 @@ class _CaddyManagerPanelState extends State<CaddyManagerPanel> {
   }
 
   Future<String?> _requestSudoPassword(String message) async {
-    return showDialog<String>(
+    return showAppleDialog<String>(
       context: context,
       builder: (context) => _CaddySudoPasswordDialog(message: message),
     );
@@ -126,11 +127,12 @@ class _CaddyManagerPanelState extends State<CaddyManagerPanel> {
   Future<void> _delete(CaddySite site) async {
     final status = _status;
     if (status?.installed != true || _busy.contains(site.id)) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppleDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         icon: const Icon(Icons.delete_outline),
         title: const LText('删除反向代理站点？'),
+        destructive: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,7 +177,8 @@ class _CaddyManagerPanelState extends State<CaddyManagerPanel> {
     }
   }
 
-  Future<CaddySite?> _siteDialog(CaddySite? existing) => showDialog<CaddySite>(
+  Future<CaddySite?> _siteDialog(CaddySite? existing) =>
+      showAppleDialog<CaddySite>(
         context: context,
         builder: (context) => _CaddySiteDialog(
           existing: existing,
@@ -316,23 +319,21 @@ class _CaddyManagerPanelState extends State<CaddyManagerPanel> {
                       dimension: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : PopupMenuButton<String>(
+                  : ApplePopupMenuButton<String>(
                       onSelected: (action) =>
                           action == 'edit' ? _edit(site) : _delete(site),
                       itemBuilder: (_) => const [
-                        PopupMenuItem(
+                        AppleMenuEntry(
                           value: 'edit',
-                          child: ListTile(
-                            leading: Icon(Icons.edit_outlined),
-                            title: LText('编辑'),
-                          ),
+                          icon: Icons.edit_outlined,
+                          label: '编辑',
                         ),
-                        PopupMenuItem(
+                        AppleMenuEntry(
                           value: 'delete',
-                          child: ListTile(
-                            leading: Icon(Icons.delete_outline),
-                            title: LText('删除'),
-                          ),
+                          icon: Icons.delete_outline,
+                          label: '删除',
+                          destructive: true,
+                          startsSection: true,
                         ),
                       ],
                     ),
@@ -408,7 +409,7 @@ class _CaddySudoPasswordDialogState extends State<_CaddySudoPasswordDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppleAlertDialog(
         icon: const Icon(Icons.lock_outline),
         title: const LText('需要 sudo 权限'),
         content: SingleChildScrollView(
@@ -496,8 +497,8 @@ class _CaddySiteDialogState extends State<_CaddySiteDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+  Widget build(BuildContext context) => AppleAlertDialog(
+        maxWidth: 420,
         icon: const Icon(Icons.language_outlined),
         title: LText(
           widget.existing == null ? '新增反向代理' : '编辑反向代理',

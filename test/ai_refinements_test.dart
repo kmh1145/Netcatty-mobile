@@ -7,6 +7,7 @@ import 'package:netcatty_mobile/infrastructure/ai/ai_reply_parser.dart';
 import 'package:netcatty_mobile/infrastructure/ai/ai_workspace.dart';
 import 'package:netcatty_mobile/presentation/widgets/ai_panel.dart';
 import 'package:netcatty_mobile/presentation/widgets/ai_providers_page.dart';
+import 'package:netcatty_mobile/presentation/widgets/apple_controls.dart';
 
 void main() {
   late Map<String, String?> values;
@@ -136,7 +137,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(results, [false, true, true]);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(AppleAlertDialog), findsNothing);
   });
 
   testWidgets('panel can be dragged to full available height and back',

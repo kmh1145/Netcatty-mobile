@@ -210,7 +210,10 @@ class _TerminalPane extends StatefulWidget {
     required this.transparentBackground,
     this.tapToKeyboard = true,
     this.imeSuggestions = false,
+    this.autoResize = true,
     this.keyboard,
+    this.onActivate,
+    this.hasTopRightOverlay = false,
   });
   final ActiveTerminalSession session;
   final double fontSize;
@@ -224,8 +227,18 @@ class _TerminalPane extends StatefulWidget {
   /// Experimental keyboard-suggestion mode (setting).
   final bool imeSuggestions;
 
+  /// Whether resizing this pane sends PTY resize dimensions to the session.
+  final bool autoResize;
+
   /// Set only on the pane that receives toolbar keyboard requests.
   final _TerminalKeyboardBridge? keyboard;
+
+  /// Called when the user interacts with or focuses this pane.
+  final VoidCallback? onActivate;
+
+  /// Whether a top-right overlay (such as the split-pane server selector)
+  /// occupies the top-right corner.
+  final bool hasTopRightOverlay;
 
   @override
   State<_TerminalPane> createState() => _TerminalPaneState();
@@ -272,9 +285,12 @@ class _TerminalPaneState extends State<_TerminalPane> {
       widget.keyboard
           ?.attach(this, _showKeyboard, focused: _focusNode.hasFocus);
     }
-    if (oldWidget.session.terminal != widget.session.terminal) {
+    if (oldWidget.session.id != widget.session.id ||
+        oldWidget.session.terminal != widget.session.terminal) {
       oldWidget.session.terminal.removeListener(_onTerminalChanged);
       widget.session.terminal.addListener(_onTerminalChanged);
+      _alternateScreen = widget.session.terminal.isUsingAltBuffer;
+      _controller.clearSelection();
     }
     if (!oldWidget.pictureInPicture && widget.pictureInPicture) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _sendPipUpdate());
@@ -298,7 +314,12 @@ class _TerminalPaneState extends State<_TerminalPane> {
     super.dispose();
   }
 
-  void _onFocusChanged() => widget.keyboard?.report(this, _focusNode.hasFocus);
+  void _onFocusChanged() {
+    widget.keyboard?.report(this, _focusNode.hasFocus);
+    if (_focusNode.hasFocus) {
+      widget.onActivate?.call();
+    }
+  }
 
   bool get _scrolledToBottom {
     if (!_scrollController.hasClients) return true;
@@ -433,7 +454,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
               if (!widget.pictureInPicture &&
                   (selection != null || _alternateScreen))
                 Positioned(
-                  top: 10,
+                  top: widget.hasTopRightOverlay ? 46 : 10,
                   right: 10,
                   child: FilledButton.tonalIcon(
                     key: const ValueKey('copy-terminal-selection'),
@@ -453,6 +474,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
 
   Widget _terminalContent(TerminalTheme theme) => Listener(
         onPointerDown: (event) {
+          widget.onActivate?.call();
           _gateKeyboardForTap();
           final mouse = event.kind == PointerDeviceKind.mouse;
           // Switching input devices changes policy; repeated finger gestures do not.
@@ -486,6 +508,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
           child: _SettledHeight(
             child: TerminalView(
               widget.session.terminal,
+              autoResize: widget.autoResize,
               simulateScroll: false,
               key: _terminalViewKey,
               controller: _controller,
@@ -518,7 +541,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
     _copySnapshotOpen = true;
     final text = widget.session.terminal.buffer.getText();
     try {
-      await showModalBottomSheet<void>(
+      await showAppleBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -823,6 +846,116 @@ class _SettledHeightState extends State<_SettledHeight> {
           ),
         );
       },
+    );
+  }
+}
+
+class _SplitPaneServerPill extends StatelessWidget {
+  const _SplitPaneServerPill({
+    required this.paneIndex,
+    required this.currentSession,
+    required this.sessions,
+    required this.sessionLabels,
+    required this.focused,
+    required this.onSelected,
+  });
+
+  final int paneIndex;
+  final ActiveTerminalSession currentSession;
+  final List<ActiveTerminalSession> sessions;
+  final Map<String, String> sessionLabels;
+  final bool focused;
+  final ValueChanged<ActiveTerminalSession> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final currentLabel =
+        sessionLabels[currentSession.id] ?? currentSession.host.label;
+    return ApplePopupMenuButton<String>(
+      key: ValueKey('split-pane-$paneIndex-server-selector'),
+      placement: prism.PopupPlacement.overAnchorEnd,
+      minWidth: 184,
+      maxWidth: 260,
+      tooltip: localized('选择终端服务器'),
+      itemBuilder: (_) => [
+        for (final session in sessions)
+          AppleMenuEntry<String>(
+            key: ValueKey('split-pane-$paneIndex-server-${session.id}'),
+            value: session.id,
+            label: sessionLabels[session.id] ?? session.host.label,
+            subtitle: '${session.host.username}@${session.host.hostname}',
+            icon: session.connected
+                ? Icons.terminal_rounded
+                : Icons.error_outline,
+            checked: session.id == currentSession.id,
+          ),
+      ],
+      onSelected: (selectedId) {
+        for (final session in sessions) {
+          if (session.id == selectedId) {
+            onSelected(session);
+            break;
+          }
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: ShapeDecoration(
+          color: scheme.surfaceContainerHighest.withValues(
+            alpha: dark ? 0.84 : 0.92,
+          ),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: focused
+                  ? scheme.primary.withValues(alpha: 0.72)
+                  : scheme.outlineVariant.withValues(alpha: dark ? 0.6 : 0.75),
+              width: focused ? 1.1 : 0.7,
+            ),
+          ),
+          shadows: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              currentSession.connected ? Icons.circle : Icons.error_outline,
+              size: currentSession.connected ? 7 : 13,
+              color: currentSession.connected
+                  ? Colors.greenAccent
+                  : Colors.orangeAccent,
+            ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 118),
+              child: Text(
+                currentLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.unfold_more_rounded,
+              size: 14,
+              color: scheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

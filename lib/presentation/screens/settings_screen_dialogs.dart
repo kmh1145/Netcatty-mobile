@@ -176,7 +176,7 @@ class _GitHubDeviceFlowDialogState extends State<_GitHubDeviceFlowDialog> {
       );
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppleAlertDialog(
         icon: const Icon(Icons.code, size: 34),
         title: const LText('登录 GitHub'),
         content: Column(

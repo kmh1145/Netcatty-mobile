@@ -82,29 +82,25 @@ class _SftpPaneState extends State<_SftpPane> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: PopupMenuButton<String>(
+                      child: ApplePopupMenuButton<String>(
                         tooltip: localized('切换 ${widget.label} 文件来源'),
-                        initialValue: service.id,
                         onSelected: widget.onSourceChanged,
                         itemBuilder: (_) => [
                           for (final source in widget.sources)
-                            PopupMenuItem(
+                            AppleMenuEntry(
                               value: source.id,
-                              child: ListTile(
-                                leading: Icon(source.isLocal
-                                    ? Icons.phone_android
-                                    : Icons.dns_outlined),
-                                title: LText(source.displayName),
-                                subtitle: LText(
-                                  source is MountableFileTransferService
-                                      ? source.usesAppDocuments
-                                          ? '文件 App：我的 iPhone/iPad/Netcatty'
-                                          : source.isMounted
-                                              ? '已挂载：${source.mountedDirectoryName}'
-                                              : '点文件夹按钮选择手机目录'
-                                      : '已连接 SSH',
-                                ),
-                              ),
+                              icon: source.isLocal
+                                  ? Icons.phone_android
+                                  : Icons.dns_outlined,
+                              label: source.displayName,
+                              subtitle: source is MountableFileTransferService
+                                  ? source.usesAppDocuments
+                                      ? '文件 App：我的 iPhone/iPad/Netcatty'
+                                      : source.isMounted
+                                          ? '已挂载：${source.mountedDirectoryName}'
+                                          : '点文件夹按钮选择手机目录'
+                                  : '已连接 SSH',
+                              checked: source.id == service.id,
                             ),
                         ],
                         child: Container(
@@ -380,71 +376,60 @@ class _SftpPaneState extends State<_SftpPane> {
             : entry.isDirectory
                 ? _open(entry.path)
                 : _edit(entry),
-        trailing: PopupMenuButton<String>(
+        trailing: ApplePopupMenuButton<String>(
           tooltip: localized('文件操作'),
           padding: EdgeInsets.zero,
           onSelected: (value) => _entryAction(value, entry),
           itemBuilder: (_) => [
-            const PopupMenuItem(
-                value: 'select',
-                child: ListTile(
-                    leading: Icon(Icons.checklist), title: LText('多选'))),
+            const AppleMenuEntry(
+              value: 'select',
+              icon: Icons.checklist,
+              label: '多选',
+            ),
             if (!service.isLocal &&
                 service.supportsArchiveExtraction &&
                 !entry.isDirectory &&
                 RemoteArchive.extension(entry.name) != null)
-              PopupMenuItem(
+              AppleMenuEntry(
                 value: 'extract',
                 enabled: !_extracting,
-                child: const ListTile(
-                  leading: Icon(Icons.unarchive_outlined),
-                  title: LText('解压缩'),
-                ),
+                icon: Icons.unarchive_outlined,
+                label: '解压缩',
               ),
             if (widget.onCopyToOther != null)
-              const PopupMenuItem(
+              const AppleMenuEntry(
                 value: 'copy',
-                child: ListTile(
-                  leading: Icon(Icons.compare_arrows),
-                  title: LText('传输到另一栏'),
-                ),
+                icon: Icons.compare_arrows,
+                label: '传输到另一栏',
               ),
             if (!entry.isDirectory)
-              const PopupMenuItem(
+              const AppleMenuEntry(
                 value: 'share',
-                child: ListTile(
-                  leading: Icon(Icons.ios_share_outlined),
-                  title: LText('下载 / 分享'),
-                ),
+                icon: Icons.ios_share_outlined,
+                label: '下载 / 分享',
               ),
-            const PopupMenuItem(
+            const AppleMenuEntry(
               value: 'copy-path',
-              child: ListTile(
-                leading: Icon(Icons.content_copy_outlined),
-                title: LText('复制文件路径'),
-              ),
+              icon: Icons.content_copy_outlined,
+              label: '复制文件路径',
             ),
             if (service.supportsUnixPermissions)
-              const PopupMenuItem(
+              const AppleMenuEntry(
                 value: 'permissions',
-                child: ListTile(
-                  leading: Icon(Icons.admin_panel_settings_outlined),
-                  title: LText('修改文件权限'),
-                ),
+                icon: Icons.admin_panel_settings_outlined,
+                label: '修改文件权限',
               ),
-            const PopupMenuItem(
+            const AppleMenuEntry(
               value: 'rename',
-              child: ListTile(
-                leading: Icon(Icons.drive_file_rename_outline),
-                title: LText('重命名'),
-              ),
+              icon: Icons.drive_file_rename_outline,
+              label: '重命名',
             ),
-            const PopupMenuItem(
+            const AppleMenuEntry(
               value: 'delete',
-              child: ListTile(
-                leading: Icon(Icons.delete_outline),
-                title: LText('删除'),
-              ),
+              icon: Icons.delete_outline,
+              label: '删除',
+              destructive: true,
+              startsSection: true,
             ),
           ],
         ),
@@ -707,10 +692,11 @@ class _SftpPaneState extends State<_SftpPane> {
           await service.rename(entry.path, service.joinPath(path, name));
         }
       } else if (action == 'delete') {
-        final ok = await showDialog<bool>(
+        final ok = await showAppleDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppleAlertDialog(
             title: LText('删除 ${entry.name}？'),
+            destructive: true,
             content: LText(service.isLocal
                 ? '文件将从当前挂载的手机目录删除，无法撤销。'
                 : '此操作会直接修改远程服务器，无法撤销。'),
@@ -784,10 +770,11 @@ class _SftpPaneState extends State<_SftpPane> {
   Future<void> _deleteSelection() async {
     final source = service;
     final entries = _selection;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
                 title: const LText('删除所选文件'),
+                destructive: true,
                 content: LText('${entries.length}\n${localized('此操作无法撤销。')}'),
                 actions: [
                   TextButton(
@@ -813,9 +800,9 @@ class _SftpPaneState extends State<_SftpPane> {
 
   Future<String?> _ask(String title, String hint, [String initial = '']) {
     final controller = TextEditingController(text: initial);
-    return showDialog<String>(
+    return showAppleDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppleAlertDialog(
         title: LText(title),
         content: TextField(
           controller: controller,
@@ -836,7 +823,7 @@ class _SftpPaneState extends State<_SftpPane> {
     );
   }
 
-  Future<int?> _askPermissions(RemoteEntry entry) => showDialog<int>(
+  Future<int?> _askPermissions(RemoteEntry entry) => showAppleDialog<int>(
         context: context,
         builder: (_) => SftpPermissionsDialog(
             name: entry.name,

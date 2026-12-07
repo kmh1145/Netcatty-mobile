@@ -4,6 +4,7 @@ import 'package:netcatty_mobile/domain/models/host.dart';
 import 'package:netcatty_mobile/domain/models/system_management.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/ssh_service.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/system_management_service.dart';
+import 'package:netcatty_mobile/presentation/widgets/apple_controls.dart';
 import 'package:netcatty_mobile/presentation/widgets/system_management/caddy_manager_panel.dart';
 import 'package:xterm2/xterm.dart';
 
@@ -83,7 +84,7 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byType(ApplePopupMenuButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();

@@ -5,6 +5,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../infrastructure/ssh/host_auth_resolver.dart';
+import 'apple_controls.dart';
 import 'keychain_sheet.dart';
 
 class HostEditor extends ConsumerStatefulWidget {
@@ -43,17 +45,56 @@ class _HostEditorState extends ConsumerState<HostEditor> {
   bool obscurePassword = true;
   bool obscureProxyPassword = true;
   bool pinned = false;
+  bool _hadIdentityId = false;
+  late final String _initialUsername;
+  late final HostAuthMethod _initialAuthMethod;
+  late final String _initialPassword;
+  String? _initialIdentityFileId;
 
   @override
   void initState() {
     super.initState();
     final host = widget.host;
+    final vault = ref.read(vaultControllerProvider).data;
+    final resolved = host != null && vault != null
+        ? resolveHostAuth(
+            host,
+            identities: vaultIdentitiesOf(vault),
+            groupConfigs: vaultGroupConfigsOf(vault),
+            proxyProfiles: vault.proxyProfiles,
+            keys: vault.keys,
+          )
+        : null;
+    final rawIdentityId = host?.data['identityId']?.toString().trim() ?? '';
+    _hadIdentityId = rawIdentityId.isNotEmpty;
+    final initialUsernameText = resolved != null &&
+            (_hadIdentityId ||
+                (host?.username.trim().isEmpty ?? true) ||
+                host?.username == 'root')
+        ? (resolved.username.isNotEmpty
+            ? resolved.username
+            : (host?.username ?? ''))
+        : (host?.username ?? '');
+    final initialPasswordText = resolved?.password ?? host?.password ?? '';
+    final initialKeyId = resolved?.identityFileId ?? host?.identityFileId;
+    final resolvedAuthName = resolved == null
+        ? null
+        : (!resolved.allowKeyAuth
+            ? 'password'
+            : (!resolved.allowPasswordAuth ? 'key' : null));
+    final effectiveAuthMethod = resolvedAuthName != null
+        ? HostAuthMethod.values.firstWhere(
+            (value) => value.name == resolvedAuthName,
+            orElse: () => host?.authMethod ?? HostAuthMethod.auto,
+          )
+        : (host?.authMethod ?? HostAuthMethod.auto);
+
     final proxy = host?.proxyConfig;
     label = TextEditingController(text: host?.label);
     hostname = TextEditingController(text: host?.hostname);
-    username = TextEditingController(text: host?.username);
+    username = TextEditingController(text: initialUsernameText);
     port = TextEditingController(text: (host?.port ?? 22).toString());
-    password = TextEditingController(text: host?.password);
+    password = TextEditingController(text: initialPasswordText);
     group = TextEditingController(text: host?.group);
     tags = TextEditingController(text: host?.tags.join(', '));
     startupCommand = TextEditingController(text: host?.startupCommand);
@@ -76,8 +117,12 @@ class _HostEditorState extends ConsumerState<HostEditor> {
           .toString(),
     );
     protocol = host?.protocol ?? HostProtocol.ssh;
-    authMethod = host?.authMethod ?? HostAuthMethod.auto;
-    identityFileId = host?.identityFileId;
+    authMethod = effectiveAuthMethod;
+    identityFileId = initialKeyId;
+    _initialUsername = username.text.trim();
+    _initialAuthMethod = authMethod;
+    _initialPassword = password.text.trim();
+    _initialIdentityFileId = identityFileId;
     jumpHostIds = [...?host?.hostChainIds];
     proxyType = proxy?.type ?? ProxyType.http;
     proxyMode = host?.proxyProfileId?.isNotEmpty == true
@@ -127,6 +172,12 @@ class _HostEditorState extends ConsumerState<HostEditor> {
         !keys.any((value) => value.id == identityFileId)) {
       identityFileId = null;
     }
+    final selectedKey = identityFileId == null
+        ? null
+        : keys.cast<SshKeyProfile?>().firstWhere(
+              (value) => value?.id == identityFileId,
+              orElse: () => null,
+            );
     if (proxyMode.startsWith('profile:') &&
         !profiles.any((value) => 'profile:${value.id}' == proxyMode)) {
       proxyMode = 'none';
@@ -148,27 +199,15 @@ class _HostEditorState extends ConsumerState<HostEditor> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            SegmentedButton<HostProtocol>(
+            AppleSegmentedControl<HostProtocol>(
               segments: const [
-                ButtonSegment(
-                  value: HostProtocol.ssh,
-                  label: LText('SSH'),
-                  icon: Icon(Icons.lock_outline),
-                ),
-                ButtonSegment(
-                  value: HostProtocol.telnet,
-                  label: LText('Telnet'),
-                  icon: Icon(Icons.cable),
-                ),
-                ButtonSegment(
-                  value: HostProtocol.mosh,
-                  label: LText('Mosh'),
-                  icon: Icon(Icons.wifi_tethering),
-                ),
+                (HostProtocol.ssh, 'SSH'),
+                (HostProtocol.telnet, 'Telnet'),
+                (HostProtocol.mosh, 'Mosh'),
               ],
-              selected: {protocol},
-              onSelectionChanged: (value) => setState(() {
-                protocol = value.first;
+              value: protocol,
+              onChanged: (value) => setState(() {
+                protocol = value;
                 if (port.text == '22' || port.text == '23') {
                   port.text = protocol == HostProtocol.telnet ? '23' : '22';
                 }
@@ -221,7 +260,7 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                 labelText: '标签（逗号分隔）',
               ),
             ),
-            SwitchListTile(
+            AppleSwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const LText('置顶显示'),
               value: pinned,
@@ -229,21 +268,21 @@ class _HostEditorState extends ConsumerState<HostEditor> {
             ),
             if (protocol != HostProtocol.telnet) ...[
               _section('身份认证'),
-              DropdownButtonFormField<HostAuthMethod>(
-                initialValue: authMethod,
-                decoration: LInputDecoration(labelText: '认证方式'),
+              AppleDropdownField<HostAuthMethod>(
+                value: authMethod,
+                labelText: '认证方式',
                 items: const [
-                  DropdownMenuItem(
+                  AppleMenuEntry(
                     value: HostAuthMethod.auto,
-                    child: LText('自动（私钥 / 密码 / 交互式）'),
+                    label: '自动（私钥 / 密码 / 交互式）',
                   ),
-                  DropdownMenuItem(
+                  AppleMenuEntry(
                     value: HostAuthMethod.password,
-                    child: LText('密码'),
+                    label: '密码',
                   ),
-                  DropdownMenuItem(
+                  AppleMenuEntry(
                     value: HostAuthMethod.key,
-                    child: LText('私钥'),
+                    label: '私钥',
                   ),
                 ],
                 onChanged: (value) =>
@@ -269,18 +308,18 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: identityFileId,
-                      decoration: LInputDecoration(labelText: 'SSH 私钥'),
+                    child: AppleDropdownField<String>(
+                      value: identityFileId ?? '',
+                      labelText: 'SSH 私钥',
                       items: [
-                        const DropdownMenuItem(
+                        const AppleMenuEntry(
                           value: '',
-                          child: LText('不指定'),
+                          label: '不指定',
                         ),
                         for (final key in keys)
-                          DropdownMenuItem(
+                          AppleMenuEntry(
                             value: key.id,
-                            child: LText(key.label),
+                            label: key.label,
                           ),
                       ],
                       onChanged: (value) => setState(
@@ -303,6 +342,14 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                   child: LText(
                     '私钥认证需要选择或导入私钥。',
                     style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                ),
+              if (selectedKey != null && selectedKey.privateKey.trim().isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: LText(
+                    '该私钥不含私钥内容（可能为桌面端本地文件引用），请在「SSH 密钥」中重新导入',
+                    style: TextStyle(color: Colors.orangeAccent, fontSize: 12),
                   ),
                 ),
               _section('跳板机'),
@@ -346,16 +393,16 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                   },
                 ),
               if (availableHosts.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  decoration: LInputDecoration(
-                    labelText: '添加跳板机',
-                    prefixIcon: Icon(Icons.add_road),
-                  ),
+                AppleDropdownField<String>(
+                  value: null,
+                  labelText: '添加跳板机',
+                  hintText: '选择跳板机',
+                  prefixIcon: const Icon(Icons.add_road),
                   items: [
                     for (final value in availableHosts)
-                      DropdownMenuItem(
+                      AppleMenuEntry(
                         value: value.id,
-                        child: LText(value.label),
+                        label: value.label,
                       ),
                   ],
                   onChanged: (value) {
@@ -363,22 +410,22 @@ class _HostEditorState extends ConsumerState<HostEditor> {
                   },
                 ),
               _section('代理'),
-              DropdownButtonFormField<String>(
-                initialValue: proxyMode,
-                decoration: LInputDecoration(labelText: '代理方式'),
+              AppleDropdownField<String>(
+                value: proxyMode,
+                labelText: '代理方式',
                 items: [
-                  const DropdownMenuItem(
+                  const AppleMenuEntry(
                     value: 'none',
-                    child: LText('不使用代理'),
+                    label: '不使用代理',
                   ),
-                  const DropdownMenuItem(
+                  const AppleMenuEntry(
                     value: 'custom',
-                    child: LText('自定义 HTTP / SOCKS5 代理'),
+                    label: '自定义 HTTP / SOCKS5 代理',
                   ),
                   for (final profile in profiles)
-                    DropdownMenuItem(
+                    AppleMenuEntry(
                       value: 'profile:${profile.id}',
-                      child: LText('已保存 · ${profile.label}'),
+                      label: '已保存 · ${profile.label}',
                     ),
                 ],
                 onChanged: (value) =>
@@ -386,17 +433,13 @@ class _HostEditorState extends ConsumerState<HostEditor> {
               ),
               if (proxyMode == 'custom') ...[
                 const SizedBox(height: 12),
-                SegmentedButton<ProxyType>(
+                AppleSegmentedControl<ProxyType>(
                   segments: const [
-                    ButtonSegment(value: ProxyType.http, label: LText('HTTP')),
-                    ButtonSegment(
-                      value: ProxyType.socks5,
-                      label: LText('SOCKS5'),
-                    ),
+                    (ProxyType.http, 'HTTP'),
+                    (ProxyType.socks5, 'SOCKS5'),
                   ],
-                  selected: {proxyType},
-                  onSelectionChanged: (value) =>
-                      setState(() => proxyType = value.first),
+                  value: proxyType,
+                  onChanged: (value) => setState(() => proxyType = value),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -531,7 +574,7 @@ class _HostEditorState extends ConsumerState<HostEditor> {
     return parsed == null || parsed < 1 || parsed > 65535 ? '端口无效' : null;
   }
 
-  Future<void> _openKeychain() => showModalBottomSheet<void>(
+  Future<void> _openKeychain() => showAppleBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -561,14 +604,29 @@ class _HostEditorState extends ConsumerState<HostEditor> {
           hostname: hostname.text.trim(),
           username: username.text.trim(),
         );
+    final editedUsername = username.text.trim();
+    final editedPassword = password.text.trim();
+    final editedGroup = group.text.trim();
+    final credentialsChanged = editedUsername != _initialUsername ||
+        authMethod != _initialAuthMethod ||
+        editedPassword != _initialPassword ||
+        identityFileId != _initialIdentityFileId;
+    final currentVault = ref.read(vaultControllerProvider).data;
+    final groupHasIdentity = editedGroup.isNotEmpty &&
+        currentVault != null &&
+        ((resolveGroupDefaults(
+              editedGroup,
+              vaultGroupConfigsOf(currentVault),
+            )['identityId']
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
+            false));
     final data = Map<String, dynamic>.from(base.data)
       ..['label'] = label.text.trim()
       ..['hostname'] = hostname.text.trim()
-      ..['username'] = username.text.trim()
       ..['port'] = int.parse(port.text)
       ..['protocol'] = protocol.name
-      ..['authMethod'] = authMethod.name
-      ..['savePassword'] = true
       ..['pinned'] = pinned
       ..['tags'] = tags.text
           .split(RegExp(r'[,，]'))
@@ -580,9 +638,20 @@ class _HostEditorState extends ConsumerState<HostEditor> {
       ..['sshTcpConnectTimeoutSeconds'] =
           int.tryParse(connectTimeout.text) ?? 15
       ..['sshAuthReadyTimeoutSeconds'] = int.tryParse(authTimeout.text) ?? 30;
-    _setOrRemove(data, 'password', password.text.trim());
-    _setOrRemove(data, 'group', group.text.trim());
-    _setOrRemove(data, 'identityFileId', identityFileId);
+    if (!_hadIdentityId || credentialsChanged) {
+      data['username'] = editedUsername;
+      data['authMethod'] = authMethod.name;
+      data['savePassword'] = true;
+      data['authPolicyVersion'] = 1;
+      if (groupHasIdentity) {
+        data['identityId'] = '';
+      } else {
+        data.remove('identityId');
+      }
+      _setOrRemove(data, 'password', editedPassword);
+      _setOrRemove(data, 'identityFileId', identityFileId);
+    }
+    _setOrRemove(data, 'group', editedGroup);
     _setOrRemove(data, 'startupCommand', startupCommand.text.trim());
     if (jumpHostIds.isEmpty) {
       data.remove('hostChain');

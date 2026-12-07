@@ -111,6 +111,8 @@ class _NetworkConnectionsScreenState extends State<NetworkConnectionsScreen> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
+          centerTitle: false,
+          titleSpacing: 0,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

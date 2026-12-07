@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../application/app_update_controller.dart';
 import '../../application/auto_sync_controller.dart';
 import '../../application/home_navigation.dart';
 import '../../application/live_activity_controller.dart';
@@ -27,11 +28,14 @@ import '../../infrastructure/sync/github_auth_service.dart';
 import '../../infrastructure/update_check_service.dart';
 import '../theme.dart';
 import '../localization/localized_widgets.dart';
+import '../widgets/appearance_preview.dart';
+import '../widgets/apple_controls.dart';
 import '../widgets/keychain_sheet.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/ai_providers_page.dart';
 import '../widgets/github_manual_config.dart';
 import '../widgets/home_back_scope.dart';
+import '../widgets/prism_bridge.dart';
 import '../../infrastructure/ai/ai_agent_step.dart';
 import '../widgets/ai_approval.dart';
 
@@ -46,9 +50,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late final Future<PackageInfo> _packageInfo;
-  late final UpdateCheckService _updateCheckService;
   final _backgroundImageService = BackgroundImageService();
-  late Future<UpdateCheckResult> _updateCheck;
+  Future<UpdateCheckResult>? _updateCheck;
   final endpoint = TextEditingController();
   final username = TextEditingController();
   final providerSecret = TextEditingController();
@@ -72,6 +75,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   var customBackgroundOpacity = 0.35;
   var customBackgroundAlignment = 'center';
   var customBackgroundScope = 'global';
+  var floatingNavigationBar = true;
+  var tabAnimation = 'fade';
+  var liquidGlassMode = 'none';
   var _persistedBackgroundPath = '';
   var _savingTerminalSecureKeyboard = false;
   var autoSyncEnabled = false;
@@ -90,10 +96,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void initState() {
     super.initState();
     _packageInfo = PackageInfo.fromPlatform();
-    _updateCheckService = UpdateCheckService(
-      client: ref.read(httpClientProvider),
-    );
-    _updateCheck = _checkForUpdates();
+    if (ref.read(settingsControllerProvider).autoCheckUpdates) {
+      _updateCheck = _checkForUpdates(forceRefresh: false);
+    }
     nestedNavigators[settingsTabIndex] = _navigatorKey;
   }
 
@@ -113,7 +118,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       unawaited(_backgroundImageService.remove(customBackgroundPath));
     }
     nestedNavigators.remove(settingsTabIndex);
-    _updateCheckService.close();
     endpoint.dispose();
     username.dispose();
     providerSecret.dispose();
@@ -155,6 +159,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     customBackgroundOpacity = settings.customBackgroundOpacity;
     customBackgroundAlignment = settings.customBackgroundAlignment;
     customBackgroundScope = settings.customBackgroundScope;
+    floatingNavigationBar = settings.floatingNavigationBar;
+    tabAnimation = settings.tabAnimation;
+    liquidGlassMode = settings.liquidGlassMode;
     _persistedBackgroundPath = settings.customBackgroundPath;
     language = settings.language;
     _githubUser =
@@ -297,7 +304,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _navRow(
               icon: Icons.key_outlined,
               title: 'SSH 密钥库',
-              onTap: () => showModalBottomSheet<void>(
+              onTap: () => showAppleBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: true,
@@ -334,6 +341,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _groupLabel('关于'),
           _group([
             _updateCheckTile(),
+            AppleSwitchListTile(
+              key: const ValueKey('settings-auto-check-updates'),
+              secondary: const Icon(Icons.update_outlined, size: 22),
+              title: const LText('自动检查更新'),
+              subtitle: const LText('启动应用时检查 GitHub 最新 Release'),
+              value: settings.autoCheckUpdates,
+              onChanged: (value) async {
+                await ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateAutoCheckUpdates(value);
+                if (value && _updateCheck == null && mounted) {
+                  _retryUpdateCheck();
+                }
+              },
+            ),
+            AppleSwitchListTile(
+              key: const ValueKey('settings-include-beta-updates'),
+              secondary: const Icon(Icons.science_outlined, size: 22),
+              title: const LText('接收 Beta 版本更新'),
+              subtitle: const LText('开启后检测预发布版本，关闭后仅检测最新正式版'),
+              value: settings.includeBetaUpdates,
+              onChanged: (value) async {
+                await ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateIncludeBetaUpdates(value);
+                if (mounted &&
+                    (_updateCheck != null ||
+                        ref
+                            .read(settingsControllerProvider)
+                            .autoCheckUpdates)) {
+                  _retryUpdateCheck(includePrerelease: value);
+                }
+              },
+            ),
             _navRow(
               key: const ValueKey('settings-security'),
               icon: Icons.shield_outlined,
@@ -353,42 +394,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) =>
       switch (section) {
         _SettingsSection.appearance => _page('外观', [
+            _appearanceLivePreviewCard(),
+            const SizedBox(height: 12),
             Card(
               margin: EdgeInsets.zero,
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    SegmentedButton<String>(
+                    AppleSegmentedControl<String>(
                       segments: const [
-                        ButtonSegment(
-                          value: 'dark',
-                          label: LText('深色'),
-                          icon: Icon(Icons.dark_mode_outlined),
-                        ),
-                        ButtonSegment(
-                          value: 'light',
-                          label: LText('浅色'),
-                          icon: Icon(Icons.light_mode_outlined),
-                        ),
-                        ButtonSegment(
-                          value: 'system',
-                          label: LText('系统'),
-                          icon: Icon(Icons.brightness_auto_outlined),
-                        ),
+                        ('dark', '深色'),
+                        ('light', '浅色'),
+                        ('system', '系统'),
                       ],
-                      selected: {themeMode},
-                      onSelectionChanged: (value) =>
-                          _setAppearance(() => themeMode = value.first),
+                      value: themeMode,
+                      onChanged: (value) =>
+                          _setAppearance(() => themeMode = value),
                     ),
                     const SizedBox(height: 12),
                     Builder(
                       builder: (context) {
-                        final brightness = themeMode == 'light'
-                            ? Brightness.light
-                            : themeMode == 'dark'
-                                ? Brightness.dark
-                                : MediaQuery.platformBrightnessOf(context);
+                        final brightness = _effectiveBrightness(context);
                         final selected =
                             NetcattyTheme.resolve(brightness, uiThemeId);
                         return ListTile(
@@ -409,7 +436,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         );
                       },
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('custom-background-switch'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('自定义背景'),
@@ -430,24 +457,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       },
                     ),
                     if (customBackgroundEnabled) ...[
-                      SegmentedButton<String>(
+                      AppleSegmentedControl<String>(
                         key: const ValueKey('custom-background-scope'),
-                        expandedInsets: EdgeInsets.zero,
                         segments: const [
-                          ButtonSegment(
-                            value: 'global',
-                            icon: Icon(Icons.layers_outlined),
-                            label: LText('全局背景'),
+                          (
+                            'global',
+                            '全局背景',
                           ),
-                          ButtonSegment(
-                            value: 'terminal',
-                            icon: Icon(Icons.terminal_outlined),
-                            label: LText('仅终端'),
+                          (
+                            'terminal',
+                            '仅终端',
                           ),
                         ],
-                        selected: {customBackgroundScope},
-                        onSelectionChanged: (value) => _setAppearance(
-                          () => customBackgroundScope = value.first,
+                        value: customBackgroundScope,
+                        onChanged: (value) => _setAppearance(
+                          () => customBackgroundScope = value,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -521,20 +545,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ],
                       ),
-                      DropdownButtonFormField<String>(
+                      AppleDropdownField<String>(
                         key: ValueKey(
                           'custom-background-alignment-$customBackgroundAlignment',
                         ),
-                        initialValue: customBackgroundAlignment,
-                        decoration: LInputDecoration(labelText: '背景对齐方式'),
+                        value: customBackgroundAlignment,
+                        labelText: '背景对齐方式',
                         items: [
                           for (final value
                               in supportedCustomBackgroundAlignments)
-                            DropdownMenuItem(
+                            AppleMenuEntry(
                               value: value,
-                              child: LText(
-                                _backgroundAlignmentLabel(value),
-                              ),
+                              label: _backgroundAlignmentLabel(value),
                             ),
                         ],
                         onChanged: (value) {
@@ -551,6 +573,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
             ),
+            ..._appearanceNavigationCards(),
             _note('外观设置会立即生效；移动端偏好不会覆盖桌面端专属布局字段'),
           ]),
         _SettingsSection.terminal => _page('终端与连接', [
@@ -578,7 +601,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         LText(terminalFontSize.toStringAsFixed(0)),
                       ],
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const LText('系统安全键盘'),
                       subtitle: const LText(
@@ -589,7 +612,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ? null
                           : _setTerminalSecureKeyboard,
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('terminal-ime-suggestions'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('显示输入法联想词'),
@@ -607,7 +630,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               .read(settingsControllerProvider.notifier)
                               .updateTerminalImeSuggestions(value),
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('terminal-tap-to-keyboard'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('点击终端弹出键盘'),
@@ -621,13 +644,56 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .read(settingsControllerProvider.notifier)
                           .updateTerminalTapToKeyboard(value),
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const LText('SFTP 代码高亮'),
                       subtitle: const LText('编辑文件时显示语法颜色'),
                       value: sftpSyntaxHighlight,
                       onChanged: (value) =>
                           _setAppearance(() => sftpSyntaxHighlight = value),
+                    ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const LText(
+                            '分屏偏好',
+                            style: TextStyle(fontSize: 16),
+                          ),
+                          const SizedBox(height: 4),
+                          LText(
+                            '单击终端分屏按钮时默认使用的布局；长按分屏按钮可随时选择',
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                          ),
+                          const SizedBox(height: 10),
+                          AppleSegmentedControl<String>(
+                            key: const ValueKey('terminal-split-direction'),
+                            segments: const [
+                              (
+                                'topBottom',
+                                '上下分屏',
+                              ),
+                              (
+                                'leftRight',
+                                '左右分屏',
+                              ),
+                            ],
+                            value: ref
+                                .watch(settingsControllerProvider)
+                                .terminalSplitDirection,
+                            onChanged: (value) => ref
+                                .read(settingsControllerProvider.notifier)
+                                .updateTerminalSplitDirection(value),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -640,7 +706,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Column(
                   children: [
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('host-tap-connects'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('点击主机直接连接'),
@@ -665,7 +731,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Column(
                   children: [
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-enabled'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('灵动岛显示连接'),
@@ -679,7 +745,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .read(settingsControllerProvider.notifier)
                           .updateLiveActivityEnabled(value),
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-command'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('灵动岛显示最近命令'),
@@ -697,7 +763,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               .updateLiveActivityShowCommand(value)
                           : null,
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-catty'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 后台提醒'),
@@ -709,7 +775,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .aiBackgroundAlerts,
                       onChanged: _setBackgroundAlerts,
                     ),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('live-activity-catty-location'),
                       contentPadding: EdgeInsets.zero,
                       title: const LText('Catty 处理时用定位保持后台'),
@@ -754,28 +820,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    SegmentedButton<SyncProviderType>(
-                      expandedInsets: EdgeInsets.zero,
+                    AppleSegmentedControl<SyncProviderType>(
                       segments: const [
-                        ButtonSegment(
-                          value: SyncProviderType.webdav,
-                          label: _AdaptiveSyncProviderLabel('WebDAV'),
-                          icon: Icon(Icons.cloud_outlined),
-                        ),
-                        ButtonSegment(
-                          value: SyncProviderType.githubGist,
-                          label: _AdaptiveSyncProviderLabel('GitHub'),
-                          icon: Icon(Icons.code),
-                        ),
-                        ButtonSegment(
-                          value: SyncProviderType.s3,
-                          label: _AdaptiveSyncProviderLabel('S3'),
-                          icon: Icon(Icons.storage_outlined),
-                        ),
+                        (SyncProviderType.webdav, 'WebDAV'),
+                        (SyncProviderType.githubGist, 'GitHub'),
+                        (SyncProviderType.s3, 'S3'),
                       ],
-                      selected: {provider},
-                      onSelectionChanged: (value) => setState(() {
-                        provider = value.first;
+                      value: provider,
+                      onChanged: (value) => setState(() {
+                        provider = value;
                         _syncVersions = null;
                         _syncVersionsError = null;
                       }),
@@ -865,7 +918,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           hintText: 'netcatty/mobile',
                         ),
                       ),
-                      SwitchListTile(
+                      AppleSwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const LText('使用路径式访问'),
                         subtitle: const LText(
@@ -875,7 +928,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         onChanged: (value) =>
                             setState(() => s3ForcePathStyle = value),
                       ),
-                      SwitchListTile(
+                      AppleSwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const LText('允许不安全连接'),
                         subtitle: const LText(
@@ -946,7 +999,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    SwitchListTile(
+                    AppleSwitchListTile(
                       key: const ValueKey('cloud-auto-sync'),
                       contentPadding: EdgeInsets.zero,
                       secondary: autoSyncState.syncing
@@ -1156,9 +1209,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _setApprovalMode(AiApprovalMode mode) async {
     if (mode == AiApprovalMode.auto) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
               icon: const Icon(Icons.bolt),
               title: const LText('切换到完全自动？'),
               content: const LText(
@@ -1182,6 +1235,180 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref
         .read(settingsControllerProvider.notifier)
         .update(current.copyWith(aiApprovalMode: mode.id));
+  }
+
+  Brightness _effectiveBrightness(BuildContext context) => switch (themeMode) {
+        'light' => Brightness.light,
+        'dark' => Brightness.dark,
+        _ => MediaQuery.platformBrightnessOf(context),
+      };
+
+  Widget _appearanceLivePreviewCard() {
+    final brightness = _effectiveBrightness(context);
+    final previewScheme = prismThemeFromMaterial(
+      NetcattyTheme.build(brightness, uiThemeId),
+    ).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppearanceLivePreview(
+          colorScheme: previewScheme,
+          floatingNavigationBar: floatingNavigationBar,
+          tabAnimation: tabAnimation,
+          liquidGlassEnabled: liquidGlassMode != 'none',
+        ),
+        _note('点击底部胶囊可预览切换动画'),
+      ],
+    );
+  }
+
+  List<Widget> _appearanceNavigationCards() {
+    final brightness = _effectiveBrightness(context);
+    final previewScheme = prismThemeFromMaterial(
+      NetcattyTheme.build(brightness, uiThemeId),
+    ).colorScheme;
+    final glassActive = liquidGlassMode != 'none';
+    return [
+      _groupLabel('底栏样式'),
+      _appearanceChoiceCard<bool>(
+        key: const ValueKey('settings-navigation-bar-style'),
+        selected: floatingNavigationBar,
+        choices: [
+          (
+            value: true,
+            label: '悬浮',
+            key: const ValueKey('settings-nav-floating'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: glassActive,
+            ),
+          ),
+          (
+            value: false,
+            label: '固定',
+            key: const ValueKey('settings-nav-docked'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: false,
+            ),
+          ),
+        ],
+        onChanged: (value) =>
+            _setAppearance(() => floatingNavigationBar = value),
+      ),
+      _groupLabel('选项卡动画'),
+      _appearanceChoiceCard<String>(
+        key: const ValueKey('settings-tab-animation'),
+        selected: tabAnimation,
+        choices: [
+          (
+            value: 'fade',
+            label: '淡入',
+            key: const ValueKey('settings-tab-fade'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: floatingNavigationBar,
+              liquidGlass: glassActive,
+              selected: 1,
+              previous: 0,
+              progress: 0.55,
+              tabAnimation: 'fade',
+            ),
+          ),
+          (
+            value: 'slide',
+            label: '滑动',
+            key: const ValueKey('settings-tab-slide'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: floatingNavigationBar,
+              liquidGlass: glassActive,
+              selected: 1,
+              previous: 0,
+              progress: 0.55,
+              tabAnimation: 'slide',
+            ),
+          ),
+        ],
+        onChanged: (value) => _setAppearance(() => tabAnimation = value),
+      ),
+      _groupLabel('液态玻璃'),
+      _appearanceChoiceCard<String>(
+        key: const ValueKey('settings-liquid-glass'),
+        selected: liquidGlassMode,
+        choices: [
+          (
+            value: 'none',
+            label: '无',
+            key: const ValueKey('settings-glass-none'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: false,
+              selected: 1,
+            ),
+          ),
+          (
+            value: 'standard',
+            label: '标准',
+            key: const ValueKey('settings-glass-standard'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: true,
+              selected: 1,
+            ),
+          ),
+          (
+            value: 'ultra',
+            label: '极致',
+            key: const ValueKey('settings-glass-ultra'),
+            screen: AppearanceMiniScreen(
+              colorScheme: previewScheme,
+              floatingBar: true,
+              liquidGlass: true,
+              selected: 1,
+            ),
+          ),
+        ],
+        onChanged: (value) => _setAppearance(() => liquidGlassMode = value),
+      ),
+      if (!floatingNavigationBar) _note('固定底栏保持不透明，液态玻璃仍会作用于按钮、菜单、弹窗与开关'),
+    ];
+  }
+
+  Widget _appearanceChoiceCard<T>({
+    Key? key,
+    required T selected,
+    required List<({T value, String label, Key key, Widget screen})> choices,
+    required ValueChanged<T> onChanged,
+  }) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Card(
+      key: key,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var index = 0; index < choices.length; index++) ...[
+            if (index > 0) const Divider(indent: 68, height: 1),
+            ListTile(
+              key: choices[index].key,
+              minTileHeight: 54,
+              leading: ExcludeSemantics(
+                child: AppearanceOptionThumb(screen: choices[index].screen),
+              ),
+              title: LText(choices[index].label),
+              trailing: choices[index].value == selected
+                  ? Icon(Icons.check, size: 20, color: primary)
+                  : null,
+              onTap: () => onChanged(choices[index].value),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   /// Appearance changes apply immediately, like iOS settings.
@@ -1326,76 +1553,101 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return '本地与云端版本一致';
   }
 
-  Widget _updateCheckTile() => FutureBuilder<UpdateCheckResult>(
-        future: _updateCheck,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const ListTile(
-              leading: SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-              title: LText('正在检查更新'),
-              subtitle: LText('正在查询 GitHub 最新 Release'),
-            );
-          }
-          if (snapshot.hasError) {
-            return ListTile(
-              leading: Icon(
-                Icons.error_outline,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: const LText('检查更新失败'),
-              subtitle: LText('${snapshot.error}\n点按重试'),
-              isThreeLine: true,
-              trailing: const Icon(Icons.refresh),
-              onTap: _retryUpdateCheck,
-            );
-          }
-
-          final result = snapshot.requireData;
-          final title = result.updateAvailable
-              ? '发现新版本 ${result.latestVersion}'
-              : result.isLatest
-                  ? '已是最新版本'
-                  : '当前为开发版本';
-          final subtitle = result.updateAvailable
-              ? '当前版本 ${result.currentVersion} · 点按前往下载'
-              : result.isLatest
-                  ? '当前版本 ${result.currentVersion} · 点按查看最新 Release'
-                  : '当前 ${result.currentVersion} · 最新正式版 ${result.latestVersion}';
-          final icon = result.updateAvailable
-              ? Icons.system_update_alt
-              : result.isLatest
-                  ? Icons.check_circle_outline
-                  : Icons.science_outlined;
+  Widget _updateCheckTile() {
+    final updateCheck = _updateCheck;
+    if (updateCheck == null) {
+      return ListTile(
+        key: const ValueKey('settings-manual-update-check'),
+        leading: const Icon(Icons.system_update_alt),
+        title: const LText('检查更新'),
+        subtitle: const LText('点按检查 GitHub 最新 Release'),
+        trailing: const Icon(Icons.refresh),
+        onTap: _retryUpdateCheck,
+      );
+    }
+    return FutureBuilder<UpdateCheckResult>(
+      future: updateCheck,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const ListTile(
+            leading: SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            title: LText('正在检查更新'),
+            subtitle: LText('正在查询 GitHub 最新 Release'),
+          );
+        }
+        if (snapshot.hasError) {
           return ListTile(
             leading: Icon(
-              icon,
-              color: result.updateAvailable
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
+              Icons.error_outline,
+              color: Theme.of(context).colorScheme.error,
             ),
-            title: LText(title),
-            subtitle: LText(subtitle),
-            trailing: const Icon(Icons.open_in_new),
-            onTap: () => _openLatestRelease(result.releaseUri),
+            title: const LText('检查更新失败'),
+            subtitle: LText('${snapshot.error}\n点按重试'),
+            isThreeLine: true,
+            trailing: const Icon(Icons.refresh),
+            onTap: _retryUpdateCheck,
           );
-        },
-      );
+        }
 
-  Future<UpdateCheckResult> _checkForUpdates() async {
-    final info = await _packageInfo;
-    return _updateCheckService.check(info.version);
+        final result = snapshot.requireData;
+        final title = result.updateAvailable
+            ? '发现新版本 ${result.latestVersion}'
+            : result.isLatest
+                ? '已是最新版本'
+                : '当前为开发版本';
+        final subtitle = result.updateAvailable
+            ? '当前版本 ${result.currentVersion} · 点按前往下载'
+            : result.isLatest
+                ? '当前版本 ${result.currentVersion} · 点按查看最新 Release'
+                : '当前 ${result.currentVersion} · ${result.isPrerelease ? '最新 Beta 版' : '最新正式版'} ${result.latestVersion}';
+        final icon = result.updateAvailable
+            ? Icons.system_update_alt
+            : result.isLatest
+                ? Icons.check_circle_outline
+                : Icons.science_outlined;
+        return ListTile(
+          leading: Icon(
+            icon,
+            color: result.updateAvailable
+                ? Theme.of(context).colorScheme.primary
+                : null,
+          ),
+          title: LText(title),
+          subtitle: LText(subtitle),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => _openLatestRelease(result.releaseUri),
+        );
+      },
+    );
   }
 
-  void _retryUpdateCheck() {
-    setState(() => _updateCheck = _checkForUpdates());
+  Future<UpdateCheckResult> _checkForUpdates({
+    required bool forceRefresh,
+    bool? includePrerelease,
+  }) =>
+      ref.read(appUpdateSessionProvider).check(
+            loadVersion: () => ref.read(currentAppVersionProvider.future),
+            service: ref.read(updateCheckServiceProvider),
+            includePrerelease: includePrerelease ??
+                ref.read(settingsControllerProvider).includeBetaUpdates,
+            forceRefresh: forceRefresh,
+          );
+
+  void _retryUpdateCheck({bool? includePrerelease}) {
+    setState(() {
+      _updateCheck = _checkForUpdates(
+        forceRefresh: true,
+        includePrerelease: includePrerelease,
+      );
+    });
   }
 
   Future<void> _openLatestRelease(Uri uri) async {
     try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final opened = await ref.read(updateReleaseLauncherProvider)(uri);
       if (!opened) _message('无法打开 GitHub Release 页面');
     } on Object {
       _message('无法打开 GitHub Release 页面');
@@ -1537,7 +1789,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final auth = GitHubAuthService(client: ref.read(httpClientProvider));
       final authorization = await auth.start();
       if (!mounted) return;
-      final token = await showDialog<String>(
+      final token = await showAppleDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _GitHubDeviceFlowDialog(
@@ -1595,18 +1847,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _message(result.message);
     } on SyncShrinkException catch (error) {
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('确认大量删除'),
+        builder: (context) => AppleAlertDialog(
+          title: const LText('确认大量删除'),
+          destructive: true,
           content: Text('$error\n\n仅当你确认这些删除是本人操作时才继续。'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消')),
-            TextButton(
+                child: const LText('取消')),
+            FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('确认删除并同步')),
+                child: const LText('确认删除并同步')),
           ],
         ),
       );
@@ -1733,6 +1986,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             customBackgroundOpacity: customBackgroundOpacity,
             customBackgroundAlignment: customBackgroundAlignment,
             customBackgroundScope: customBackgroundScope,
+            floatingNavigationBar: floatingNavigationBar,
+            tabAnimation: tabAnimation,
+            liquidGlassMode: liquidGlassMode,
             language: language,
           ),
         );
@@ -1767,7 +2023,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _selectTheme(Brightness brightness) async {
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showAppleBottomSheet<String>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -1816,27 +2072,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ).showSnackBar(SnackBar(content: LText(value)));
     }
   }
-}
-
-class _AdaptiveSyncProviderLabel extends StatelessWidget {
-  const _AdaptiveSyncProviderLabel(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 48,
-        height: 24,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: LText(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.visible,
-          ),
-        ),
-      );
 }
 
 enum _SettingsSection {

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../domain/models/server_process.dart';
 import '../../infrastructure/ssh/server_process_service.dart';
 import '../localization/localized_widgets.dart';
+import 'apple_controls.dart';
 
 /// Which figure a process row puts first.
 enum ProcessEmphasis { cpu, memory }
@@ -226,11 +227,10 @@ Future<void> showProcessDetails(
   ProcessMonitor monitor,
   int pid,
 ) =>
-    showModalBottomSheet<void>(
+    showAppleBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (_) => ProcessDetailSheet(monitor: monitor, pid: pid),
     );
 
@@ -300,10 +300,11 @@ class _ProcessDetailSheetState extends State<ProcessDetailSheet> {
     };
     if (confirm != null) {
       final (title, body, destructive) = confirm;
-      final ok = await showDialog<bool>(
+      final ok = await showAppleDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppleAlertDialog(
               title: LText(title),
+              destructive: destructive,
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,13 +324,6 @@ class _ProcessDetailSheetState extends State<ProcessDetailSheet> {
                 ),
                 FilledButton(
                   key: const ValueKey('process-confirm'),
-                  style: destructive
-                      ? FilledButton.styleFrom(
-                          backgroundColor: Theme.of(context).colorScheme.error,
-                          foregroundColor:
-                              Theme.of(context).colorScheme.onError,
-                        )
-                      : null,
                   onPressed: () => Navigator.pop(context, true),
                   child: const LText('确定'),
                 ),
@@ -348,10 +342,10 @@ class _ProcessDetailSheetState extends State<ProcessDetailSheet> {
 
   Future<void> _renice(ServerProcess process) async {
     var value = (process.nice ?? 0).toDouble();
-    final chosen = await showDialog<int>(
+    final chosen = await showAppleDialog<int>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => AppleAlertDialog(
           title: const LText('调整优先级'),
           content: Column(
             mainAxisSize: MainAxisSize.min,

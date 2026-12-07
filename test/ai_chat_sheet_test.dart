@@ -11,6 +11,7 @@ import 'package:netcatty_mobile/infrastructure/ai/ai_agent.dart';
 import 'package:netcatty_mobile/infrastructure/ai/ai_service.dart';
 import 'package:netcatty_mobile/infrastructure/ai/ai_workspace.dart';
 import 'package:netcatty_mobile/presentation/widgets/ai_chat_sheet.dart';
+import 'package:netcatty_mobile/presentation/widgets/apple_controls.dart';
 
 void main() {
   testWidgets('preview shows only filtered terminal content and saves edits',
@@ -42,7 +43,7 @@ void main() {
     expect(value, isNot(contains('secret123')));
     final dialogText = tester
         .widgetList<Text>(find.descendant(
-            of: find.byType(AlertDialog), matching: find.byType(Text)))
+            of: find.byType(AppleAlertDialog), matching: find.byType(Text)))
         .map((w) => w.data ?? '')
         .join('\n');
     for (final hidden in [

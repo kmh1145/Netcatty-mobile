@@ -21,6 +21,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../localization/localized_widgets.dart';
+import 'apple_controls.dart';
 
 /// Render replies only; never evaluate HTML, code or embedded remote images.
 class AiMarkdown extends StatelessWidget {
@@ -54,9 +55,9 @@ class AiMarkdown extends StatelessWidget {
         uri.userInfo.isNotEmpty) {
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppleDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppleAlertDialog(
               title: const LText('打开链接？'),
               content: SelectableText(uri.toString()),
               actions: [

@@ -4,7 +4,9 @@ import 'package:netcatty_mobile/domain/models/host.dart';
 import 'package:netcatty_mobile/domain/models/server_process.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/server_process_service.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/ssh_service.dart';
+import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart';
 import 'package:netcatty_mobile/presentation/screens/process_list_screen.dart';
+import 'package:netcatty_mobile/presentation/theme.dart';
 import 'package:xterm2/xterm.dart';
 
 const _first = '''
@@ -203,5 +205,56 @@ F 3 2 I 0 0 -20 kworker/u2:0 (events)
     await tester.pumpAndSettle();
     expect(service.sent, ['300 KILL']);
     expect(find.byKey(const ValueKey('process-message')), findsOneWidget);
+  });
+
+  testWidgets(
+      'process screen title and hostname sit left-aligned by back button',
+      (tester) async {
+    NetcattyLocalizations.use('zh-CN');
+    final session = ActiveTerminalSession(
+      id: 'proc-align',
+      host: HostProfile({'id': 'proc-align', 'label': 'Prod-Box'}),
+      terminal: Terminal(),
+      verifyHostKey: (_, __, ___) async => true,
+      keyboardInteractive: null,
+    );
+    final service = _FakeService();
+    final monitor = ProcessMonitor(session, service: service);
+    monitor.snapshot = service.parse(_first);
+    monitor.stop();
+    session.processMonitor = monitor;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: NetcattyTheme.build(Brightness.dark, NetcattyTheme.defaultId),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProcessListScreen(session: session),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.centerTitle, isFalse);
+
+    final backRect = tester.getRect(find.byType(BackButton));
+    final titleLeft = tester.getTopLeft(find.text('进程')).dx;
+    final hostLeft = tester.getTopLeft(find.text('Prod-Box')).dx;
+    expect(titleLeft, closeTo(hostLeft, 0.5));
+    expect(titleLeft, greaterThanOrEqualTo(backRect.right - 1.0));
+    expect(titleLeft, lessThan(120.0));
+    expect(tester.takeException(), isNull);
   });
 }
