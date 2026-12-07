@@ -38,7 +38,9 @@ class AppleUpdatePromptDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LText(
-            '当前版本 v${result.currentVersion}，GitHub 已发布最新正式版本 v${result.latestVersion}',
+            result.isPrerelease
+                ? '当前版本 v${result.currentVersion}，GitHub 已发布最新 Beta 版本 v${result.latestVersion}'
+                : '当前版本 v${result.currentVersion}，GitHub 已发布最新正式版本 v${result.latestVersion}',
           ),
           if (notes.isNotEmpty) ...[
             const SizedBox(height: 12),

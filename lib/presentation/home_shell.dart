@@ -59,6 +59,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       result = await ref.read(appUpdateSessionProvider).check(
             loadVersion: () => ref.read(currentAppVersionProvider.future),
             service: ref.read(updateCheckServiceProvider),
+            includePrerelease: settings.includeBetaUpdates,
           );
     } on Object {
       return;
@@ -67,6 +68,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       return;
     }
     final latestSettings = ref.read(settingsControllerProvider);
+    if (!latestSettings.includeBetaUpdates && result.isPrerelease) {
+      return;
+    }
     if (!shouldPromptForUpdate(
       result,
       autoCheckUpdates: latestSettings.autoCheckUpdates,

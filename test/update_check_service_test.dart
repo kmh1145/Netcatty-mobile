@@ -146,7 +146,110 @@ void main() {
       compareReleaseVersions('1.2.2-beta.2', '1.2.2-beta.10'),
       lessThan(0),
     );
+    expect(
+      compareReleaseVersions('1.6.0-beta.1', '1.6.0-beta.2'),
+      lessThan(0),
+    );
+    expect(
+      compareReleaseVersions('1.6.0-beta1', '1.6.0-beta2'),
+      lessThan(0),
+    );
+    expect(
+      compareReleaseVersions('1.6.0-beta2', '1.6.0-beta10'),
+      lessThan(0),
+    );
+    expect(
+      compareReleaseVersions('1.6.0beta1', '1.6.0beta2'),
+      lessThan(0),
+    );
+    expect(compareReleaseVersions('1.6.0-beta.1', '1.6.0beta1'), 0);
+    expect(compareReleaseVersions('1.6.0', '1.6.0-beta10'), greaterThan(0));
     expect(compareReleaseVersions('1.2.2+4', '1.2.2+30'), 0);
+    expect(
+      () => compareReleaseVersions('1.6.0-.', '1.6.0'),
+      throwsFormatException,
+    );
+    expect(
+      () => compareReleaseVersions('1.6.0-', '1.6.0'),
+      throwsFormatException,
+    );
+  });
+
+  test('includePrerelease fetches releases list and selects highest beta',
+      () async {
+    late http.Request captured;
+    final service = UpdateCheckService(
+      client: MockClient((request) async {
+        captured = request;
+        return http.Response(
+          jsonEncode([
+            {
+              'tag_name': 'v1.6.0-beta.3',
+              'html_url':
+                  'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.6.0-beta.3',
+              'draft': true,
+              'prerelease': true,
+            },
+            {
+              'tag_name': 'v1.6.0-beta.1',
+              'html_url':
+                  'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.6.0-beta.1',
+              'draft': false,
+              'prerelease': true,
+            },
+            {
+              'tag_name': 'v1.6.0-beta.2',
+              'html_url':
+                  'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.6.0-beta.2',
+              'body': 'Beta 2 release notes',
+              'draft': false,
+              'prerelease': true,
+            },
+            {
+              'tag_name': 'v1.5.0',
+              'html_url':
+                  'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.5.0',
+              'draft': false,
+              'prerelease': false,
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+
+    final result = await service.check('1.6.0-beta.1', includePrerelease: true);
+
+    expect(captured.url, UpdateCheckService.releasesListApi);
+    expect(result.latestVersion, '1.6.0-beta.2');
+    expect(result.isPrerelease, isTrue);
+    expect(result.updateAvailable, isTrue);
+    expect(result.releaseNotes, 'Beta 2 release notes');
+  });
+
+  test('includePrerelease reports error when no published release exists',
+      () async {
+    final emptyService = UpdateCheckService(
+      client: MockClient((_) async => http.Response(jsonEncode([]), 200)),
+    );
+    await expectLater(
+      emptyService.check('1.6.0-beta.1', includePrerelease: true),
+      throwsA(
+        isA<UpdateCheckException>().having(
+          (error) => error.message,
+          'message',
+          contains('未找到可用的 GitHub Release'),
+        ),
+      ),
+    );
+
+    final invalidService = UpdateCheckService(
+      client: MockClient((_) async => http.Response('{}', 200)),
+    );
+    await expectLater(
+      invalidService.check('1.6.0-beta.1', includePrerelease: true),
+      throwsA(isA<UpdateCheckException>()),
+    );
   });
 
   test('shouldPromptForUpdate respects autoCheck and skipped version', () {
@@ -237,14 +340,40 @@ void main() {
     expect(
       shouldPromptForUpdate(
         UpdateCheckResult(
-          currentVersion: '1.6.0',
-          latestVersion: '1.6.1',
+          currentVersion: '1.6.0-beta.1',
+          latestVersion: '1.6.0-beta.2',
+          releaseUri: UpdateCheckService.releasesPage,
+          isPrerelease: true,
+        ),
+        autoCheckUpdates: true,
+        skippedVersion: '',
+      ),
+      isTrue,
+    );
+    expect(
+      shouldPromptForUpdate(
+        UpdateCheckResult(
+          currentVersion: '1.6.0-beta.1',
+          latestVersion: '1.6.0-beta.2',
+          releaseUri: UpdateCheckService.releasesPage,
+          isPrerelease: true,
+        ),
+        autoCheckUpdates: true,
+        skippedVersion: '1.6.0-beta.2',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPromptForUpdate(
+        UpdateCheckResult(
+          currentVersion: '1.6.0-beta.1',
+          latestVersion: '1.6.0',
           releaseUri: UpdateCheckService.latestReleasePage,
         ),
         autoCheckUpdates: true,
-        skippedVersion: '1.6.1',
+        skippedVersion: '1.6.0-beta.2',
       ),
-      isFalse,
+      isTrue,
     );
   });
 }

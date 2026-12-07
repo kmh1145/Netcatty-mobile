@@ -69,6 +69,11 @@ class SettingsController extends StateNotifier<AppSettings> {
     await update(persisted.copyWith(autoCheckUpdates: enabled));
   }
 
+  Future<void> updateIncludeBetaUpdates(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(includeBetaUpdates: enabled));
+  }
+
   Future<void> updateSkippedUpdateVersion(String version) async {
     final persisted = await repository.loadSettings();
     await update(persisted.copyWith(skippedUpdateVersion: version.trim()));

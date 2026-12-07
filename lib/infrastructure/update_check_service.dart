@@ -18,12 +18,14 @@ class UpdateCheckResult {
     required this.latestVersion,
     required this.releaseUri,
     this.releaseNotes = '',
+    this.isPrerelease = false,
   });
 
   final String currentVersion;
   final String latestVersion;
   final Uri releaseUri;
   final String releaseNotes;
+  final bool isPrerelease;
 
   bool get isLatest =>
       compareReleaseVersions(currentVersion, latestVersion) == 0;
@@ -50,16 +52,26 @@ class UpdateCheckService {
   static final latestReleasePage = Uri.parse(
     'https://github.com/kmh1145/Netcatty-mobile/releases/latest',
   );
+  static final releasesListApi = Uri.parse(
+    'https://api.github.com/repos/kmh1145/Netcatty-mobile/releases?per_page=20',
+  );
+  static final releasesPage = Uri.parse(
+    'https://github.com/kmh1145/Netcatty-mobile/releases',
+  );
 
   final http.Client _client;
   final bool _ownsClient;
   final Duration requestTimeout;
 
-  Future<UpdateCheckResult> check(String currentVersion) async {
+  Future<UpdateCheckResult> check(
+    String currentVersion, {
+    bool includePrerelease = false,
+  }) async {
+    final requestUri = includePrerelease ? releasesListApi : latestReleaseApi;
     late final http.Response response;
     try {
       response = await _client.get(
-        latestReleaseApi,
+        requestUri,
         headers: const {
           'accept': 'application/vnd.github+json',
           'x-github-api-version': '2022-11-28',
@@ -84,6 +96,9 @@ class UpdateCheckService {
     } on FormatException {
       throw const UpdateCheckException('GitHub 返回了无法识别的版本信息');
     }
+    if (includePrerelease) {
+      return _parseReleasesList(decoded, currentVersion);
+    }
     if (decoded is! Map) {
       throw const UpdateCheckException('GitHub 返回了无法识别的版本信息');
     }
@@ -102,19 +117,72 @@ class UpdateCheckService {
       throw const UpdateCheckException('最新 Release 版本号格式无效');
     }
 
-    final candidate = Uri.tryParse(decoded['html_url']?.toString() ?? '');
-    final releaseUri = candidate != null &&
-            candidate.scheme == 'https' &&
-            candidate.host == 'github.com'
-        ? candidate
-        : latestReleasePage;
     final releaseNotes = (decoded['body']?.toString() ?? '').trim();
     return UpdateCheckResult(
       currentVersion: currentVersion,
       latestVersion: latestVersion,
-      releaseUri: releaseUri,
+      releaseUri: _resolveReleaseUri(
+        decoded['html_url']?.toString(),
+        fallback: latestReleasePage,
+      ),
       releaseNotes: releaseNotes,
+      isPrerelease: false,
     );
+  }
+
+  UpdateCheckResult _parseReleasesList(
+    Object? decoded,
+    String currentVersion,
+  ) {
+    if (decoded is! List) {
+      throw const UpdateCheckException('GitHub 返回了无法识别的版本信息');
+    }
+    try {
+      _ReleaseVersion.parse(currentVersion);
+    } on FormatException {
+      throw const UpdateCheckException('最新 Release 版本号格式无效');
+    }
+
+    UpdateCheckResult? best;
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      if (entry['draft'] == true) continue;
+      final tagName = entry['tag_name']?.toString().trim() ?? '';
+      if (tagName.isEmpty) continue;
+      final candidateVersion = tagName.replaceFirst(RegExp(r'^[vV]'), '');
+      try {
+        _ReleaseVersion.parse(candidateVersion);
+      } on FormatException {
+        continue;
+      }
+      if (best != null &&
+          compareReleaseVersions(candidateVersion, best.latestVersion) <= 0) {
+        continue;
+      }
+      best = UpdateCheckResult(
+        currentVersion: currentVersion,
+        latestVersion: candidateVersion,
+        releaseUri: _resolveReleaseUri(
+          entry['html_url']?.toString(),
+          fallback: releasesPage,
+        ),
+        releaseNotes: (entry['body']?.toString() ?? '').trim(),
+        isPrerelease: entry['prerelease'] == true,
+      );
+    }
+    if (best == null) {
+      throw const UpdateCheckException('未找到可用的 GitHub Release');
+    }
+    return best;
+  }
+
+  static Uri _resolveReleaseUri(String? rawUrl, {required Uri fallback}) {
+    final candidate = Uri.tryParse(rawUrl ?? '');
+    return candidate != null &&
+            candidate.scheme == 'https' &&
+            candidate.host == 'github.com'
+        ? candidate
+        : fallback;
   }
 
   void close() {
@@ -189,9 +257,14 @@ class _ReleaseVersion {
   factory _ReleaseVersion.parse(String value) {
     final withoutPrefix = value.trim().replaceFirst(RegExp(r'^[vV]'), '');
     final withoutBuild = withoutPrefix.split('+').first;
-    final dash = withoutBuild.indexOf('-');
-    final core = dash < 0 ? withoutBuild : withoutBuild.substring(0, dash);
-    final rawPre = dash < 0 ? null : withoutBuild.substring(dash + 1);
+    final match = RegExp(
+      r'^(\d+(?:\.\d+){0,2})(?:-([0-9A-Za-z._-]+)|([A-Za-z][0-9A-Za-z._-]*))?$',
+    ).firstMatch(withoutBuild);
+    if (match == null) {
+      throw FormatException('Invalid release version: $value');
+    }
+    final core = match.group(1)!;
+    final rawPre = match.group(2) ?? match.group(3);
     final parts = core.split('.');
     if (parts.isEmpty || parts.length > 3) {
       throw FormatException('Invalid release version: $value');
@@ -207,13 +280,19 @@ class _ReleaseVersion {
     while (numbers.length < 3) {
       numbers.add(0);
     }
-    final preRelease = rawPre
-        ?.split('.')
-        .where((part) => part.isNotEmpty)
-        .map((part) => part.toLowerCase())
-        .toList(growable: false);
-    if (preRelease?.isEmpty ?? false) {
-      throw FormatException('Invalid release version: $value');
+    List<String>? preRelease;
+    if (rawPre != null) {
+      final tokens = <String>[];
+      for (final segment in rawPre.split(RegExp(r'[._-]+'))) {
+        if (segment.isEmpty) continue;
+        for (final token in RegExp(r'\d+|[^\d]+').allMatches(segment)) {
+          tokens.add(token.group(0)!.toLowerCase());
+        }
+      }
+      if (tokens.isEmpty) {
+        throw FormatException('Invalid release version: $value');
+      }
+      preRelease = List<String>.unmodifiable(tokens);
     }
     return _ReleaseVersion(numbers, preRelease);
   }

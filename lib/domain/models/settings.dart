@@ -88,6 +88,7 @@ class AppSettings {
     this.aiBackgroundLocation = false,
     this.autoSyncEnabled = false,
     this.autoCheckUpdates = true,
+    this.includeBetaUpdates = false,
     this.skippedUpdateVersion = '',
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
@@ -182,6 +183,7 @@ class AppSettings {
       aiBackgroundLocation: json['aiBackgroundLocation'] == true,
       autoSyncEnabled: json['autoSyncEnabled'] == true,
       autoCheckUpdates: json['autoCheckUpdates'] != false,
+      includeBetaUpdates: json['includeBetaUpdates'] == true,
       skippedUpdateVersion:
           json['skippedUpdateVersion']?.toString().trim() ?? '',
       terminalQuickKeys: order,
@@ -264,6 +266,9 @@ class AppSettings {
   /// Automatically check GitHub Releases for app updates on launch (local only).
   final bool autoCheckUpdates;
 
+  /// Include pre-release (Beta) builds when checking for updates (local only).
+  final bool includeBetaUpdates;
+
   /// Latest release version explicitly skipped by the user (local only).
   final String skippedUpdateVersion;
   final List<String> terminalQuickKeys;
@@ -303,6 +308,7 @@ class AppSettings {
     bool? aiBackgroundLocation,
     bool? autoSyncEnabled,
     bool? autoCheckUpdates,
+    bool? includeBetaUpdates,
     String? skippedUpdateVersion,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
@@ -352,6 +358,7 @@ class AppSettings {
         aiBackgroundLocation: aiBackgroundLocation ?? this.aiBackgroundLocation,
         autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
         autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+        includeBetaUpdates: includeBetaUpdates ?? this.includeBetaUpdates,
         skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
@@ -391,6 +398,7 @@ class AppSettings {
         'aiBackgroundLocation': aiBackgroundLocation,
         'autoSyncEnabled': autoSyncEnabled,
         'autoCheckUpdates': autoCheckUpdates,
+        'includeBetaUpdates': includeBetaUpdates,
         'skippedUpdateVersion': skippedUpdateVersion,
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':

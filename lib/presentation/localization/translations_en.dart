@@ -794,6 +794,10 @@ const englishTranslations = <String, String>{
   '点按检查 GitHub 最新 Release': 'Tap to check the latest GitHub Release',
   '跳过此版本': 'Skip this version',
   '下次再说': 'Remind me later',
+  '接收 Beta 版本更新': 'Receive Beta updates',
+  '开启后检测预发布版本，关闭后仅检测最新正式版':
+      'Include pre-release builds; off checks latest stable only',
+  '未找到可用的 GitHub Release': 'No published GitHub Release found',
   'Mosh 需要平台原生 UDP 运行时，当前版本尚未启用。':
       'Mosh requires a native UDP runtime and is not enabled in this version.',
   'PID 必须大于 0': 'PID must be greater than 0',
@@ -1228,6 +1232,7 @@ const englishReplacements = <(String, String)>[
   ('检查更新失败', 'Update check failed'),
   ('最新 Release 版本号格式无效', 'The latest Release version is invalid'),
   ('最新 Release 缺少版本号', 'The latest Release has no version number'),
+  ('未找到可用的 GitHub Release', 'No published GitHub Release found'),
   ('GitHub 返回了无法识别的版本信息', 'GitHub returned unrecognized version information'),
   (
     'GitHub 返回的不是正式 Release',
@@ -1237,9 +1242,11 @@ const englishReplacements = <(String, String)>[
   ('已是最新版本', 'Up to date'),
   ('发现新版本', 'New version available'),
   ('，GitHub 已发布最新正式版本 ', '. Latest GitHub Release: '),
+  ('，GitHub 已发布最新 Beta 版本 ', '. Latest GitHub Beta Release: '),
   ('点按前往下载', 'tap to download'),
   ('点按查看最新 Release', 'tap to view the latest Release'),
   ('最新正式版', 'latest stable release'),
+  ('最新 Beta 版', 'latest Beta release'),
   ('当前版本', 'Current version'),
   ('GitHub 授权已取消', 'GitHub authorization cancelled'),
   ('GitHub 登录已取消', 'GitHub sign-in cancelled'),

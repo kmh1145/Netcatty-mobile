@@ -356,6 +356,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 }
               },
             ),
+            AppleSwitchListTile(
+              key: const ValueKey('settings-include-beta-updates'),
+              secondary: const Icon(Icons.science_outlined, size: 22),
+              title: const LText('接收 Beta 版本更新'),
+              subtitle: const LText('开启后检测预发布版本，关闭后仅检测最新正式版'),
+              value: settings.includeBetaUpdates,
+              onChanged: (value) async {
+                await ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateIncludeBetaUpdates(value);
+                if (mounted &&
+                    (_updateCheck != null ||
+                        ref
+                            .read(settingsControllerProvider)
+                            .autoCheckUpdates)) {
+                  _retryUpdateCheck(includePrerelease: value);
+                }
+              },
+            ),
             _navRow(
               key: const ValueKey('settings-security'),
               icon: Icons.shield_outlined,
@@ -1583,7 +1602,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ? '当前版本 ${result.currentVersion} · 点按前往下载'
             : result.isLatest
                 ? '当前版本 ${result.currentVersion} · 点按查看最新 Release'
-                : '当前 ${result.currentVersion} · 最新正式版 ${result.latestVersion}';
+                : '当前 ${result.currentVersion} · ${result.isPrerelease ? '最新 Beta 版' : '最新正式版'} ${result.latestVersion}';
         final icon = result.updateAvailable
             ? Icons.system_update_alt
             : result.isLatest
@@ -1605,16 +1624,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Future<UpdateCheckResult> _checkForUpdates({required bool forceRefresh}) =>
+  Future<UpdateCheckResult> _checkForUpdates({
+    required bool forceRefresh,
+    bool? includePrerelease,
+  }) =>
       ref.read(appUpdateSessionProvider).check(
             loadVersion: () => ref.read(currentAppVersionProvider.future),
             service: ref.read(updateCheckServiceProvider),
+            includePrerelease: includePrerelease ??
+                ref.read(settingsControllerProvider).includeBetaUpdates,
             forceRefresh: forceRefresh,
           );
 
-  void _retryUpdateCheck() {
+  void _retryUpdateCheck({bool? includePrerelease}) {
     setState(() {
-      _updateCheck = _checkForUpdates(forceRefresh: true);
+      _updateCheck = _checkForUpdates(
+        forceRefresh: true,
+        includePrerelease: includePrerelease,
+      );
     });
   }
 

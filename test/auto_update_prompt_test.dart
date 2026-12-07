@@ -63,22 +63,27 @@ void main() {
       () {
     const defaults = AppSettings();
     expect(defaults.autoCheckUpdates, isTrue);
+    expect(defaults.includeBetaUpdates, isFalse);
     expect(defaults.skippedUpdateVersion, '');
 
     final parsed = AppSettings.fromJson(const {});
     expect(parsed.autoCheckUpdates, isTrue);
+    expect(parsed.includeBetaUpdates, isFalse);
     expect(parsed.skippedUpdateVersion, '');
 
     final updated = defaults.copyWith(
       autoCheckUpdates: false,
+      includeBetaUpdates: true,
       skippedUpdateVersion: '1.6.1',
     );
     final roundTripped = AppSettings.fromJson(updated.toJson());
     expect(roundTripped.autoCheckUpdates, isFalse);
+    expect(roundTripped.includeBetaUpdates, isTrue);
     expect(roundTripped.skippedUpdateVersion, '1.6.1');
 
     final vaultJson = VaultData.empty().toJson();
     expect(vaultJson.containsKey('autoCheckUpdates'), isFalse);
+    expect(vaultJson.containsKey('includeBetaUpdates'), isFalse);
     expect(vaultJson.containsKey('skippedUpdateVersion'), isFalse);
   });
 
@@ -96,9 +101,30 @@ void main() {
     final repository = await VaultRepository.open();
 
     var checkCount = 0;
+    final requestedUrls = <Uri>[];
     final service = UpdateCheckService(
-      client: MockClient((_) async {
+      client: MockClient((request) async {
         checkCount++;
+        requestedUrls.add(request.url);
+        if (request.url == UpdateCheckService.releasesListApi) {
+          return http.Response(
+            jsonEncode([
+              {
+                'tag_name': 'v1.6.0-beta.2',
+                'html_url':
+                    'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.6.0-beta.2',
+                'prerelease': true,
+              },
+              {
+                'tag_name': 'v1.5.0',
+                'html_url':
+                    'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.5.0',
+                'prerelease': false,
+              },
+            ]),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode({
             'tag_name': 'v1.6.0',
@@ -132,19 +158,39 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(checkCount, 1);
+    expect(requestedUrls.last, UpdateCheckService.latestReleaseApi);
 
     final switchFinder =
         find.byKey(const ValueKey('settings-auto-check-updates'));
-    await tester.scrollUntilVisible(switchFinder, 240);
+    final betaSwitchFinder =
+        find.byKey(const ValueKey('settings-include-beta-updates'));
+    await tester.scrollUntilVisible(betaSwitchFinder, 240);
     await tester.pumpAndSettle();
 
     final updateTile = find.text('已是最新版本');
     expect(updateTile, findsOneWidget);
     expect(switchFinder, findsOneWidget);
+    expect(betaSwitchFinder, findsOneWidget);
     expect(
       tester.getCenter(switchFinder).dy,
       greaterThan(tester.getCenter(updateTile).dy),
     );
+    expect(
+      tester.getCenter(betaSwitchFinder).dy,
+      greaterThan(tester.getCenter(switchFinder).dy),
+    );
+
+    await tester.tap(betaSwitchFinder);
+    await tester.pumpAndSettle();
+    expect((await repository.loadSettings()).includeBetaUpdates, isTrue);
+    expect(checkCount, 2);
+    expect(requestedUrls.last, UpdateCheckService.releasesListApi);
+
+    await tester.tap(betaSwitchFinder);
+    await tester.pumpAndSettle();
+    expect((await repository.loadSettings()).includeBetaUpdates, isFalse);
+    expect(checkCount, 3);
+    expect(requestedUrls.last, UpdateCheckService.latestReleaseApi);
 
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
@@ -170,14 +216,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(checkCount, 1);
+    expect(checkCount, 3);
     final manualTile =
         find.byKey(const ValueKey('settings-manual-update-check'));
     await tester.scrollUntilVisible(manualTile, 240);
     await tester.pumpAndSettle();
     await tester.tap(manualTile);
     await tester.pumpAndSettle();
-    expect(checkCount, 2);
+    expect(checkCount, 4);
   });
 
   Future<void> pumpColdLaunchHomeShell(
@@ -185,6 +231,7 @@ void main() {
     required VaultRepository repository,
     required UpdateCheckService service,
     required _RecordingLauncher launcher,
+    String currentVersion = '1.6.0',
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -192,7 +239,7 @@ void main() {
         overrides: [
           vaultRepositoryProvider.overrideWithValue(repository),
           updateCheckServiceProvider.overrideWithValue(service),
-          currentAppVersionProvider.overrideWith((_) async => '1.6.0'),
+          currentAppVersionProvider.overrideWith((_) async => currentVersion),
           updateReleaseLauncherProvider.overrideWithValue(launcher.call),
         ],
         child: PrismAppScope(
@@ -336,5 +383,86 @@ void main() {
     );
     expect(requestCount, 4);
     expect(find.byType(AppleAlertDialog), findsNothing);
+  });
+
+  testWidgets(
+      'HomeShell cold launch respects includeBetaUpdates for beta1 to beta2',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    installPlatformMocks();
+    addTearDown(clearPlatformMocks);
+    SharedPreferences.setMockInitialValues({});
+    final repository = await VaultRepository.open();
+
+    final requestedUrls = <Uri>[];
+    final service = UpdateCheckService(
+      client: MockClient((request) async {
+        requestedUrls.add(request.url);
+        if (request.url == UpdateCheckService.releasesListApi) {
+          return http.Response(
+            jsonEncode([
+              {
+                'tag_name': 'v1.6.0-beta.2',
+                'html_url':
+                    'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.6.0-beta.2',
+                'body': 'Beta 2 fixes',
+                'prerelease': true,
+              },
+              {
+                'tag_name': 'v1.5.0',
+                'html_url':
+                    'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.5.0',
+                'prerelease': false,
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'tag_name': 'v1.5.0',
+            'html_url':
+                'https://github.com/kmh1145/Netcatty-mobile/releases/tag/v1.5.0',
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(service.close);
+    final launcher = _RecordingLauncher();
+
+    // With includeBetaUpdates=false, only /releases/latest is checked (1.6.0-beta.1 > 1.5.0).
+    await pumpColdLaunchHomeShell(
+      tester,
+      repository: repository,
+      service: service,
+      launcher: launcher,
+      currentVersion: '1.6.0-beta.1',
+    );
+    expect(requestedUrls, [UpdateCheckService.latestReleaseApi]);
+    expect(find.byType(AppleAlertDialog), findsNothing);
+
+    // With includeBetaUpdates=true, /releases?per_page=20 detects beta.2 > beta.1.
+    await repository.saveSettings(
+      (await repository.loadSettings()).copyWith(includeBetaUpdates: true),
+    );
+    await pumpColdLaunchHomeShell(
+      tester,
+      repository: repository,
+      service: service,
+      launcher: launcher,
+      currentVersion: '1.6.0-beta.1',
+    );
+    expect(requestedUrls.last, UpdateCheckService.releasesListApi);
+    expect(find.byType(AppleAlertDialog), findsOneWidget);
+    expect(find.text('发现新版本 v1.6.0-beta.2'), findsOneWidget);
+    expect(
+      find.text('当前版本 v1.6.0-beta.1，GitHub 已发布最新 Beta 版本 v1.6.0-beta.2'),
+      findsOneWidget,
+    );
   });
 }
