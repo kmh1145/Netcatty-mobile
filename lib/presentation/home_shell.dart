@@ -320,7 +320,7 @@ class _HomeTabStackState extends State<HomeTabStack>
     return Offstage(
       offstage: !visible,
       child: TickerMode(
-        enabled: isCurrent,
+        enabled: visible,
         child: ExcludeFocus(
           excluding: !isCurrent,
           child: IgnorePointer(
