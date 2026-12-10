@@ -12,6 +12,13 @@ as deletes plus inserted text. The field is reset only when deleting runs past
 the start or after a line is submitted; resetting it elsewhere desynchronises
 keyboards that keep their own copy of the text.
 
+Local change: iOS return-key pairing in `CustomTextEdit` (iOS only). One tap
+on the iOS return key is reported as `performAction(newline)` and then as an
+editing update inserting `\n`. The update that follows the action has that
+`\n` dropped, matched by order rather than by time, and with `keepImeContext`
+the field is no longer reset in `performAction`, so the late `word\n` update
+does not resend the word.
+
 To upgrade: copy the new release's `lib/`, `LICENSE` and `pubspec.yaml` here and
 re-apply the change in `lib/src/ui/custom_text_edit.dart` and
 `lib/src/terminal_view.dart`.

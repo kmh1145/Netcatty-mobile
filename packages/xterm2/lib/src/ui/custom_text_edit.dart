@@ -237,8 +237,14 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
 
     widget.onComposing(null);
 
+    // The return-key report this update may echo is resolved here: either the
+    // update carries the paired `\n` (dropped below) or it does not, and the
+    // pairing must not survive to swallow a later, unrelated newline.
+    final pairedReturn = _awaitingReturnInsert;
+    _awaitingReturnInsert = false;
+
     if (widget.keepImeContext) {
-      _applyKeepingContext();
+      _applyKeepingContext(pairedReturn: pairedReturn);
       return;
     }
 
@@ -249,7 +255,8 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
         _initEditingState.text.length,
       );
 
-      widget.onInsert(textDelta);
+      final insert = pairedReturn ? _dropReturn(textDelta) : textDelta;
+      if (insert.isNotEmpty) widget.onInsert(insert);
     }
 
     // Reset editing state if composing is done
@@ -272,7 +279,7 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   /// when deleting ran past the start, and after a line was submitted.
   /// Resetting it anywhere else desynchronises keyboards that keep their own
   /// copy of the text, which then retype the whole word.
-  void _applyKeepingContext() {
+  void _applyKeepingContext({bool pairedReturn = false}) {
     final previous = _committedText;
     final next = _currentEditingState.text;
     var prefix = 0;
@@ -293,8 +300,9 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
     for (var i = 0; i < removed; i++) {
       widget.onDelete();
     }
-    if (inserted.isNotEmpty) {
-      widget.onInsert(inserted);
+    final insert = pairedReturn ? _dropReturn(inserted) : inserted;
+    if (insert.isNotEmpty) {
+      widget.onInsert(insert);
     }
     _committedText = next;
 
@@ -303,6 +311,28 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
         inserted.contains('\r')) {
       _resetKeptContext();
     }
+  }
+
+  /// Netcatty: true between an iOS `performAction(newline)` and the next
+  /// committed editing update.
+  ///
+  /// One tap on the iOS return key is reported twice by the engine: first as
+  /// `performAction(newline)` (sent from `shouldChangeTextInRange`), then as an
+  /// editing update that inserts `\n` into the field. [performAction] already
+  /// sends Enter, so the paired `\n` must not be sent again. The pairing is by
+  /// order, not by time: the update can arrive well over 100 ms later when the
+  /// UI thread is busy rendering, which defeated a time-window filter.
+  ///
+  /// Android reports the return key only through `performAction`, and an
+  /// Android keyboard that commits `\n` as text does so without an action, so
+  /// the pairing is limited to iOS.
+  bool _awaitingReturnInsert = false;
+
+  /// Removes the single newline the iOS field inserted for the return key.
+  static String _dropReturn(String text) {
+    final index = text.indexOf('\n');
+    if (index < 0) return text;
+    return text.substring(0, index) + text.substring(index + 1);
   }
 
   static bool _isLowSurrogate(int codeUnit) =>
@@ -318,6 +348,16 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   void performAction(TextInputAction action) {
     // print('performAction $action');
     widget.onAction(action);
+    final iosReturn = action == TextInputAction.newline &&
+        defaultTargetPlatform == TargetPlatform.iOS;
+    if (iosReturn) {
+      _awaitingReturnInsert = true;
+      // Do not reset the kept context here: the paired update still describes
+      // the field before the reset ("word\n"), and diffing it against an
+      // emptied field would resend the whole word. That update contains the
+      // newline, so [_applyKeepingContext] resets the field once it lands.
+      return;
+    }
     // A submitted line ends the word the keyboard was working on.
     if (widget.keepImeContext && action == TextInputAction.newline) {
       _resetKeptContext();

@@ -152,6 +152,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `host_editor_layout_test.dart` | 键盘弹出、滚动和窄屏表单布局 |
 | `terminal_connection_dialog_test.dart` | Pending 标签、连接弹窗和会话隔离 |
 | `terminal_input_controller_test.dart` | 软键盘输入、iOS 回车重复上报折叠与工具栏修饰键 |
+| `ios_return_key_pairing_test.dart` | iOS 回车键 `performAction` 与随后 `\n` 插入按顺序配对（不依赖时间窗），联想词模式不重发整词 |
 | `ssh_identity_test.dart` | 主机私钥装配、空口令归一化与私钥类型识别 |
 | `host_auth_resolver_test.dart` | 桌面端 `identities`/`groupConfigs` 凭据解析、旧版认证兼容与安全存储脱敏 |
 | `sftp_terminal_usability_test.dart` | SFTP 递归传输、进度、零拷贝、快捷键与 PiP 文本 |
@@ -213,7 +214,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - PiP 文字方向、颜色、更新和停止
 - 大文件 SFTP 时界面保持响应，进度平稳更新
 - 前后台切换后的 SSH 状态和系统回收提示
-- 系统键盘与第三方输入法的回车键各提交一次，不出现重复执行
+- 系统键盘与第三方输入法的回车键各提交一次，不出现重复执行；开启「显示输入法联想词」时同样只提交一次，且不重发已输入的词
 - 灵动岛与锁屏实时活动：连接信息、「显示最近命令」开关、点按回到对应终端
 - 重签含小组件扩展的 IPA 并覆盖安装
 
