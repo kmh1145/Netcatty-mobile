@@ -338,7 +338,10 @@ class TerminalViewState extends State<TerminalView> {
       }
       _scrollController = widget.scrollController ?? ScrollController();
     }
-    if (oldWidget.theme != widget.theme) {
+    // Netcatty: report only a real dark/light change. TerminalTheme has no
+    // value equality and is usually rebuilt with the widget, so comparing the
+    // objects sent `CSI ? 997 ; n` on every rebuild.
+    if (_isDarkTheme(oldWidget.theme) != _isDarkTheme(widget.theme)) {
       widget.terminal.reportColorSchemeChange();
     }
     _shortcutManager.shortcuts = widget.shortcuts ?? defaultTerminalShortcuts;
@@ -432,9 +435,11 @@ class TerminalViewState extends State<TerminalView> {
     return color.toARGB32() & 0x00ffffff;
   }
 
+  static bool _isDarkTheme(TerminalTheme theme) =>
+      theme.background.computeLuminance() < 0.5;
+
   TerminalColorScheme _resolveColorSchemeQuery() {
-    final luminance = widget.theme.background.computeLuminance();
-    final isDark = luminance < 0.5;
+    final isDark = _isDarkTheme(widget.theme);
     return switch (isDark) {
       true => TerminalColorScheme.dark,
       false => TerminalColorScheme.light,

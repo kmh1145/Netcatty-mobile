@@ -170,6 +170,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `live_activity_test.dart` | 提示符后的命令提取、灵动岛载荷与深链 |
 | `nerd_font_glyph_fit_test.dart` | Nerd Font 等私用区图标超出单元格时伸入后方空白格或等比缩小，其他字符不受影响 |
 | `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
+| `terminal_color_scheme_report_test.dart` | 配色变化通知（mode 2031）只在深浅色切换时发送，界面重建不发送 |
 | `prism_navigation_dock_test.dart` | `prism_ui` 悬浮/固定底栏、`HomeTabStack` 状态保持及外观设置页交互 |
 | `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史、根路由接线，设置分区页先回设置主页 |
 | `apple_controls_test.dart` | Apple / FlClash 风格弹窗、胶囊按钮、开关、分段控件与下拉选择器 |
