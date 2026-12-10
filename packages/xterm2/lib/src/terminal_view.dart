@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,9 @@ import 'package:xterm2/src/core/buffer/cell_offset.dart';
 import 'package:xterm2/src/core/color_scheme.dart';
 import 'package:xterm2/src/core/input/event.dart';
 import 'package:xterm2/src/core/input/keys.dart';
+import 'package:xterm2/src/core/mouse/button.dart';
+import 'package:xterm2/src/core/mouse/button_state.dart';
+import 'package:xterm2/src/core/mouse/mode.dart';
 import 'package:xterm2/src/core/platform.dart';
 import 'package:xterm2/src/terminal.dart';
 import 'package:xterm2/src/ui/controller.dart';
@@ -20,6 +24,7 @@ import 'package:xterm2/src/ui/keyboard_listener.dart';
 import 'package:xterm2/src/ui/keyboard_visibility.dart';
 import 'package:xterm2/src/ui/kitty_modifier_key_filter.dart';
 import 'package:xterm2/src/ui/palette_builder.dart';
+import 'package:xterm2/src/ui/pointer_input.dart';
 import 'package:xterm2/src/ui/render.dart';
 import 'package:xterm2/src/ui/scroll_handler.dart';
 import 'package:xterm2/src/ui/shortcut/actions.dart';
@@ -117,6 +122,7 @@ class TerminalView extends StatefulWidget {
     this.mouseCursor = SystemMouseCursors.text,
     this.keyboardType = TextInputType.emailAddress,
     this.keepImeContext = false,
+    this.touchTapsAsClicks = false,
     this.keyboardAppearance = Brightness.dark,
     this.cursorType = TerminalCursorType.block,
     this.alwaysShowCursor = false,
@@ -192,6 +198,16 @@ class TerminalView extends StatefulWidget {
   /// Netcatty: keep the typed word in the platform text field so keyboards
   /// can show stable suggestions. Off by default (upstream behaviour).
   final bool keepImeContext;
+
+  /// Netcatty: when the running program has enabled mouse reporting (zellij,
+  /// tmux with `mouse on`, vim with `mouse=a`), a finger tap is reported as a
+  /// left click at the tapped cell, so tabs and panes can be tapped.
+  ///
+  /// The click (press and release) is sent only once the tap has completed.
+  /// Sending the press on touch-down, as for a mouse, would leave the button
+  /// held whenever the touch turns into a scroll or a long press. Off by
+  /// default (upstream behaviour).
+  final bool touchTapsAsClicks;
 
   /// The appearance of the keyboard. [Brightness.dark] by default.
   ///
@@ -574,6 +590,7 @@ class TerminalViewState extends State<TerminalView> {
   }
 
   void _onTapUp(TapUpDetails details) {
+    _sendTouchTapAsClick(details);
     _updateHyperlinkModifierState();
     final offset = renderTerminal.getCellOffset(details.localPosition);
     final hyperlink = switch (_hyperlinkModifierPressed) {
@@ -582,6 +599,27 @@ class TerminalViewState extends State<TerminalView> {
     };
     if (hyperlink != null) widget.onHyperlinkTap?.call(hyperlink);
     widget.onTapUp?.call(details, offset);
+  }
+
+  void _sendTouchTapAsClick(TapUpDetails details) {
+    if (!widget.touchTapsAsClicks ||
+        widget.readOnly ||
+        details.kind != PointerDeviceKind.touch ||
+        widget.terminal.mouseMode == MouseMode.none ||
+        // Already reported through the regular tap path.
+        _controller.shouldSendPointerInput(PointerInput.tap)) {
+      return;
+    }
+    renderTerminal.mouseEvent(
+      TerminalMouseButton.left,
+      TerminalMouseButtonState.down,
+      details.localPosition,
+    );
+    renderTerminal.mouseEvent(
+      TerminalMouseButton.left,
+      TerminalMouseButtonState.up,
+      details.localPosition,
+    );
   }
 
   int? get _activeHyperlinkId {
