@@ -758,6 +758,8 @@ const englishTranslations = <String, String>{
   '复制': 'Copy',
   '已复制终端文本': 'Terminal text copied',
   '选择并复制': 'Select and copy',
+  '当前窗格': 'This pane',
+  '整屏': 'Whole screen',
   '复制全部': 'Copy all',
   '正在建立安全连接…': 'Establishing a secure connection…',
   '终止连接': 'Cancel connection',

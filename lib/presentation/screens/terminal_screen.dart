@@ -19,6 +19,7 @@ import '../../infrastructure/ai/ai_service.dart';
 import '../widgets/ai_panel.dart';
 import '../widgets/ai_providers_page.dart';
 import '../widgets/apple_controls.dart';
+import '../../infrastructure/ssh/pane_aware_selection.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
 import '../../infrastructure/ssh/terminal_picture_in_picture_service.dart';
 import '../../infrastructure/storage/vault_repository.dart';

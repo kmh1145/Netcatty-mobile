@@ -155,6 +155,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `ssh_identity_test.dart` | 主机私钥装配、空口令归一化与私钥类型识别 |
 | `host_auth_resolver_test.dart` | 桌面端 `identities`/`groupConfigs` 凭据解析、旧版认证兼容与安全存储脱敏 |
 | `sftp_terminal_usability_test.dart` | SFTP 递归传输、进度、零拷贝、快捷键与 PiP 文本 |
+| `pane_aware_selection_test.dart` | 复制时识别 zellij/tmux 窗格边框：选区裁剪、长按窗格文本、表格保留与无边框回退 |
 | `system_management_service_test.dart` | 进程、Docker、Compose、服务、Caddy、tmux 命令与解析 |
 | `ssh_key_passphrase_test.dart` | 加密私钥的口令询问、内存缓存、格式检查与后台解密 |
 | `ssh_address_test.dart` | IPv6 字面量、HTTP CONNECT 与 SOCKS5 的地址编码 |
@@ -182,6 +183,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 密码、私钥、跳板机和代理连接
 - 同一主机打开两个以上标签，关闭确认和分屏
 - 中文输入、文本选择、拖动选区、复制与粘贴
+- zellij 分屏中长按复制只包含所按窗格的文字、不含边框，「整屏」可切换回完整画面
 - 软键盘回车只提交一次命令，长按/连按回车仍逐条提交
 - 性能面板与系统识别
 - 进程、Docker/Compose、Caddy 和 tmux 操作的确认弹窗
