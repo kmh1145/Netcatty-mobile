@@ -165,6 +165,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `server_process_test.dart` / `server_network_test.dart` | 进程与网络连接的采集命令、增量计算与解析 |
 | `monitor_details_test.dart` | 监控面板缓存读数、详情展开、按需采样与后台暂停 |
 | `live_activity_test.dart` | 提示符后的命令提取、灵动岛载荷与深链 |
+| `nerd_font_glyph_fit_test.dart` | Nerd Font 等私用区图标超出单元格时伸入后方空白格或等比缩小，其他字符不受影响 |
 | `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
 | `prism_navigation_dock_test.dart` | `prism_ui` 悬浮/固定底栏、`HomeTabStack` 状态保持及外观设置页交互 |
 | `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史、根路由接线，设置分区页先回设置主页 |
@@ -212,6 +213,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 无签名 IPA 重签后安装
 - Keychain 数据在升级后保留
 - PiP 文字方向、颜色、更新和停止
+- 安装 Symbols Nerd Font 描述文件后，p10k / starship 提示符中的图标完整显示、不被裁成半个
 - 大文件 SFTP 时界面保持响应，进度平稳更新
 - 前后台切换后的 SSH 状态和系统回收提示
 - 系统键盘与第三方输入法的回车键各提交一次，不出现重复执行；开启「显示输入法联想词」时同样只提交一次，且不重发已输入的词

@@ -2,6 +2,7 @@ import 'dart:math' show max, min;
 import 'dart:ui';
 import 'package:flutter/painting.dart';
 
+import 'package:xterm2/src/ui/glyph_fit.dart';
 import 'package:xterm2/src/ui/palette_builder.dart';
 import 'package:xterm2/src/ui/paragraph_cache.dart';
 import 'package:xterm2/src/ui/procedural_glyphs.dart';
@@ -382,6 +383,9 @@ class TerminalPainter {
       }
 
       final cellOffset = offset.translate(i * cellWidth, 0);
+      final nextColumn = i + (charWidth == 2 ? 2 : 1);
+      final nextCode =
+          nextColumn < line.length ? line.getCodePoint(nextColumn) : -1;
       if (cellData.flags & CellFlags.blink != 0) {
         hasBlinkingText = true;
       }
@@ -401,6 +405,7 @@ class TerminalPainter {
           false => foregroundOverride,
         },
         ensureSelectionContrast: ensureSelectionContrast && i != cursorColumn,
+        nextCellBlank: nextCode == 0 || nextCode == 0x20,
       );
 
       if (charWidth == 2) {
@@ -428,6 +433,7 @@ class TerminalPainter {
     int? activeHyperlinkId,
     Color? foregroundOverride,
     bool ensureSelectionContrast = false,
+    bool nextCellBlank = false,
   }) {
     final charCode = cellData.content & CellContent.codepointMask;
     if (charCode == 0) return;
@@ -596,6 +602,45 @@ class TerminalPainter {
         _textScaler,
         cacheKey,
       );
+    }
+
+    final fit = combiningCharacters == null
+        ? fitPrivateUseGlyph(
+            codePoint: charCode,
+            glyphWidth: paragraph.maxIntrinsicWidth,
+            glyphHeight: paragraph.height,
+            cellWidth: _cellSize.width,
+            cellHeight: _cellSize.height,
+            cellSpan: cellSpan,
+            nextCellBlank: nextCellBlank,
+          )
+        : null;
+    if (fit != null) {
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTWH(offset.dx, offset.dy, fit.width, _cellSize.height),
+      );
+      if (fit.scale == 1) {
+        canvas.drawParagraph(paragraph, offset);
+      } else {
+        // Scaled about the cell's left edge, centred vertically.
+        final scaledHeight = paragraph.height * fit.scale;
+        canvas.translate(
+          offset.dx,
+          offset.dy + (_cellSize.height - scaledHeight) / 2,
+        );
+        canvas.scale(fit.scale);
+        canvas.drawParagraph(paragraph, Offset.zero);
+      }
+      canvas.restore();
+      _paintFrameDecoration(
+        canvas,
+        offset,
+        color,
+        cellFlags,
+        allocatedWidth: allocatedWidth,
+      );
+      return;
     }
 
     if (paragraph.maxIntrinsicWidth <= allocatedWidth &&
