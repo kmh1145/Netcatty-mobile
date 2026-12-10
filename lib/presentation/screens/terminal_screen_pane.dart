@@ -524,6 +524,8 @@ class _TerminalPaneState extends State<_TerminalPane> {
                       ? TextInputType.text
                       : TextInputType.emailAddress,
               keepImeContext: widget.imeSuggestions && !widget.secureKeyboard,
+              // zellij tabs and panes react to taps when mouse mode is on.
+              touchTapsAsClicks: !widget.pictureInPicture,
               deleteDetection: true,
               focusNode: _focusNode,
               autofocus: !widget.pictureInPicture && widget.tapToKeyboard,
