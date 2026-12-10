@@ -171,6 +171,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `terminal_split_and_tab_drag_test.dart` | 终端分屏偏好设置、同机/跨机分屏选择器及药丸标签拖动 |
 | `rsa_key_pair_variants_test.dart` | `rsa-sha2-512` / `ssh-rsa` 纯 Dart RSA 签名扩展与 Ed25519 保持不变 |
 | `auto_update_prompt_test.dart` | 冷启动更新弹窗、跳过此版本/下次再说、自动与 Beta 更新本地开关及同步隔离 |
+| `settings_navigation_test.dart` | 设置页嵌套导航退场防重入、透明背景互斥交叉淡入淡出、Android 边缘返回与跨标签退场清理 |
 | `mobile_v1_features_test.dart` | 关键移动端功能回归 |
 
 协议解析、Shell 参数转义、模型序列化和控制器状态转换优先写单元测试。触屏布局问题应补充固定窗口尺寸的 Widget Test，并使用 `tester.takeException()` 检查 RenderFlex Overflow。

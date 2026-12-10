@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPage;
+import 'package:flutter/cupertino.dart' show CupertinoRouteTransitionMixin;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -88,6 +89,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   var _checkingSyncVersions = false;
   _SettingsSection? _section;
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final Set<_SettingsPageRoute<void>> _exitingSectionRoutes = {};
+  late final _SettingsRouteObserver _routeObserver = _SettingsRouteObserver(
+    onRoutePopped: _handleSectionRoutePopped,
+  );
+  late final ProviderSubscription<int> _tabSubscription;
   String? _githubUser;
   CloudSyncVersions? _syncVersions;
   Object? _syncVersionsError;
@@ -99,6 +105,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (ref.read(settingsControllerProvider).autoCheckUpdates) {
       _updateCheck = _checkForUpdates(forceRefresh: false);
     }
+    _tabSubscription = ref.listenManual<int>(
+      homeTabProvider,
+      (previous, next) {
+        if (previous == settingsTabIndex && next != settingsTabIndex) {
+          _finalizeExitingSections();
+        }
+      },
+    );
     nestedNavigators[settingsTabIndex] = _navigatorKey;
   }
 
@@ -117,6 +131,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         customBackgroundPath != _persistedBackgroundPath) {
       unawaited(_backgroundImageService.remove(customBackgroundPath));
     }
+    _tabSubscription.close();
     nestedNavigators.remove(settingsTabIndex);
     endpoint.dispose();
     username.dispose();
@@ -177,10 +192,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  @override
+  void _scheduleRebuild() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _handleSectionRoutePopped(_SettingsPageRoute<void> route) {
+    if (route._page.key == const ValueKey('settings-index')) return;
+    _exitingSectionRoutes.add(route);
+    _scheduleRebuild();
+    unawaited(
+      route.completed.whenComplete(() {
+        if (_exitingSectionRoutes.remove(route)) {
+          _scheduleRebuild();
+        }
+      }),
+    );
+  }
+
+  void _finalizeExitingSections() {
+    for (final route in _exitingSectionRoutes.toList()) {
+      route.finishPopImmediately();
+    }
+  }
+
+  void _openSection(_SettingsSection section) {
+    if (_section != null || _exitingSectionRoutes.isNotEmpty) return;
+    setState(() => _section = section);
+  }
+
   @override
   Widget build(BuildContext context) {
     final autoSyncState = ref.watch(autoSyncControllerProvider);
+    final isExitingSection = _exitingSectionRoutes.isNotEmpty;
     // Sections open as pages of a nested navigator. The pages are rebuilt
     // from this state, so changes show at once, and iOS swipe-back works.
     // The system Back button is handled by HomeBackScope, which pops this
@@ -190,19 +241,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       bottom: false,
       child: Navigator(
         key: _navigatorKey,
+        observers: [_routeObserver],
         pages: [
-          CupertinoPage<void>(
+          _SettingsPage<void>(
             key: const ValueKey('settings-index'),
-            child: _indexPage(context),
+            child: IgnorePointer(
+              ignoring: isExitingSection,
+              child: _indexPage(context),
+            ),
           ),
           if (_section != null)
-            CupertinoPage<void>(
+            _SettingsPage<void>(
               key: ValueKey('settings-${_section!.name}'),
               child: _sectionPage(context, _section!, autoSyncState),
             ),
         ],
         onDidRemovePage: (page) {
-          if (page.key != const ValueKey('settings-index') && mounted) {
+          if (!mounted) return;
+          if (_section != null &&
+              page.key == ValueKey('settings-${_section!.name}')) {
             setState(() => _section = null);
           }
         },
@@ -1168,7 +1225,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ],
       ),
-      onTap: section == null ? onTap : () => setState(() => _section = section),
+      onTap: section == null ? onTap : () => _openSection(section),
     );
   }
 
@@ -2082,4 +2139,180 @@ enum _SettingsSection {
   sync,
   agent,
   security,
+}
+
+class _SettingsRouteObserver extends NavigatorObserver {
+  _SettingsRouteObserver({required this.onRoutePopped});
+
+  final ValueChanged<_SettingsPageRoute<void>> onRoutePopped;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is _SettingsPageRoute<void>) {
+      onRoutePopped(route);
+    }
+    super.didPop(route, previousRoute);
+  }
+}
+
+class _SettingsPage<T> extends Page<T> {
+  const _SettingsPage({
+    required super.key,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  Route<T> createRoute(BuildContext context) =>
+      _SettingsPageRoute<T>(page: this);
+}
+
+class _SettingsPageRoute<T> extends PageRoute<T> {
+  _SettingsPageRoute({required _SettingsPage<T> page}) : super(settings: page);
+
+  _SettingsPage<T> get _page => settings as _SettingsPage<T>;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  bool get opaque => true;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 260);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+
+  void finishPopImmediately() {
+    final routeController = controller;
+    if (routeController != null &&
+        routeController.status == AnimationStatus.reverse &&
+        !isActive) {
+      routeController.value = 0.0;
+    }
+  }
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) =>
+      Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        child: _page.child,
+      );
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final theme = Theme.of(context);
+    final scaffoldBackground = theme.scaffoldBackgroundColor;
+    final opaqueBackground = scaffoldBackground.a >= 1.0;
+    final isApplePlatform = theme.platform == TargetPlatform.iOS ||
+        theme.platform == TargetPlatform.macOS;
+
+    if (!opaqueBackground) {
+      final secondaryOpacity = secondaryAnimation.drive(
+        Tween<double>(begin: 1.0, end: 0.0).chain(
+          CurveTween(curve: const Interval(0.0, 0.48, curve: Curves.easeOut)),
+        ),
+      );
+      final primaryOpacity = animation.drive(
+        CurveTween(curve: const Interval(0.52, 1.0, curve: Curves.easeOut)),
+      );
+      final primaryPosition = animation.drive(
+        Tween<Offset>(begin: const Offset(0.08, 0), end: Offset.zero).chain(
+          _DirectionalCurveTween(
+            animation: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeOutCubic.flipped,
+          ),
+        ),
+      );
+      return FadeTransition(
+        opacity: secondaryOpacity,
+        child: FadeTransition(
+          opacity: primaryOpacity,
+          child: SlideTransition(
+            position: primaryPosition,
+            child: child,
+          ),
+        ),
+      );
+    }
+
+    if (isApplePlatform) {
+      return CupertinoRouteTransitionMixin.buildPageTransitions<T>(
+        this,
+        context,
+        animation,
+        secondaryAnimation,
+        child,
+      );
+    }
+
+    final secondaryPosition = secondaryAnimation.drive(
+      Tween<Offset>(begin: Offset.zero, end: const Offset(-0.22, 0)).chain(
+        _DirectionalCurveTween(
+          animation: secondaryAnimation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeOutCubic.flipped,
+        ),
+      ),
+    );
+    final primaryPosition = animation.drive(
+      Tween<Offset>(begin: const Offset(1.0, 0), end: Offset.zero).chain(
+        _DirectionalCurveTween(
+          animation: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeOutCubic.flipped,
+        ),
+      ),
+    );
+    return SlideTransition(
+      position: secondaryPosition,
+      transformHitTests: false,
+      child: SlideTransition(
+        position: primaryPosition,
+        child: ColoredBox(
+          color: scaffoldBackground,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _DirectionalCurveTween extends Animatable<double> {
+  const _DirectionalCurveTween({
+    required this.animation,
+    required this.curve,
+    required this.reverseCurve,
+  });
+
+  final Animation<double> animation;
+  final Curve curve;
+  final Curve reverseCurve;
+
+  @override
+  double transform(double t) {
+    if (t == 0.0 || t == 1.0) return t;
+    final active =
+        animation.status == AnimationStatus.reverse ? reverseCurve : curve;
+    return active.transform(t);
+  }
 }
