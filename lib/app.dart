@@ -144,9 +144,10 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
         liquidGlassMode: settings.liquidGlassMode,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: const HomeShell(),
       // A cold start from a link sets the engine's initial route to the
       // link path; always start on the home shell instead.
+      onGenerateRoute: (_) =>
+          MaterialPageRoute<void>(builder: (_) => const HomeShell()),
       onGenerateInitialRoutes: (_) => [
         MaterialPageRoute<void>(builder: (_) => const HomeShell()),
       ],
