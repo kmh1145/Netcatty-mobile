@@ -163,6 +163,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `terminal_stream_decoding_test.dart` | SSH/Telnet 输出按流解码多字节字符，Telnet 命令过滤 |
 | `terminal_keyboard_toggle_test.dart` | 点击终端弹出键盘的开关、键盘按钮与快捷键栏布局 |
 | `terminal_touch_click_test.dart` | 远端开启鼠标上报时手指轻点发送左键点击，滑动与未开启鼠标模式时不发送 |
+| `terminal_swipe_keyboard_test.dart` | 只有干脆的轻点才延迟弹出键盘：停顿后滑动、按住后松开、停止惯性滚动、双击选词与清除选区都不弹出，鼠标点击立即聚焦 |
 | `ai_agent_test.dart` | 命令风险分级与各权限模式的确认规则 |
 | `server_process_test.dart` / `server_network_test.dart` | 进程与网络连接的采集命令、增量计算与解析 |
 | `monitor_details_test.dart` | 监控面板缓存读数、详情展开、按需采样与后台暂停 |
@@ -192,6 +193,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 - 性能面板与系统识别
 - 进程、Docker/Compose、Caddy 和 tmux 操作的确认弹窗
 - zellij / tmux（`mouse on`）中手指点按切换标签页与窗格，滑动和长按不产生点击
+- 终端里手指按住片刻再滑动、按住后松开、点停惯性滚动、双击选词都不弹出键盘，轻点后稍等片刻才弹出
 - WebDAV、GitHub Gist 与 S3 的统一立即同步及条件写入
 - 桌面端兼容的三方合并、加密共同 base、删除墓碑和 PC 删除数据不复活回归
 - 自动同步开关、修改防抖、前台刷新、失败重试及同步期间继续编辑
