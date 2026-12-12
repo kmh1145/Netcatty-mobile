@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kDoubleTapTimeout;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -364,6 +366,7 @@ class TerminalViewState extends State<TerminalView> {
       _scrollController.dispose();
     }
     _shortcutManager.dispose();
+    _cancelTapTimers();
     super.dispose();
   }
 
@@ -544,6 +547,11 @@ class TerminalViewState extends State<TerminalView> {
       child: child,
     );
 
+    child = NotificationListener<ScrollNotification>(
+      onNotification: _onScrollNotification,
+      child: child,
+    );
+
     child = TerminalGestureHandler(
       terminalView: this,
       terminalController: _controller,
@@ -554,6 +562,11 @@ class TerminalViewState extends State<TerminalView> {
       onSecondaryTapUp:
           widget.onSecondaryTapUp != null ? _onSecondaryTapUp : null,
       readOnly: widget.readOnly,
+      child: child,
+    );
+
+    child = Listener(
+      onPointerDown: _onPointerDownForTap,
       child: child,
     );
 
@@ -595,6 +608,7 @@ class TerminalViewState extends State<TerminalView> {
   }
 
   void _onTapUp(TapUpDetails details) {
+    _focusForTap(details);
     _sendTouchTapAsClick(details);
     _updateHyperlinkModifierState();
     final offset = renderTerminal.getCellOffset(details.localPosition);
@@ -662,15 +676,110 @@ class TerminalViewState extends State<TerminalView> {
     setState(() => _hyperlinkModifierPressed = pressed);
   }
 
+  /// Whether the current tap began by clearing a selection; such a tap only
+  /// dismisses the selection and does not raise the keyboard.
+  bool _tapClearedSelection = false;
+
+  /// A press held at least this long before lifting is not a tap that
+  /// raises the keyboard. Long presses (500 ms) have their own meaning, and a
+  /// hesitant press is more often the start of a scroll than a request to
+  /// type.
+  static const _keyboardTapMaxPress = Duration(milliseconds: 300);
+
+  /// A tap this soon after a scroll ends (or during one) is taken as stopping
+  /// or adjusting the scroll, not as a request to type.
+  static const _keyboardScrollQuiet = Duration(milliseconds: 300);
+
+  /// A confirmed touch tap waits this long before raising the keyboard, so a
+  /// double tap (word selection) or a swipe starting right after does not
+  /// open it. Matches the double-tap window.
+  static const _keyboardTapDelay = kDoubleTapTimeout;
+
+  bool _scrollActive = false;
+  bool _scrollRecent = false;
+  Timer? _scrollQuietTimer;
+
+  bool _pressHeldLong = false;
+  bool _tapStartedDuringScroll = false;
+  Timer? _pressTimer;
+  Timer? _keyboardTimer;
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    final moving = switch (notification) {
+      ScrollStartNotification() => true,
+      ScrollUpdateNotification() => true,
+      OverscrollNotification() => true,
+      UserScrollNotification(:final direction) =>
+        direction != ScrollDirection.idle,
+      _ => null,
+    };
+    if (moving == true) {
+      _scrollActive = true;
+      _scrollRecent = true;
+      _scrollQuietTimer?.cancel();
+      _keyboardTimer?.cancel();
+    } else if (notification is ScrollEndNotification) {
+      _scrollActive = false;
+      _scrollQuietTimer?.cancel();
+      _scrollQuietTimer = Timer(_keyboardScrollQuiet, () {
+        _scrollRecent = false;
+      });
+    }
+    return false;
+  }
+
+  void _onPointerDownForTap(PointerDownEvent event) {
+    _keyboardTimer?.cancel();
+    _pressTimer?.cancel();
+    _pressHeldLong = false;
+    _tapStartedDuringScroll = _scrollActive || _scrollRecent;
+    _pressTimer = Timer(_keyboardTapMaxPress, () => _pressHeldLong = true);
+  }
+
+  void _cancelTapTimers() {
+    _scrollQuietTimer?.cancel();
+    _pressTimer?.cancel();
+    _keyboardTimer?.cancel();
+  }
+
   void _onTapDown(_) {
-    if (_controller.selection != null) {
-      _controller.clearSelection();
+    _tapClearedSelection = _controller.selection != null;
+    if (_tapClearedSelection) _controller.clearSelection();
+  }
+
+  /// Focuses the terminal once a tap is confirmed. Doing this on tap down
+  /// raised the keyboard whenever a finger rested for the recognizer's press
+  /// timeout before a swipe, since tap down fires before the drag wins. A
+  /// touch tap is further held back while scrolling, after a long press, and
+  /// for the double-tap window; a mouse click focuses at once.
+  void _focusForTap(TapUpDetails details) {
+    _pressTimer?.cancel();
+    if (_tapClearedSelection) {
+      _tapClearedSelection = false;
+      return;
+    }
+    if (details.kind != PointerDeviceKind.touch) {
+      _focusTerminal();
+      return;
+    }
+    if (_pressHeldLong ||
+        _tapStartedDuringScroll ||
+        _scrollActive ||
+        // A double or triple tap has just selected a word or line.
+        _controller.selection != null) {
+      return;
+    }
+    _keyboardTimer?.cancel();
+    _keyboardTimer = Timer(_keyboardTapDelay, () {
+      if (mounted && !_scrollActive) _focusTerminal();
+    });
+  }
+
+  void _focusTerminal() {
+    if (!widget.hardwareKeyboardOnly) {
+      _customTextEditKey.currentState?.requestKeyboard();
     } else {
-      if (!widget.hardwareKeyboardOnly) {
-        _customTextEditKey.currentState?.requestKeyboard();
-      } else {
-        _focusNode.requestFocus();
-      }
+      _focusNode.requestFocus();
     }
   }
 

@@ -36,6 +36,17 @@ finger tap is sent as a left-button press and release at the tapped cell, so
 zellij tabs and panes can be tapped. The press is not sent on touch-down, which
 would leave the button held when the touch turns into a scroll or long press.
 
+Local change: a touch on `TerminalView` raises the keyboard only for a
+deliberate tap, as Termius does. Focus moved from tap down to tap up: the tap
+recognizer reports tap down once a finger has rested for its press timeout
+(100 ms), before a following swipe wins the gesture, so scrolling often opened
+the keyboard. A touch tap is also ignored when the press lasted 300 ms or more,
+when it lands during a scroll or within 300 ms of one ending (stopping a
+fling), and when it leaves a selection (a double or triple tap); otherwise the
+keyboard opens after the double-tap window, and any new touch in that window
+cancels it. A tap that clears a selection still only clears it. Mouse clicks
+focus at once.
+
 To upgrade: copy the new release's `lib/`, `LICENSE` and `pubspec.yaml` here and
 re-apply the changes in `lib/src/ui/custom_text_edit.dart`,
 `lib/src/terminal_view.dart`, `lib/src/ui/glyph_fit.dart`, and
