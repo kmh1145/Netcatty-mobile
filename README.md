@@ -1,13 +1,12 @@
 # Netcatty Mobile
 
-### 1.6.2 主要改动
+### 1.6.3 主要改动
 
-- **iOS 回车键按顺序配对（#48）**：在 vendored `xterm2` 的 `CustomTextEdit` 中改为按事件顺序配对 iOS 的 `performAction(newline)` 与随后插入的 `\n`（不再受 100ms 时间窗限制），并推迟联想词模式下的输入框重置，彻底解决高负载下回车提交两次或重发整词的问题。
-- **复制时自动去除 zellij / tmux 窗格边框（#49）**：新增 `pane_aware_selection`，在全屏程序长按或点复制打开「选择并复制」时默认仅提取所按/光标所在窗格的纯文本并提供「整屏 / 当前窗格」切换；普通屏幕选区复制同样自动过滤窗格边框。
-- **鼠标模式触屏轻点点击（#50）**：远端开启鼠标上报（如 zellij、`mouse on` 的 tmux、`mouse=a` 的 vim）时，完成的手指轻点将作为左键点击发送，方便点选标签页与窗格，且不影响滑动滚动和长按复制。
-- **Nerd Font 图标完整显示（#51）**：参照 WezTerm 行为，对 Unicode 私用区超宽图标在后接空白格时允许原尺寸伸入下一格，否则等比缩小并垂直居中，避免 p10k / starship 等提示符图标被裁成半个。
+- **自动重连清除旧程序遗留模式与配色通知去重（#52）**：新增 `resetTerminalForNewSession`，断线自动重连复用终端时先退出并清空备用屏幕（保留主屏历史），再执行软重置（DECSTR）清除 zellij / tmux / vim 遗留的鼠标上报、配色通知、焦点上报、括号粘贴与 kitty 键盘协议；`TerminalView` 改为仅在深浅色真正切换时发送 `CSI ? 997 ; n` 配色变化通知，消除重连后命令行出现 `997;1n`、`64;47;32M` 等乱码。
+- **终端轻点防误弹键盘（#53）**：参照 Termius 交互，将 `TerminalView` 的聚焦时机从 tap down 移至 tap up；按住超过 300ms、滚动/惯性滚动中及停止后 300ms 内点按、双击/三击选词选行、以及清除选区的轻点均不再弹出键盘，普通轻点等待双击窗口确认后再弹出，鼠标点击仍立即聚焦。
+- **修复 debug 模式启动白屏（#54）**：将 `lib/app.dart` 中与 `onGenerateInitialRoutes` 冲突的 `home: const HomeShell()` 替换为 `onGenerateRoute`，消除本地 `flutter run` debug 模式的 `WidgetsApp` 断言失败，同时保留冷启动深链统一进入 `HomeShell` 的行为。
 
-> 1.6.1 修复了设置页嵌套导航返回时的偶现叠页与慢放动画；1.6.0 引入了 `prism_ui` 悬浮/固定底栏与液态玻璃、FlClash / Apple 交互控件、灵活分屏、桌面端 SSH 密钥认证修复（#44）及自动检查更新与 Beta 通道。
+> 1.6.2 合并了 iOS 回车顺序配对（#48）、zellij/tmux 窗格边框过滤复制（#49）、鼠标模式触屏轻点点击（#50）与 Nerd Font 图标完整显示（#51）；1.6.1 修复了设置页嵌套导航返回时的偶现叠页与慢放动画；1.6.0 引入了 `prism_ui` 悬浮/固定底栏与液态玻璃、FlClash / Apple 交互控件、灵活分屏、桌面端 SSH 密钥认证修复（#44）及自动检查更新与 Beta 通道。
 
 Netcatty 的 Android / iOS 移动端实现：一个面向服务器管理、SSH 终端、SFTP 文件管理和远程运维的开源工作台。
 
