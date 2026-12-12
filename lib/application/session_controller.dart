@@ -8,6 +8,7 @@ import '../infrastructure/ssh/host_auth_resolver.dart';
 import '../infrastructure/ssh/ssh_service.dart';
 import '../infrastructure/ssh/server_monitor_service.dart';
 import '../infrastructure/ssh/shell_command_capture.dart';
+import '../infrastructure/ssh/terminal_session_reset.dart';
 import 'vault_controller.dart';
 
 enum PendingConnectionPhase { connecting, failed }
@@ -249,6 +250,9 @@ class SessionController extends StateNotifier<SessionState> {
         if (index < 0) continue;
         try {
           final vault = await vaultController.ready();
+          // The program on the dropped connection (zellij, vim…) left its
+          // modes on; the new shell would receive mouse reports as text.
+          resetTerminalForNewSession(old.terminal);
           old.terminal.write('\r\n\x1b[33m正在恢复连接…\x1b[0m\r\n');
           final replacement = await service.connect(
             sessionId: old.id,

@@ -151,6 +151,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `vault_export_service_test.dart` | JSON 导出与取消路径 |
 | `host_editor_layout_test.dart` | 键盘弹出、滚动和窄屏表单布局 |
 | `terminal_connection_dialog_test.dart` | Pending 标签、连接弹窗和会话隔离 |
+| `terminal_session_reset_test.dart` | 断线重连复用终端时退出备用屏幕并软重置，清除旧程序遗留的鼠标、配色、焦点、括号粘贴与 kitty 键盘模式 |
 | `terminal_input_controller_test.dart` | 软键盘输入、iOS 回车重复上报折叠与工具栏修饰键 |
 | `ios_return_key_pairing_test.dart` | iOS 回车键 `performAction` 与随后 `\n` 插入按顺序配对（不依赖时间窗），联想词模式不重发整词 |
 | `ssh_identity_test.dart` | 主机私钥装配、空口令归一化与私钥类型识别 |
@@ -169,6 +170,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `live_activity_test.dart` | 提示符后的命令提取、灵动岛载荷与深链 |
 | `nerd_font_glyph_fit_test.dart` | Nerd Font 等私用区图标超出单元格时伸入后方空白格或等比缩小，其他字符不受影响 |
 | `host_sorting_test.dart` | 主机按名称、最近连接或手动顺序排序 |
+| `terminal_color_scheme_report_test.dart` | 配色变化通知（mode 2031）只在深浅色切换时发送，界面重建不发送 |
 | `prism_navigation_dock_test.dart` | `prism_ui` 悬浮/固定底栏、`HomeTabStack` 状态保持及外观设置页交互 |
 | `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史、根路由接线，设置分区页先回设置主页 |
 | `apple_controls_test.dart` | Apple / FlClash 风格弹窗、胶囊按钮、开关、分段控件与下拉选择器 |
@@ -186,6 +188,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 
 - 密码、私钥、跳板机和代理连接
 - 同一主机打开两个以上标签，关闭确认和分屏
+- 在 zellij / vim 中断线并自动重连后，shell 不出现 `65;47;32M`、`997;1n` 之类的乱码
 - 中文输入、文本选择、拖动选区、复制与粘贴
 - zellij 分屏中长按复制只包含所按窗格的文字、不含边框，「整屏」可切换回完整画面
 - 软键盘回车只提交一次命令，长按/连按回车仍逐条提交

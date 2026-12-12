@@ -1,5 +1,10 @@
 # Vendored xterm2
 
+Local change: `TerminalView` reports a color scheme change (`CSI ? 997 ; n`,
+mode 2031) only when the theme switches between dark and light. It compared
+`TerminalTheme` objects, which have no value equality and are rebuilt with the
+widget, so every rebuild sent a report.
+
 Source: xterm2 5.2.0 (https://github.com/SoFluffyOS/xterm2, tag `5.2.0`), MIT licensed (see LICENSE).
 
 Local change: Private Use Area glyphs wider than their cell (Nerd Font icons,
