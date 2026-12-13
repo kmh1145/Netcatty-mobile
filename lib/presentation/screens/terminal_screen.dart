@@ -393,6 +393,23 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                   _primarySplitSessionId,
                                   fallback,
                                 );
+                                final secondaryPending = _findPending(
+                                  state.pendingConnections,
+                                  _secondarySplitSessionId,
+                                );
+                                if (secondaryPending == null &&
+                                    _secondarySplitSessionId != null &&
+                                    _secondarySplitSessionId !=
+                                        primarySession.id &&
+                                    !state.sessions.any(
+                                      (s) => s.id == _secondarySplitSessionId,
+                                    ) &&
+                                    state.sessions.length == 1) {
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (mounted) _exitSplit();
+                                  });
+                                }
                                 final secondarySession = _resolveSplitSession(
                                   state.sessions,
                                   _secondarySplitSessionId,
@@ -400,7 +417,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                 );
                                 final isLeftRight =
                                     _splitDirection == 'leftRight';
-                                final sharedSession =
+                                final sharedSession = secondaryPending ==
+                                        null &&
                                     primarySession.id == secondarySession.id;
                                 final children = [
                                   Expanded(
@@ -429,20 +447,61 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                           thickness: 1,
                                         ),
                                   Expanded(
-                                    child: _buildSplitPane(
-                                      paneIndex: 1,
-                                      paneSession: secondarySession,
-                                      sessions: state.sessions,
-                                      settings: settings,
-                                      autocompleteSettings:
-                                          autocompleteSettings,
-                                      historyStore: historyStore,
-                                      snippets: snippets,
-                                      customBackground: customBackground,
-                                      autoResize: !sharedSession,
-                                      avoidFullscreenPerfButton:
-                                          fullscreen && isLeftRight,
-                                    ),
+                                    child: secondaryPending != null
+                                        ? _ConnectionStatusPane(
+                                            pending: secondaryPending,
+                                            compact: true,
+                                            onClose: secondaryPending.phase ==
+                                                    PendingConnectionPhase
+                                                        .failed
+                                                ? () {
+                                                    ref
+                                                        .read(
+                                                          sessionControllerProvider
+                                                              .notifier,
+                                                        )
+                                                        .dismissPending(
+                                                          secondaryPending.id,
+                                                        );
+                                                    if (state.sessions.length <
+                                                        2) {
+                                                      _exitSplit();
+                                                    }
+                                                  }
+                                                : null,
+                                            onCancel: secondaryPending.phase ==
+                                                    PendingConnectionPhase
+                                                        .connecting
+                                                ? () {
+                                                    ref
+                                                        .read(
+                                                          sessionControllerProvider
+                                                              .notifier,
+                                                        )
+                                                        .cancelPendingConnection(
+                                                          secondaryPending.id,
+                                                        );
+                                                    if (state.sessions.length <
+                                                        2) {
+                                                      _exitSplit();
+                                                    }
+                                                  }
+                                                : null,
+                                          )
+                                        : _buildSplitPane(
+                                            paneIndex: 1,
+                                            paneSession: secondarySession,
+                                            sessions: state.sessions,
+                                            settings: settings,
+                                            autocompleteSettings:
+                                                autocompleteSettings,
+                                            historyStore: historyStore,
+                                            snippets: snippets,
+                                            customBackground: customBackground,
+                                            autoResize: !sharedSession,
+                                            avoidFullscreenPerfButton:
+                                                fullscreen && isLeftRight,
+                                          ),
                                   ),
                                 ];
                                 return isLeftRight
@@ -557,6 +616,17 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     );
   }
 
+  PendingTerminalConnection? _findPending(
+    List<PendingTerminalConnection> pendingConnections,
+    String? id,
+  ) {
+    if (id == null) return null;
+    for (final pending in pendingConnections) {
+      if (pending.id == id) return pending;
+    }
+    return null;
+  }
+
   ActiveTerminalSession _resolveSplitSession(
     List<ActiveTerminalSession> sessions,
     String? preferredId,
@@ -593,12 +663,17 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
     }
     final active = state.active!;
     final activeIndex = state.activeIndex.clamp(0, state.sessions.length - 1);
-    final secondaryIndex = state.sessions.length > 1
-        ? (activeIndex + 1) % state.sessions.length
-        : activeIndex;
+    final String secondaryId;
+    if (state.sessions.length > 1) {
+      secondaryId =
+          state.sessions[(activeIndex + 1) % state.sessions.length].id;
+    } else {
+      secondaryId =
+          ref.read(sessionControllerProvider.notifier).openSplitSession(active);
+    }
     setState(() {
       _primarySplitSessionId = active.id;
-      _secondarySplitSessionId = state.sessions[secondaryIndex].id;
+      _secondarySplitSessionId = secondaryId;
       _focusedSplitPane = 0;
       _splitDirection = direction;
     });
@@ -614,8 +689,23 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
 
   void _exitSplit() {
     if (_splitDirection == null) return;
+    final pendingId = _secondarySplitSessionId;
+    if (pendingId != null) {
+      final pending = _findPending(
+        ref.read(sessionControllerProvider).pendingConnections,
+        pendingId,
+      );
+      if (pending != null &&
+          pending.phase == PendingConnectionPhase.connecting) {
+        ref
+            .read(sessionControllerProvider.notifier)
+            .cancelPendingConnection(pendingId);
+      }
+    }
     setState(() {
       _splitDirection = null;
+      _primarySplitSessionId = null;
+      _secondarySplitSessionId = null;
       _focusedSplitPane = 0;
     });
   }

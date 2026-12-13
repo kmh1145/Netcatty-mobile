@@ -121,4 +121,34 @@ void main() {
     expect(find.text('Ctrl+C'), findsOneWidget);
     expect(find.text('Alt'), findsNothing);
   });
+
+  testWidgets('quick keycaps fill 33px row height with a 3px inter-row gap',
+      (tester) async {
+    await tester.pumpWidget(
+      _toolbar(
+        keyboardOpen: ValueNotifier(true),
+        onShowKeyboard: _ignore,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final escButton = find.ancestor(
+      of: find.text('Esc'),
+      matching: find.byType(TextButton),
+    );
+    final tabButton = find.ancestor(
+      of: find.text('Tab'),
+      matching: find.byType(TextButton),
+    );
+    final escRect = tester.getRect(escButton);
+    final tabRect = tester.getRect(tabButton);
+    expect(escRect.height, closeTo(33.0, 0.1));
+    expect(tabRect.height, closeTo(33.0, 0.1));
+    expect(tabRect.top - escRect.bottom, closeTo(3.0, 0.1));
+
+    final surfaceHeight = tester
+        .getSize(find.byKey(const ValueKey('terminal-special-keys-surface')))
+        .height;
+    expect(surfaceHeight, lessThanOrEqualTo(116.0));
+  });
 }

@@ -3,12 +3,14 @@ part of 'terminal_screen.dart';
 class _ConnectionStatusPane extends StatelessWidget {
   const _ConnectionStatusPane({
     required this.pending,
+    this.compact = false,
     this.onReturn,
     this.onClose,
     this.onCancel,
   });
 
   final PendingTerminalConnection pending;
+  final bool compact;
   final VoidCallback? onReturn;
   final VoidCallback? onClose;
   final VoidCallback? onCancel;
@@ -21,25 +23,43 @@ class _ConnectionStatusPane extends StatelessWidget {
       color: scheme.surface,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(compact ? 8 : 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: Card(
               key: const ValueKey('terminal-connection-status-dialog'),
-              elevation: 12,
+              elevation: compact ? 6 : 12,
               margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(compact ? 12 : 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    HostSystemIcon(host: pending.host, size: 50),
-                    const SizedBox(height: 12),
-                    LText(
-                      pending.host.label,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                    if (compact)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          HostSystemIcon(host: pending.host, size: 24),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: LText(
+                              pending.host.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      HostSystemIcon(host: pending.host, size: 50),
+                      const SizedBox(height: 12),
+                      LText(
+                        pending.host.label,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     LText(
                       '${pending.host.protocol.name.toUpperCase()}  '
@@ -50,28 +70,31 @@ class _ConnectionStatusPane extends StatelessWidget {
                             color: scheme.onSurfaceVariant,
                           ),
                     ),
-                    const SizedBox(height: 20),
+                    SizedBox(height: compact ? 10 : 20),
                     if (failed)
                       Icon(
                         Icons.error_outline,
-                        size: 38,
+                        size: compact ? 28 : 38,
                         color: scheme.error,
                       )
                     else ...[
                       const LinearProgressIndicator(),
-                      const SizedBox(height: 18),
+                      SizedBox(height: compact ? 10 : 18),
                     ],
                     LText(
                       failed ? '安全连接建立失败' : '正在建立安全连接…',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: failed ? scheme.error : null,
-                          ),
+                      style: (compact
+                              ? Theme.of(context).textTheme.titleSmall
+                              : Theme.of(context).textTheme.titleMedium)
+                          ?.copyWith(
+                        color: failed ? scheme.error : null,
+                      ),
                     ),
                     if (failed) ...[
-                      const SizedBox(height: 8),
+                      SizedBox(height: compact ? 4 : 8),
                       LText(
                         '${pending.error ?? '未知错误'}',
-                        maxLines: 5,
+                        maxLines: compact ? 3 : 5,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -82,7 +105,7 @@ class _ConnectionStatusPane extends StatelessWidget {
                     if (onReturn != null ||
                         onClose != null ||
                         onCancel != null) ...[
-                      const SizedBox(height: 18),
+                      SizedBox(height: compact ? 10 : 18),
                       Wrap(
                         alignment: WrapAlignment.center,
                         spacing: 8,

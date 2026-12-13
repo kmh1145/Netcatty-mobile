@@ -95,76 +95,90 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
             ? Colors.transparent
             : Theme.of(context).colorScheme.surface,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _quickKeyGrid(normalized, definitions),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: <Widget>[
-                  IconButton(
-                    key: const ValueKey('terminal-action-ai'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: localized('Catty Agent'),
-                    onPressed: widget.onAi,
-                    icon: Icon(
-                      Icons.auto_awesome,
-                      color: Theme.of(context).colorScheme.primary,
+              const SizedBox(height: 2),
+              SizedBox(
+                height: 36,
+                child: IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(36, 36),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
-                  IconButton(
-                    key: const ValueKey('terminal-action-port-forward'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: localized('端口转发'),
-                    onPressed: widget.onPortForward,
-                    icon: const Icon(Icons.swap_horiz),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: <Widget>[
+                      IconButton(
+                        key: const ValueKey('terminal-action-ai'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: localized('Catty Agent'),
+                        onPressed: widget.onAi,
+                        icon: Icon(
+                          Icons.auto_awesome,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('terminal-action-port-forward'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: localized('端口转发'),
+                        onPressed: widget.onPortForward,
+                        icon: const Icon(Icons.swap_horiz),
+                      ),
+                      IconButton(
+                        key:
+                            const ValueKey('terminal-action-system-management'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: localized('系统管理'),
+                        onPressed: widget.onSystemManagement,
+                        icon: const Icon(Icons.admin_panel_settings_outlined),
+                      ),
+                      IconButton(
+                        key: const ValueKey(
+                            'terminal-action-picture-in-picture'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: widget.pictureInPicture ? '退出画中画' : '画中画',
+                        isSelected: widget.pictureInPicture,
+                        onPressed: widget.onPictureInPicture,
+                        icon: Icon(
+                          widget.pictureInPicture
+                              ? Icons.picture_in_picture_alt
+                              : Icons.picture_in_picture,
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('terminal-action-fullscreen'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: widget.fullscreen ? '退出全屏' : '全屏',
+                        isSelected: widget.fullscreen,
+                        onPressed: widget.onFullscreen,
+                        icon: Icon(
+                          widget.fullscreen
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                        ),
+                      ),
+                      _splitButton(context),
+                      IconButton(
+                        key: const ValueKey('terminal-action-edit'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: localized('编辑快捷键'),
+                        onPressed: () => _customize(context, normalized),
+                        icon: const Icon(Icons.tune, size: 20),
+                      ),
+                      _keyboardButton(),
+                    ]
+                        .map((button) => Expanded(child: button))
+                        .toList(growable: false),
                   ),
-                  IconButton(
-                    key: const ValueKey('terminal-action-system-management'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: localized('系统管理'),
-                    onPressed: widget.onSystemManagement,
-                    icon: const Icon(Icons.admin_panel_settings_outlined),
-                  ),
-                  IconButton(
-                    key: const ValueKey('terminal-action-picture-in-picture'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: widget.pictureInPicture ? '退出画中画' : '画中画',
-                    isSelected: widget.pictureInPicture,
-                    onPressed: widget.onPictureInPicture,
-                    icon: Icon(
-                      widget.pictureInPicture
-                          ? Icons.picture_in_picture_alt
-                          : Icons.picture_in_picture,
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('terminal-action-fullscreen'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: widget.fullscreen ? '退出全屏' : '全屏',
-                    isSelected: widget.fullscreen,
-                    onPressed: widget.onFullscreen,
-                    icon: Icon(
-                      widget.fullscreen
-                          ? Icons.fullscreen_exit
-                          : Icons.fullscreen,
-                    ),
-                  ),
-                  _splitButton(context),
-                  IconButton(
-                    key: const ValueKey('terminal-action-edit'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: localized('编辑快捷键'),
-                    onPressed: () => _customize(context, normalized),
-                    icon: const Icon(Icons.tune, size: 20),
-                  ),
-                  _keyboardButton(),
-                ]
-                    .map((button) => Expanded(child: button))
-                    .toList(growable: false),
+                ),
               ),
             ],
           ),
@@ -269,16 +283,17 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
     // Thirteen or fourteen keys (e.g. the defaults plus Ctrl+C) still fit in
     // two rows instead of leaving one key alone on a third row.
     final columnCount = order.length > 12 && order.length <= 14 ? 7 : 6;
-    const rowHeight = 38.0;
+    const rowHeight = 33.0;
     final rowCount = (order.length / columnCount).ceil();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var row = 0; row < rowCount; row++) ...[
-          if (row > 0) const SizedBox(height: 4),
+          if (row > 0) const SizedBox(height: 3),
           SizedBox(
             height: rowHeight,
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var column = 0; column < columnCount; column++)
                   Expanded(
@@ -333,7 +348,7 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
                 ? Theme.of(context).colorScheme.onPrimaryContainer
                 : Theme.of(context).colorScheme.onSurface,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(8),
             ),
           ),
           child: key.icon == null

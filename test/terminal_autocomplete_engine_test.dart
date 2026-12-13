@@ -323,10 +323,15 @@ void main() {
         () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      final store = CommandHistoryStore(preferences: prefs);
+      var now = 1700000000000;
+      final store = CommandHistoryStore(
+        preferences: prefs,
+        nowMillis: () => now,
+      );
       addTearDown(store.dispose);
-      store.recordCommand('git status', hostId: 'host-1');
       store.recordCommand('git stash', hostId: 'host-1');
+      now += 1000;
+      store.recordCommand('git status', hostId: 'host-1');
 
       final sent = <String>[];
       final term = Terminal(maxLines: 100);
