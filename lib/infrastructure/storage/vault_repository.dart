@@ -43,6 +43,7 @@ class VaultRepository {
   static const _deviceIdKey = 'netcatty_mobile_device_id_v1';
 
   final SharedPreferences _preferences;
+  SharedPreferences get preferences => _preferences;
   final FlutterSecureStorage _secureStorage;
   final BackgroundImageService _backgroundImageService;
   final _changes = StreamController<VaultChange>.broadcast();

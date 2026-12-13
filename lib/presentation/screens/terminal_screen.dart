@@ -12,10 +12,14 @@ import '../../application/session_controller.dart';
 import '../../application/home_navigation.dart';
 import '../../application/live_activity_controller.dart';
 import '../../application/settings_controller.dart';
+import '../../application/terminal_autocomplete_controller.dart';
 import '../../application/vault_controller.dart';
+import '../../domain/models/host.dart';
 import '../../domain/models/settings.dart';
 import '../../infrastructure/ai/ai_agent.dart';
 import '../../infrastructure/ai/ai_service.dart';
+import '../../infrastructure/autocomplete/command_history_store.dart';
+import '../../infrastructure/autocomplete/command_spec_loader.dart';
 import '../widgets/ai_panel.dart';
 import '../widgets/ai_providers_page.dart';
 import '../widgets/apple_controls.dart';
@@ -30,6 +34,8 @@ import '../widgets/host_system_icon.dart';
 import '../widgets/port_forward_sheet.dart';
 import '../widgets/server_monitor_sheet.dart';
 import '../theme.dart';
+import '../widgets/terminal_autocomplete_popup.dart';
+import '../widgets/terminal_ghost_text.dart';
 import '../widgets/terminal_special_keys.dart';
 import '../widgets/system_management/system_management_sheet.dart';
 
@@ -52,10 +58,12 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   int _focusedSplitPane = 0;
   StreamSubscription<bool>? _pictureInPictureSubscription;
   final _keyboard = _TerminalKeyboardBridge();
+  final _autocomplete = _TerminalAutocompleteBridge();
 
   @override
   void initState() {
     super.initState();
+    unawaited(CommandSpecLoader.instance.preload());
     _pictureInPictureSubscription =
         TerminalPictureInPictureService.stateChanges.listen((active) {
       if (!mounted) return;
@@ -85,10 +93,27 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           terminalQuickKeys: value.terminalQuickKeys,
           terminalCustomKeys: value.terminalCustomKeys,
           terminalSplitDirection: value.terminalSplitDirection,
+          terminalAutocompleteEnabled: value.terminalAutocompleteEnabled,
+          terminalAutocompleteGhostText: value.terminalAutocompleteGhostText,
+          terminalAutocompletePopupMenu: value.terminalAutocompletePopupMenu,
+          terminalAutocompleteHistoryScope:
+              value.terminalAutocompleteHistoryScope,
+          terminalAutocompleteShowSnippets:
+              value.terminalAutocompleteShowSnippets,
+          language: value.language,
           customBackground: hasCustomBackground(value),
         ),
       ),
     );
+    final autocompleteSettings = AutocompleteSettingsData(
+      enabled: settings.terminalAutocompleteEnabled,
+      showGhostText: settings.terminalAutocompleteGhostText,
+      showPopupMenu: settings.terminalAutocompletePopupMenu,
+      historyScope: settings.terminalAutocompleteHistoryScope,
+      showSnippets: settings.terminalAutocompleteShowSnippets,
+      locale: settings.language,
+    );
+    final historyStore = ref.watch(commandHistoryStoreProvider);
     final snippets =
         ref.watch(vaultControllerProvider).data?.snippets ?? const [];
     final selectedPending = state.selectedPending;
@@ -352,6 +377,11 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                         settings.terminalImeSuggestions,
                                     keyboard:
                                         pictureInPicture ? null : _keyboard,
+                                    autocompleteBridge:
+                                        pictureInPicture ? null : _autocomplete,
+                                    autocompleteSettings: autocompleteSettings,
+                                    historyStore: historyStore,
+                                    snippets: snippets,
                                     pictureInPicture: pictureInPicture,
                                     transparentBackground:
                                         customBackground && !pictureInPicture,
@@ -379,6 +409,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                       paneSession: primarySession,
                                       sessions: state.sessions,
                                       settings: settings,
+                                      autocompleteSettings:
+                                          autocompleteSettings,
+                                      historyStore: historyStore,
+                                      snippets: snippets,
                                       customBackground: customBackground,
                                       autoResize: true,
                                       avoidFullscreenPerfButton:
@@ -400,6 +434,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                       paneSession: secondarySession,
                                       sessions: state.sessions,
                                       settings: settings,
+                                      autocompleteSettings:
+                                          autocompleteSettings,
+                                      historyStore: historyStore,
+                                      snippets: snippets,
                                       customBackground: customBackground,
                                       autoResize: !sharedSession,
                                       avoidFullscreenPerfButton:
@@ -420,7 +458,16 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                     order: settings.terminalQuickKeys,
                     customKeys: settings.terminalCustomKeys,
                     inputController: visibleSession.input,
-                    onSend: ref.read(sessionControllerProvider.notifier).send,
+                    onSend: (text, {enter = false}) {
+                      if (!enter &&
+                          visibleSession.input.modifiers.isEmpty &&
+                          _autocomplete.tryHandleQuickKey(text)) {
+                        return;
+                      }
+                      ref
+                          .read(sessionControllerProvider.notifier)
+                          .send(text, enter: enter);
+                    },
                     onAi: () => _openAi(visibleSession),
                     onPortForward: visibleSession.isSsh
                         ? () => showAppleBottomSheet<void>(
@@ -619,8 +666,17 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       List<String> terminalQuickKeys,
       List<TerminalCustomKey> terminalCustomKeys,
       String terminalSplitDirection,
+      bool terminalAutocompleteEnabled,
+      bool terminalAutocompleteGhostText,
+      bool terminalAutocompletePopupMenu,
+      String terminalAutocompleteHistoryScope,
+      bool terminalAutocompleteShowSnippets,
+      String language,
       bool customBackground,
     }) settings,
+    required AutocompleteSettingsData autocompleteSettings,
+    required CommandHistoryStore historyStore,
+    required List<CommandSnippet> snippets,
     required bool customBackground,
     required bool autoResize,
     required bool avoidFullscreenPerfButton,
@@ -642,6 +698,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           imeSuggestions: settings.terminalImeSuggestions,
           autoResize: autoResize,
           keyboard: focused ? _keyboard : null,
+          autocompleteBridge: focused ? _autocomplete : null,
+          autocompleteSettings: autocompleteSettings,
+          historyStore: historyStore,
+          snippets: snippets,
           pictureInPicture: false,
           transparentBackground: customBackground,
           onActivate: () => _focusSplitPane(paneIndex, paneSession, sessions),

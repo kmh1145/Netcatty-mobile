@@ -19,6 +19,7 @@ import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/vault.dart';
+import '../../infrastructure/autocomplete/command_history_store.dart';
 import '../../infrastructure/storage/background_image_service.dart';
 import '../../infrastructure/storage/vault_repository.dart';
 import '../../infrastructure/storage/vault_export_service.dart';
@@ -755,6 +756,153 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
               ),
+            ),
+            _groupLabel('自动补全'),
+            Builder(
+              builder: (context) {
+                final currentSettings = ref.watch(settingsControllerProvider);
+                final autocompleteEnabled =
+                    currentSettings.terminalAutocompleteEnabled;
+                return Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      children: [
+                        AppleSwitchListTile(
+                          key: const ValueKey('terminal-autocomplete-enabled'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('启用自动补全'),
+                          subtitle: const LText(
+                            '输入时根据历史命令和命令规范显示补全建议',
+                          ),
+                          value: autocompleteEnabled,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateTerminalAutocompleteEnabled(value),
+                        ),
+                        AppleSwitchListTile(
+                          key: const ValueKey(
+                            'terminal-autocomplete-ghost-text',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('行内建议'),
+                          subtitle: const LText(
+                            '在光标后显示灰色的建议文本（类似 fish shell）',
+                          ),
+                          value: currentSettings.terminalAutocompleteGhostText,
+                          onChanged: autocompleteEnabled
+                              ? (value) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .updateTerminalAutocompleteGhostText(value)
+                              : null,
+                        ),
+                        AppleSwitchListTile(
+                          key: const ValueKey(
+                            'terminal-autocomplete-popup-menu',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('弹出菜单'),
+                          subtitle: const LText('显示包含多个建议的浮动列表'),
+                          value: currentSettings.terminalAutocompletePopupMenu,
+                          onChanged: autocompleteEnabled
+                              ? (value) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .updateTerminalAutocompletePopupMenu(value)
+                              : null,
+                        ),
+                        const Divider(height: 1),
+                        Opacity(
+                          opacity: autocompleteEnabled ? 1.0 : 0.45,
+                          child: IgnorePointer(
+                            ignoring: !autocompleteEnabled,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const LText(
+                                    '历史命令提示范围',
+                                    style: TextStyle(fontSize: 16),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  LText(
+                                    '选择自动补全的历史建议来自当前主机，还是所有主机上执行过的命令',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  AppleSegmentedControl<String>(
+                                    key: const ValueKey(
+                                      'terminal-autocomplete-history-scope',
+                                    ),
+                                    segments: const [
+                                      (
+                                        'host',
+                                        '当前主机',
+                                      ),
+                                      (
+                                        'global',
+                                        '全部主机',
+                                      ),
+                                    ],
+                                    value: currentSettings
+                                        .terminalAutocompleteHistoryScope,
+                                    onChanged: (value) => ref
+                                        .read(
+                                          settingsControllerProvider.notifier,
+                                        )
+                                        .updateTerminalAutocompleteHistoryScope(
+                                          value,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        AppleSwitchListTile(
+                          key: const ValueKey(
+                            'terminal-autocomplete-show-snippets',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('显示代码片段'),
+                          subtitle: const LText(
+                            '在补全列表中显示匹配的代码片段。若片段较多、排在列表前面，可关闭此项',
+                          ),
+                          value:
+                              currentSettings.terminalAutocompleteShowSnippets,
+                          onChanged: autocompleteEnabled
+                              ? (value) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .updateTerminalAutocompleteShowSnippets(
+                                    value,
+                                  )
+                              : null,
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const ValueKey(
+                            'terminal-autocomplete-clear-history',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('清空补全历史'),
+                          subtitle: const LText('删除本地记录的命令补全历史'),
+                          trailing: const Icon(Icons.delete_outline),
+                          onTap: _confirmClearAutocompleteHistory,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
             _groupLabel('主机列表'),
             Card(
@@ -2056,6 +2204,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await _backgroundImageService.remove(previousBackgroundPath);
     }
     if (!silent) _message('外观设置已保存');
+  }
+
+  Future<void> _confirmClearAutocompleteHistory() async {
+    final confirmed = await showAppleDialog<bool>(
+      context: context,
+      builder: (context) => AppleAlertDialog(
+        icon: const Icon(Icons.delete_outline),
+        title: const LText('清空命令补全历史？'),
+        destructive: true,
+        content: const LText(
+          '将永久删除本地记录的命令历史与补全建议，此操作无法撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const LText('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const LText('全部清空'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(commandHistoryStoreProvider).clearAll();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: LText('已清空命令补全历史')),
+    );
   }
 
   Future<void> _setTerminalSecureKeyboard(bool value) async {
