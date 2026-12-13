@@ -142,12 +142,17 @@ void main() {
     expect(wrapperMaterial.elevation, 0);
   });
 
-  testWidgets('single-session split uses configured split preference',
+  testWidgets(
+      'single-session split opens an independent second session and uses configured split preference',
       (tester) async {
     final session = _session('session-single', 'Prod-01');
+    final sessionController = _TestSplitSessionController(
+      SessionState(sessions: [session]),
+    );
     final controller = await _pumpTerminalScreen(
       tester,
       sessions: [session],
+      sessionController: sessionController,
       initialSettings: const AppSettings(terminalSplitDirection: 'leftRight'),
     );
 
@@ -155,14 +160,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(TerminalView), findsNWidgets(2));
+    expect(sessionController.openedSplitCount, 1);
+    expect(sessionController.state.sessions.length, 2);
+    final views =
+        tester.widgetList<TerminalView>(find.byType(TerminalView)).toList();
+    expect(views.length, 2);
+    expect(views[0].terminal, isNot(same(views[1].terminal)));
+
     final pill0 = find.byKey(const ValueKey('split-pane-0-server-selector'));
     final pill1 = find.byKey(const ValueKey('split-pane-1-server-selector'));
     expect(pill0, findsOneWidget);
     expect(pill1, findsOneWidget);
+    expect(
+      find.descendant(of: pill0, matching: find.text('Prod-01 #1')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: pill1, matching: find.text('Prod-01 #2')),
+      findsOneWidget,
+    );
     expect(tester.getCenter(pill1).dx, greaterThan(tester.getCenter(pill0).dx));
 
-    // Exit split, switch preference to topBottom, and re-enter split.
+    // Exit split, switch preference to topBottom, and re-enter split:
+    // reuses the two active sessions without opening a third connection.
     await tester.tap(find.byKey(const ValueKey('terminal-action-split')));
     await tester.pumpAndSettle();
     expect(find.byType(TerminalView), findsOneWidget);
@@ -174,8 +194,92 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+    expect(sessionController.openedSplitCount, 1);
     expect(find.byType(TerminalView), findsNWidgets(2));
     expect(tester.getCenter(pill1).dy, greaterThan(tester.getCenter(pill0).dy));
+  });
+
+  testWidgets(
+      'single-session split keeps pane 0 live while pane 1 connects and transitions when ready',
+      (tester) async {
+    final session = _session('session-single', 'Prod-01');
+    final sessionController = _TestSplitSessionController(
+      SessionState(sessions: [session]),
+      autoCompleteSplit: false,
+    );
+    await _pumpTerminalScreen(
+      tester,
+      sessions: [session],
+      sessionController: sessionController,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('terminal-action-split')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TerminalView), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('terminal-connection-status-dialog')),
+      findsOneWidget,
+    );
+    expect(find.text('正在建立安全连接…'), findsOneWidget);
+
+    // Complete the pending second connection.
+    sessionController.completePendingSplit(session.host);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('terminal-connection-status-dialog')),
+      findsNothing,
+    );
+    final views =
+        tester.widgetList<TerminalView>(find.byType(TerminalView)).toList();
+    expect(views.length, 2);
+    expect(views[0].terminal, isNot(same(views[1].terminal)));
+  });
+
+  testWidgets('cancelling or dismissing pending split pane exits split cleanly',
+      (tester) async {
+    final session = _session('session-single', 'Prod-01');
+    final sessionController = _TestSplitSessionController(
+      SessionState(sessions: [session]),
+      autoCompleteSplit: false,
+    );
+    await _pumpTerminalScreen(
+      tester,
+      sessions: [session],
+      sessionController: sessionController,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('terminal-action-split')));
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('cancel-pending-connection')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TerminalView), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('terminal-connection-status-dialog')),
+      findsNothing,
+    );
+    expect(sessionController.state.pendingConnections, isEmpty);
+
+    // Trigger split again and simulate failure, then close the failed pane.
+    await tester.tap(find.byKey(const ValueKey('terminal-action-split')));
+    await tester.pump();
+    await tester.pump();
+
+    sessionController.failPendingSplit('auth failed');
+    await tester.pumpAndSettle();
+
+    expect(find.text('安全连接建立失败'), findsOneWidget);
+    await tester.tap(find.text('关闭标签页'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TerminalView), findsOneWidget);
+    expect(sessionController.state.pendingConnections, isEmpty);
   });
 
   testWidgets('top-right pill server selector lists servers and switches pane',
@@ -282,6 +386,7 @@ void main() {
 Future<_SeededSettingsController> _pumpTerminalScreen(
   WidgetTester tester, {
   required List<ActiveTerminalSession> sessions,
+  _SeededSessionController? sessionController,
   AppSettings initialSettings = const AppSettings(),
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -296,11 +401,13 @@ Future<_SeededSettingsController> _pumpTerminalScreen(
         vaultRepositoryProvider.overrideWithValue(repository),
         settingsControllerProvider.overrideWith((_) => settingsController),
         sessionControllerProvider.overrideWith(
-          (ref) => _SeededSessionController(
-            ref.read(vaultControllerProvider.notifier),
-            ref,
-            SessionState(sessions: sessions),
-          ),
+          (ref) =>
+              sessionController ??
+              _SeededSessionController(
+                ref.read(vaultControllerProvider.notifier),
+                ref,
+                SessionState(sessions: sessions),
+              ),
         ),
       ],
       child: const PrismAppScope(
@@ -324,6 +431,85 @@ class _SeededSessionController extends SessionController {
     state = initialState;
   }
 }
+
+class _TestSplitSessionController extends _SeededSessionController {
+  _TestSplitSessionController(
+    SessionState initialState, {
+    this.autoCompleteSplit = true,
+  }) : super(_FakeVaultController(), _FakeRef(), initialState);
+
+  final bool autoCompleteSplit;
+  int openedSplitCount = 0;
+  String? _pendingId;
+
+  @override
+  String openSplitSession(ActiveTerminalSession source) {
+    openedSplitCount++;
+    final id = 'split-session-$openedSplitCount';
+    _pendingId = id;
+    if (autoCompleteSplit) {
+      final second = ActiveTerminalSession(
+        id: id,
+        host: source.host,
+        terminal: Terminal(),
+        verifyHostKey: source.verifyHostKey,
+        keyboardInteractive: source.keyboardInteractive,
+      );
+      state = state.copyWith(sessions: [...state.sessions, second]);
+    } else {
+      final pending = PendingTerminalConnection(id: id, host: source.host);
+      state = state.copyWith(
+        pendingConnections: [...state.pendingConnections, pending],
+      );
+    }
+    return id;
+  }
+
+  void completePendingSplit(HostProfile host) {
+    final id = _pendingId;
+    if (id == null) return;
+    final second = ActiveTerminalSession(
+      id: id,
+      host: host,
+      terminal: Terminal(),
+      verifyHostKey: (_, __, ___) async => true,
+      keyboardInteractive: null,
+    );
+    state = state.copyWith(
+      sessions: [...state.sessions, second],
+      pendingConnections: state.pendingConnections
+          .where((p) => p.id != id)
+          .toList(growable: false),
+    );
+  }
+
+  void failPendingSplit(Object error) {
+    final id = _pendingId;
+    if (id == null) return;
+    state = state.copyWith(
+      pendingConnections: state.pendingConnections
+          .map(
+            (p) => p.id == id
+                ? p.copyWith(phase: PendingConnectionPhase.failed, error: error)
+                : p,
+          )
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  void cancelPendingConnection(String id) {
+    state = state.copyWith(
+      pendingConnections: state.pendingConnections
+          .where((p) => p.id != id)
+          .toList(growable: false),
+    );
+  }
+}
+
+class _FakeVaultController extends Fake implements VaultController {}
+
+class _FakeRef extends Fake implements Ref {}
 
 class _SeededSettingsController extends SettingsController {
   _SeededSettingsController(

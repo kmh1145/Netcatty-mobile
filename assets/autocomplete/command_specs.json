@@ -1,0 +1,913 @@
+{
+  "commands": [
+    {
+      "name": "git",
+      "desc": {
+        "en": "Distributed version control system",
+        "zhCN": "分布式版本控制系统"
+      },
+      "options": [
+        { "name": ["-v", "--version"], "desc": { "en": "Print git version", "zhCN": "显示 git 版本" } },
+        { "name": ["-h", "--help"], "desc": { "en": "Show help message", "zhCN": "显示帮助信息" } },
+        { "name": ["-C"], "desc": { "en": "Run as if git was started in path", "zhCN": "在指定目录中运行 git" }, "args": { "template": "folders" } }
+      ],
+      "subcommands": [
+        {
+          "name": "status",
+          "desc": { "en": "Show the working tree status", "zhCN": "查看工作区状态" },
+          "options": [
+            { "name": ["-s", "--short"], "desc": { "en": "Give output in short-format", "zhCN": "以简短格式输出" } },
+            { "name": ["-b", "--branch"], "desc": { "en": "Show branch and tracking info", "zhCN": "显示分支及跟踪信息" } },
+            { "name": ["-u", "--untracked-files"], "desc": { "en": "Show untracked files", "zhCN": "显示未跟踪文件" }, "args": { "isOptional": true, "suggestions": ["no", "normal", "all"] } }
+          ]
+        },
+        {
+          "name": "add",
+          "desc": { "en": "Add file contents to the index", "zhCN": "将文件内容添加到暂存区" },
+          "options": [
+            { "name": ["-A", "--all"], "desc": { "en": "Update index across entire working tree", "zhCN": "暂存所有更改（含删除）" } },
+            { "name": ["-p", "--patch"], "desc": { "en": "Interactively choose hunks to stage", "zhCN": "交互式选择要暂存的代码块" } },
+            { "name": ["-u", "--update"], "desc": { "en": "Update tracked files only", "zhCN": "仅更新已跟踪的文件" } }
+          ],
+          "args": { "template": "filepaths" }
+        },
+        {
+          "name": "commit",
+          "desc": { "en": "Record changes to the repository", "zhCN": "将暂存区更改提交到仓库" },
+          "options": [
+            { "name": ["-m", "--message"], "desc": { "en": "Use the given message as the commit message", "zhCN": "使用指定文本作为提交说明" }, "args": { "isOptional": false } },
+            { "name": ["-a", "--all"], "desc": { "en": "Automatically stage modified and deleted files", "zhCN": "自动暂存已修改和已删除的文件" } },
+            { "name": ["--amend"], "desc": { "en": "Amend the tip of the current branch", "zhCN": "修改最近一次提交" } },
+            { "name": ["--no-edit"], "desc": { "en": "Use the selected commit message without editing", "zhCN": "保留原提交说明不编辑" } },
+            { "name": ["--no-verify"], "desc": { "en": "Bypass pre-commit and commit-msg hooks", "zhCN": "跳过提交钩子检查" } }
+          ]
+        },
+        {
+          "name": "push",
+          "desc": { "en": "Update remote refs along with associated objects", "zhCN": "推送本地提交到远程仓库" },
+          "options": [
+            { "name": ["-u", "--set-upstream"], "desc": { "en": "Set upstream tracking reference", "zhCN": "关联上游跟踪分支" } },
+            { "name": ["-f", "--force"], "desc": { "en": "Force updates", "zhCN": "强制推送" } },
+            { "name": ["--force-with-lease"], "desc": { "en": "Force push only if remote matches expected state", "zhCN": "安全强制推送" } },
+            { "name": ["--tags"], "desc": { "en": "Push all tags", "zhCN": "推送所有标签" } }
+          ],
+          "args": { "suggestions": ["origin", "upstream"] }
+        },
+        {
+          "name": "pull",
+          "desc": { "en": "Fetch from and integrate with another repository", "zhCN": "拉取并合并远程分支" },
+          "options": [
+            { "name": ["--rebase"], "desc": { "en": "Rebase current branch on top of upstream", "zhCN": "使用变基方式合并更新" } },
+            { "name": ["--ff-only"], "desc": { "en": "Refuse to merge unless fast-forward", "zhCN": "仅允许快进合并" } },
+            { "name": ["--prune"], "desc": { "en": "Remove obsolete remote-tracking branches", "zhCN": "清理已删除的远程分支引用" } }
+          ],
+          "args": { "suggestions": ["origin", "upstream"] }
+        },
+        {
+          "name": "checkout",
+          "desc": { "en": "Switch branches or restore working tree files", "zhCN": "切换分支或恢复工作区文件" },
+          "options": [
+            { "name": ["-b"], "desc": { "en": "Create and checkout a new branch", "zhCN": "创建并切换到新分支" }, "args": { "isOptional": false } },
+            { "name": ["-f", "--force"], "desc": { "en": "Force checkout, discarding local changes", "zhCN": "强制切换并丢弃本地更改" } }
+          ],
+          "args": { "template": "filepaths" }
+        },
+        {
+          "name": "switch",
+          "desc": { "en": "Switch branches", "zhCN": "切换分支" },
+          "options": [
+            { "name": ["-c", "--create"], "desc": { "en": "Create a new branch and switch to it", "zhCN": "创建并切换到新分支" }, "args": { "isOptional": false } },
+            { "name": ["-d", "--detach"], "desc": { "en": "Switch to detached HEAD state", "zhCN": "切换到游离 HEAD 状态" } }
+          ]
+        },
+        {
+          "name": "branch",
+          "desc": { "en": "List, create, or delete branches", "zhCN": "列出、创建或删除分支" },
+          "options": [
+            { "name": ["-a", "--all"], "desc": { "en": "List both remote and local branches", "zhCN": "列出本地和远程所有分支" } },
+            { "name": ["-d", "--delete"], "desc": { "en": "Delete a branch", "zhCN": "删除分支" } },
+            { "name": ["-D"], "desc": { "en": "Force delete a branch", "zhCN": "强制删除分支" } },
+            { "name": ["-m", "--move"], "desc": { "en": "Move or rename a branch", "zhCN": "重命名分支" } }
+          ]
+        },
+        {
+          "name": "merge",
+          "desc": { "en": "Join two or more development histories together", "zhCN": "合并分支历史" },
+          "options": [
+            { "name": ["--no-ff"], "desc": { "en": "Create a merge commit even when fast-forward", "zhCN": "禁用快进并生成合并提交" } },
+            { "name": ["--squash"], "desc": { "en": "Squash commits into a single staged change", "zhCN": "压缩提交为单个更改" } },
+            { "name": ["--abort"], "desc": { "en": "Abort the current conflict resolution", "zhCN": "中止当前合并" } }
+          ]
+        },
+        {
+          "name": "rebase",
+          "desc": { "en": "Reapply commits on top of another base tip", "zhCN": "变基当前分支" },
+          "options": [
+            { "name": ["-i", "--interactive"], "desc": { "en": "Interactive rebase", "zhCN": "交互式变基" } },
+            { "name": ["--continue"], "desc": { "en": "Restart rebasing after resolving conflicts", "zhCN": "解决冲突后继续变基" } },
+            { "name": ["--abort"], "desc": { "en": "Abort rebase and restore original branch", "zhCN": "中止变基并恢复" } }
+          ]
+        },
+        {
+          "name": "log",
+          "desc": { "en": "Show commit logs", "zhCN": "查看提交日志" },
+          "options": [
+            { "name": ["--oneline"], "desc": { "en": "Show each commit on a single line", "zhCN": "单行精简显示提交" } },
+            { "name": ["--graph"], "desc": { "en": "Draw ASCII graph of branch history", "zhCN": "绘制分支合并图" } },
+            { "name": ["-n", "--max-count"], "desc": { "en": "Limit the number of commits", "zhCN": "限制显示的提交数量" }, "args": { "suggestions": ["5", "10", "20", "50"] } },
+            { "name": ["--stat"], "desc": { "en": "Show file change statistics", "zhCN": "显示文件修改统计" } }
+          ]
+        },
+        {
+          "name": "diff",
+          "desc": { "en": "Show changes between commits and working tree", "zhCN": "查看工作区或提交之间的差异" },
+          "options": [
+            { "name": ["--staged", "--cached"], "desc": { "en": "Show staged changes", "zhCN": "查看已暂存的差异" } },
+            { "name": ["--stat"], "desc": { "en": "Generate a diffstat", "zhCN": "仅显示修改统计摘要" } },
+            { "name": ["--name-only"], "desc": { "en": "Show only names of changed files", "zhCN": "仅显示变更文件名" } }
+          ],
+          "args": { "template": "filepaths" }
+        },
+        {
+          "name": "stash",
+          "desc": { "en": "Stash the changes in a dirty working directory", "zhCN": "暂存当前工作区修改" },
+          "subcommands": [
+            { "name": "push", "desc": { "en": "Save local modifications to a new stash", "zhCN": "保存修改到储藏栈" } },
+            { "name": "pop", "desc": { "en": "Apply and remove a single stashed state", "zhCN": "应用并移除最近一次储藏" } },
+            { "name": "apply", "desc": { "en": "Apply stashed state without removing it", "zhCN": "应用储藏但不移除" } },
+            { "name": "list", "desc": { "en": "List stash entries", "zhCN": "列出所有储藏记录" } },
+            { "name": "drop", "desc": { "en": "Remove a single stash entry", "zhCN": "删除指定储藏记录" } },
+            { "name": "clear", "desc": { "en": "Remove all stash entries", "zhCN": "清空所有储藏记录" } }
+          ]
+        },
+        {
+          "name": "reset",
+          "desc": { "en": "Reset current HEAD to the specified state", "zhCN": "重置当前 HEAD 到指定状态" },
+          "options": [
+            { "name": ["--soft"], "desc": { "en": "Keep working tree and index changes", "zhCN": "仅重置 HEAD，保留暂存区和工作区" } },
+            { "name": ["--mixed"], "desc": { "en": "Reset index, keep working tree", "zhCN": "重置暂存区，保留工作区" } },
+            { "name": ["--hard"], "desc": { "en": "Reset index and working tree", "zhCN": "重置暂存区并丢弃工作区修改" } }
+          ]
+        },
+        {
+          "name": "fetch",
+          "desc": { "en": "Download objects and refs from another repository", "zhCN": "从远程仓库拉取引用和对象" },
+          "options": [
+            { "name": ["--all"], "desc": { "en": "Fetch all remotes", "zhCN": "拉取所有远程仓库" } },
+            { "name": ["--prune", "-p"], "desc": { "en": "Remove obsolete remote-tracking branches", "zhCN": "清理失效的远程分支" } },
+            { "name": ["--tags"], "desc": { "en": "Fetch all tags", "zhCN": "拉取所有标签" } }
+          ]
+        },
+        {
+          "name": "clone",
+          "desc": { "en": "Clone a repository into a new directory", "zhCN": "克隆远程仓库到本地目录" },
+          "options": [
+            { "name": ["--depth"], "desc": { "en": "Create a shallow clone with history truncated", "zhCN": "浅克隆指定提交深度" }, "args": { "suggestions": ["1", "10"] } },
+            { "name": ["--branch", "-b"], "desc": { "en": "Checkout specified branch", "zhCN": "克隆后检出指定分支" }, "args": { "isOptional": false } },
+            { "name": ["--recursive"], "desc": { "en": "Initialize submodules", "zhCN": "递归初始化子模块" } }
+          ]
+        },
+        {
+          "name": "remote",
+          "desc": { "en": "Manage set of tracked repositories", "zhCN": "管理远程仓库地址" },
+          "options": [{ "name": ["-v", "--verbose"], "desc": { "en": "Show remote URLs", "zhCN": "显示远程仓库 URL" } }],
+          "subcommands": [
+            { "name": "add", "desc": { "en": "Add a remote", "zhCN": "添加远程仓库" } },
+            { "name": "remove", "desc": { "en": "Remove a remote", "zhCN": "移除远程仓库" } },
+            { "name": "set-url", "desc": { "en": "Change remote URL", "zhCN": "修改远程仓库 URL" } }
+          ]
+        },
+        { "name": "tag", "desc": { "en": "Create, list, delete or verify a tag object", "zhCN": "创建、列出或删除标签" } },
+        { "name": "cherry-pick", "desc": { "en": "Apply changes introduced by existing commits", "zhCN": "拣选指定提交到当前分支" } },
+        { "name": "show", "desc": { "en": "Show various types of objects", "zhCN": "查看提交或对象详情" } },
+        { "name": "init", "desc": { "en": "Create an empty Git repository", "zhCN": "初始化新的 Git 仓库" } }
+      ]
+    },
+    {
+      "name": "docker",
+      "desc": { "en": "A self-sufficient runtime for containers", "zhCN": "容器运行时与管理工具" },
+      "subcommands": [
+        {
+          "name": "ps",
+          "desc": { "en": "List containers", "zhCN": "列出容器" },
+          "options": [
+            { "name": ["-a", "--all"], "desc": { "en": "Show all containers (default shows just running)", "zhCN": "显示全部容器（含已停止）" } },
+            { "name": ["-q", "--quiet"], "desc": { "en": "Only display container IDs", "zhCN": "仅显示容器 ID" } },
+            { "name": ["--format"], "desc": { "en": "Pretty-print containers using a Go template", "zhCN": "使用模板格式化输出" } }
+          ]
+        },
+        {
+          "name": "images",
+          "desc": { "en": "List images", "zhCN": "列出本地镜像" },
+          "options": [
+            { "name": ["-a", "--all"], "desc": { "en": "Show all images", "zhCN": "显示所有镜像（含中间层）" } },
+            { "name": ["-q", "--quiet"], "desc": { "en": "Only show image IDs", "zhCN": "仅显示镜像 ID" } }
+          ]
+        },
+        {
+          "name": "run",
+          "desc": { "en": "Run a command in a new container", "zhCN": "创建并运行新容器" },
+          "options": [
+            { "name": ["-d", "--detach"], "desc": { "en": "Run container in background", "zhCN": "在后台运行容器" } },
+            { "name": ["-i", "--interactive"], "desc": { "en": "Keep STDIN open", "zhCN": "保持标准输入打开" } },
+            { "name": ["-t", "--tty"], "desc": { "en": "Allocate a pseudo-TTY", "zhCN": "分配伪终端" } },
+            { "name": ["-it"], "desc": { "en": "Interactive TTY session", "zhCN": "以交互式终端模式运行" } },
+            { "name": ["--rm"], "desc": { "en": "Automatically remove the container when it exits", "zhCN": "容器退出后自动删除" } },
+            { "name": ["-p", "--publish"], "desc": { "en": "Publish a container's port(s) to the host", "zhCN": "映射容器端口到宿主机" }, "args": { "isOptional": false } },
+            { "name": ["-v", "--volume"], "desc": { "en": "Bind mount a volume", "zhCN": "挂载数据卷或目录" }, "args": { "isOptional": false } },
+            { "name": ["-e", "--env"], "desc": { "en": "Set environment variables", "zhCN": "设置环境变量" }, "args": { "isOptional": false } },
+            { "name": ["--name"], "desc": { "en": "Assign a name to the container", "zhCN": "指定容器名称" }, "args": { "isOptional": false } },
+            { "name": ["--restart"], "desc": { "en": "Restart policy", "zhCN": "重启策略" }, "args": { "suggestions": ["no", "always", "unless-stopped", "on-failure"] } }
+          ]
+        },
+        {
+          "name": "exec",
+          "desc": { "en": "Run a command in a running container", "zhCN": "在运行中的容器内执行命令" },
+          "options": [
+            { "name": ["-it"], "desc": { "en": "Interactive TTY session", "zhCN": "以交互式终端进入容器" } },
+            { "name": ["-d", "--detach"], "desc": { "en": "Run in background", "zhCN": "在后台运行" } },
+            { "name": ["-u", "--user"], "desc": { "en": "Username or UID", "zhCN": "指定执行用户" }, "args": { "isOptional": false } }
+          ]
+        },
+        {
+          "name": "logs",
+          "desc": { "en": "Fetch the logs of a container", "zhCN": "查看容器日志" },
+          "options": [
+            { "name": ["-f", "--follow"], "desc": { "en": "Follow log output", "zhCN": "持续跟踪实时日志" } },
+            { "name": ["--tail"], "desc": { "en": "Number of lines to show from the end", "zhCN": "显示末尾指定行数" }, "args": { "suggestions": ["50", "100", "200", "500"] } },
+            { "name": ["-t", "--timestamps"], "desc": { "en": "Show timestamps", "zhCN": "显示时间戳" } }
+          ]
+        },
+        {
+          "name": "compose",
+          "desc": { "en": "Docker Compose", "zhCN": "管理多容器 Compose 项目" },
+          "options": [
+            { "name": ["-f", "--file"], "desc": { "en": "Compose configuration file", "zhCN": "指定 Compose 配置文件" }, "args": { "template": "filepaths" } }
+          ],
+          "subcommands": [
+            {
+              "name": "up",
+              "desc": { "en": "Create and start containers", "zhCN": "创建并启动服务容器" },
+              "options": [
+                { "name": ["-d", "--detach"], "desc": { "en": "Detached mode: run containers in the background", "zhCN": "后台运行" } },
+                { "name": ["--build"], "desc": { "en": "Build images before starting containers", "zhCN": "启动前重新构建镜像" } },
+                { "name": ["--force-recreate"], "desc": { "en": "Recreate containers even if unchanged", "zhCN": "强制重建容器" } }
+              ]
+            },
+            {
+              "name": "down",
+              "desc": { "en": "Stop and remove containers and networks", "zhCN": "停止并移除容器和网络" },
+              "options": [
+                { "name": ["-v", "--volumes"], "desc": { "en": "Remove named volumes", "zhCN": "同时删除命名数据卷" } },
+                { "name": ["--remove-orphans"], "desc": { "en": "Remove orphan containers", "zhCN": "清理孤立容器" } }
+              ]
+            },
+            { "name": "ps", "desc": { "en": "List containers", "zhCN": "列出 Compose 容器" } },
+            {
+              "name": "logs",
+              "desc": { "en": "View output from containers", "zhCN": "查看服务日志" },
+              "options": [
+                { "name": ["-f", "--follow"], "desc": { "en": "Follow log output", "zhCN": "实时跟踪日志" } },
+                { "name": ["--tail"], "desc": { "en": "Number of lines from the end", "zhCN": "末尾行数" }, "args": { "suggestions": ["50", "100", "200"] } }
+              ]
+            },
+            { "name": "restart", "desc": { "en": "Restart service containers", "zhCN": "重启服务容器" } },
+            { "name": "pull", "desc": { "en": "Pull service images", "zhCN": "拉取服务镜像" } },
+            { "name": "build", "desc": { "en": "Build or rebuild services", "zhCN": "构建服务镜像" } }
+          ]
+        },
+        { "name": "start", "desc": { "en": "Start one or more stopped containers", "zhCN": "启动容器" } },
+        { "name": "stop", "desc": { "en": "Stop one or more running containers", "zhCN": "停止容器" } },
+        { "name": "restart", "desc": { "en": "Restart one or more containers", "zhCN": "重启容器" } },
+        {
+          "name": "rm",
+          "desc": { "en": "Remove one or more containers", "zhCN": "删除容器" },
+          "options": [{ "name": ["-f", "--force"], "desc": { "en": "Force removal of running container", "zhCN": "强制删除运行中的容器" } }]
+        },
+        { "name": "rmi", "desc": { "en": "Remove one or more images", "zhCN": "删除镜像" } },
+        { "name": "pull", "desc": { "en": "Download an image from a registry", "zhCN": "从镜像仓库拉取镜像" } },
+        { "name": "push", "desc": { "en": "Upload an image to a registry", "zhCN": "推送镜像到仓库" } },
+        {
+          "name": "build",
+          "desc": { "en": "Build an image from a Dockerfile", "zhCN": "根据 Dockerfile 构建镜像" },
+          "options": [
+            { "name": ["-t", "--tag"], "desc": { "en": "Name and optionally a tag", "zhCN": "指定镜像名称和标签" }, "args": { "isOptional": false } },
+            { "name": ["-f", "--file"], "desc": { "en": "Name of the Dockerfile", "zhCN": "指定 Dockerfile 路径" }, "args": { "template": "filepaths" } },
+            { "name": ["--no-cache"], "desc": { "en": "Do not use cache when building", "zhCN": "构建时不使用缓存" } }
+          ],
+          "args": { "template": "folders" }
+        },
+        { "name": "inspect", "desc": { "en": "Return low-level information on Docker objects", "zhCN": "查看容器或镜像详细信息" } },
+        { "name": "stats", "desc": { "en": "Display a live stream of container resource usage", "zhCN": "实时监控容器资源占用" } },
+        {
+          "name": "system",
+          "desc": { "en": "Manage Docker", "zhCN": "Docker 系统管理" },
+          "subcommands": [
+            { "name": "df", "desc": { "en": "Show docker disk usage", "zhCN": "查看磁盘占用" } },
+            {
+              "name": "prune",
+              "desc": { "en": "Remove unused data", "zhCN": "清理未使用的数据" },
+              "options": [
+                { "name": ["-a", "--all"], "desc": { "en": "Remove all unused images", "zhCN": "清理所有未使用的镜像" } },
+                { "name": ["-f", "--force"], "desc": { "en": "Do not prompt for confirmation", "zhCN": "跳过确认提示" } }
+              ]
+            }
+          ]
+        },
+        { "name": "network", "desc": { "en": "Manage networks", "zhCN": "管理容器网络" } },
+        { "name": "volume", "desc": { "en": "Manage volumes", "zhCN": "管理数据卷" } }
+      ]
+    },
+    {
+      "name": "kubectl",
+      "desc": { "en": "Kubernetes command-line tool", "zhCN": "Kubernetes 命令行管理工具" },
+      "options": [
+        { "name": ["-n", "--namespace"], "desc": { "en": "Namespace scope for this CLI request", "zhCN": "指定命名空间" }, "args": { "isOptional": false } },
+        { "name": ["-A", "--all-namespaces"], "desc": { "en": "List requested objects across all namespaces", "zhCN": "跨所有命名空间查询" } },
+        { "name": ["-o", "--output"], "desc": { "en": "Output format", "zhCN": "输出格式" }, "args": { "suggestions": ["yaml", "json", "wide", "name"] } }
+      ],
+      "subcommands": [
+        { "name": "get", "desc": { "en": "Display one or many resources", "zhCN": "查询资源列表或详情" }, "args": { "suggestions": ["pods", "services", "deployments", "nodes", "namespaces", "configmaps", "secrets", "ingress", "pvc", "events"] } },
+        { "name": "describe", "desc": { "en": "Show details of a specific resource", "zhCN": "查看资源详细描述和事件" }, "args": { "suggestions": ["pod", "service", "deployment", "node"] } },
+        {
+          "name": "logs",
+          "desc": { "en": "Print the logs for a container in a pod", "zhCN": "查看 Pod 容器日志" },
+          "options": [
+            { "name": ["-f", "--follow"], "desc": { "en": "Specify if the logs should be streamed", "zhCN": "持续跟踪实时日志" } },
+            { "name": ["--tail"], "desc": { "en": "Lines of recent log file to display", "zhCN": "显示末尾指定行数" }, "args": { "suggestions": ["50", "100", "200"] } },
+            { "name": ["-c", "--container"], "desc": { "en": "Print the logs of this container", "zhCN": "指定容器名" }, "args": { "isOptional": false } }
+          ]
+        },
+        {
+          "name": "exec",
+          "desc": { "en": "Execute a command in a container", "zhCN": "在容器中执行命令" },
+          "options": [{ "name": ["-it"], "desc": { "en": "Interactive TTY", "zhCN": "交互式终端" } }]
+        },
+        {
+          "name": "apply",
+          "desc": { "en": "Apply a configuration to a resource by file", "zhCN": "通过配置文件应用资源变更" },
+          "options": [{ "name": ["-f", "--filename"], "desc": { "en": "Configuration file path", "zhCN": "配置文件路径" }, "args": { "template": "filepaths" } }]
+        },
+        {
+          "name": "delete",
+          "desc": { "en": "Delete resources by file names, stdin, or names", "zhCN": "删除指定资源" },
+          "options": [{ "name": ["-f", "--filename"], "desc": { "en": "Configuration file path", "zhCN": "配置文件路径" }, "args": { "template": "filepaths" } }]
+        },
+        { "name": "rollout", "desc": { "en": "Manage the rollout of a resource", "zhCN": "管理工作负载发布滚动更新" } },
+        { "name": "top", "desc": { "en": "Display resource (CPU/memory) usage", "zhCN": "查看节点或 Pod 资源占用" }, "args": { "suggestions": ["nodes", "pods"] } },
+        { "name": "config", "desc": { "en": "Modify kubeconfig files", "zhCN": "管理 kubeconfig 上下文配置" } },
+        { "name": "port-forward", "desc": { "en": "Forward one or more local ports to a pod", "zhCN": "转发本地端口到 Pod" } }
+      ]
+    },
+    {
+      "name": "helm",
+      "desc": { "en": "The Helm package manager for Kubernetes", "zhCN": "Kubernetes 的包管理工具 Helm" },
+      "subcommands": [
+        { "name": "list", "desc": { "en": "List releases", "zhCN": "列出已安装的 Release" } },
+        { "name": "install", "desc": { "en": "Install a chart", "zhCN": "安装 Chart" } },
+        { "name": "upgrade", "desc": { "en": "Upgrade a release", "zhCN": "升级 Release" } },
+        { "name": "uninstall", "desc": { "en": "Uninstall a release", "zhCN": "卸载 Release" } },
+        { "name": "repo", "desc": { "en": "Add, list, remove, update, and index chart repositories", "zhCN": "管理 Chart 仓库" } },
+        { "name": "status", "desc": { "en": "Display the status of the named release", "zhCN": "查看 Release 状态" } }
+      ]
+    },
+    {
+      "name": "systemctl",
+      "os": ["linux"],
+      "desc": { "en": "Control the systemd system and service manager", "zhCN": "控制 systemd 系统与服务管理器" },
+      "subcommands": [
+        { "name": "status", "desc": { "en": "Show runtime status of one or more units", "zhCN": "查看服务运行状态" } },
+        { "name": "start", "desc": { "en": "Start (activate) one or more units", "zhCN": "启动服务" } },
+        { "name": "stop", "desc": { "en": "Stop (deactivate) one or more units", "zhCN": "停止服务" } },
+        { "name": "restart", "desc": { "en": "Stop and then start one or more units", "zhCN": "重启服务" } },
+        { "name": "reload", "desc": { "en": "Reload configuration of one or more units", "zhCN": "重载服务配置" } },
+        { "name": "enable", "desc": { "en": "Enable one or more unit files", "zhCN": "设置开机自启" }, "options": [{ "name": ["--now"], "desc": { "en": "Also start unit immediately", "zhCN": "同时立即启动服务" } }] },
+        { "name": "disable", "desc": { "en": "Disable one or more unit files", "zhCN": "取消开机自启" } },
+        { "name": "daemon-reload", "desc": { "en": "Reload systemd manager configuration", "zhCN": "重载 systemd 单元配置" } },
+        { "name": "list-units", "desc": { "en": "List units currently in memory", "zhCN": "列出活动单元" } },
+        { "name": "is-active", "desc": { "en": "Check whether units are active", "zhCN": "检查服务是否运行中" } }
+      ]
+    },
+    {
+      "name": "journalctl",
+      "os": ["linux"],
+      "desc": { "en": "Query the systemd journal", "zhCN": "查询 systemd 日志" },
+      "options": [
+        { "name": ["-u", "--unit"], "desc": { "en": "Show logs for the specified systemd unit", "zhCN": "按 systemd 服务单元过滤" }, "args": { "isOptional": false } },
+        { "name": ["-f", "--follow"], "desc": { "en": "Follow the journal", "zhCN": "实时跟踪日志输出" } },
+        { "name": ["-n", "--lines"], "desc": { "en": "Number of journal entries to show", "zhCN": "显示最近指定行日志" }, "args": { "suggestions": ["50", "100", "200", "500"] } },
+        { "name": ["-e", "--pager-end"], "desc": { "en": "Immediately jump to the end", "zhCN": "直接跳到日志末尾" } },
+        { "name": ["--since"], "desc": { "en": "Show entries not older than specified date", "zhCN": "按起始时间过滤" }, "args": { "suggestions": ["\"1 hour ago\"", "\"today\"", "\"yesterday\""] } },
+        { "name": ["-p", "--priority"], "desc": { "en": "Filter output by message priorities", "zhCN": "按日志级别过滤" }, "args": { "suggestions": ["err", "warning", "info"] } },
+        { "name": ["-b", "--boot"], "desc": { "en": "Show messages from a specific boot", "zhCN": "仅显示本次启动以来的日志" } },
+        { "name": ["--no-pager"], "desc": { "en": "Do not pipe output into a pager", "zhCN": "不使用分页器直接输出" } }
+      ]
+    },
+    {
+      "name": "service",
+      "os": ["linux"],
+      "desc": { "en": "Run a System V init script", "zhCN": "运行或管理 SysV 服务脚本" }
+    },
+    {
+      "name": "apt",
+      "os": ["linux"],
+      "desc": { "en": "Package manager for Debian-based Linux distributions", "zhCN": "基于 Debian 的 Linux 发行版的软件包管理器" },
+      "options": [{ "name": ["-y", "--yes"], "desc": { "en": "Automatic yes to prompts", "zhCN": "自动确认安装或卸载提示" } }],
+      "subcommands": [
+        { "name": "update", "desc": { "en": "Update list of available packages", "zhCN": "更新软件包索引" } },
+        { "name": "upgrade", "desc": { "en": "Upgrade the system by installing/upgrading packages", "zhCN": "升级已安装的软件包" } },
+        { "name": "install", "desc": { "en": "Install packages", "zhCN": "安装软件包" } },
+        { "name": "remove", "desc": { "en": "Remove packages", "zhCN": "卸载软件包（保留配置）" } },
+        { "name": "purge", "desc": { "en": "Remove packages and config files", "zhCN": "彻底卸载软件包及配置文件" } },
+        { "name": "autoremove", "desc": { "en": "Remove automatically all unused packages", "zhCN": "自动清理不再需要的依赖包" } },
+        { "name": "search", "desc": { "en": "Search in package descriptions", "zhCN": "搜索软件包" } },
+        { "name": "show", "desc": { "en": "Show package details", "zhCN": "查看软件包详细信息" } },
+        { "name": "list", "desc": { "en": "List packages based on package names", "zhCN": "列出软件包" }, "options": [{ "name": ["--installed"], "desc": { "en": "Show installed packages", "zhCN": "仅显示已安装" } }, { "name": ["--upgradable"], "desc": { "en": "Show upgradable packages", "zhCN": "仅显示可升级" } }] }
+      ]
+    },
+    {
+      "name": "apt-get",
+      "os": ["linux"],
+      "desc": { "en": "APT package handling utility", "zhCN": "APT 软件包命令行管理工具" },
+      "options": [{ "name": ["-y", "--yes"], "desc": { "en": "Automatic yes to prompts", "zhCN": "自动确认提示" } }],
+      "subcommands": [
+        { "name": "update", "desc": { "en": "Resynchronize package index files", "zhCN": "更新软件包索引" } },
+        { "name": "upgrade", "desc": { "en": "Install the newest versions of packages", "zhCN": "升级已安装软件包" } },
+        { "name": "install", "desc": { "en": "Install or upgrade packages", "zhCN": "安装软件包" } },
+        { "name": "remove", "desc": { "en": "Remove packages", "zhCN": "卸载软件包" } },
+        { "name": "autoremove", "desc": { "en": "Remove unused dependency packages", "zhCN": "自动清理无用依赖" } },
+        { "name": "clean", "desc": { "en": "Clear local repository of retrieved package files", "zhCN": "清空本地软件包缓存" } }
+      ]
+    },
+    {
+      "name": "yum",
+      "os": ["linux"],
+      "desc": { "en": "RPM package manager (RHEL/CentOS)", "zhCN": "RPM 软件包管理器（RHEL/CentOS）" },
+      "options": [{ "name": ["-y"], "desc": { "en": "Assume yes for all questions", "zhCN": "自动确认所有提示" } }],
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install package(s)", "zhCN": "安装软件包" } },
+        { "name": "remove", "desc": { "en": "Remove package(s)", "zhCN": "卸载软件包" } },
+        { "name": "update", "desc": { "en": "Update package(s)", "zhCN": "更新软件包" } },
+        { "name": "search", "desc": { "en": "Search package details", "zhCN": "搜索软件包" } },
+        { "name": "info", "desc": { "en": "Display details about a package", "zhCN": "查看软件包信息" } },
+        { "name": "clean", "desc": { "en": "Remove cached data", "zhCN": "清理缓存数据" }, "args": { "suggestions": ["all", "metadata", "packages"] } }
+      ]
+    },
+    {
+      "name": "dnf",
+      "os": ["linux"],
+      "desc": { "en": "DNF package manager (RHEL/Rocky/Alma/Fedora)", "zhCN": "DNF 软件包管理器（RHEL/Rocky/Alma/Fedora）" },
+      "options": [{ "name": ["-y"], "desc": { "en": "Assume yes", "zhCN": "自动确认" } }],
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install a package", "zhCN": "安装软件包" } },
+        { "name": "remove", "desc": { "en": "Remove a package", "zhCN": "卸载软件包" } },
+        { "name": "upgrade", "desc": { "en": "Upgrade packages", "zhCN": "升级软件包" } },
+        { "name": "search", "desc": { "en": "Search packages", "zhCN": "搜索软件包" } },
+        { "name": "info", "desc": { "en": "Show package details", "zhCN": "显示软件包信息" } },
+        { "name": "autoremove", "desc": { "en": "Remove unneeded packages", "zhCN": "自动清理无用依赖" } }
+      ]
+    },
+    {
+      "name": "pacman",
+      "os": ["linux"],
+      "desc": { "en": "Arch Linux package manager utility", "zhCN": "Arch Linux 软件包管理器" },
+      "options": [
+        { "name": ["-Syu"], "desc": { "en": "Sync database and upgrade system", "zhCN": "同步软件库并全面更新系统" } },
+        { "name": ["-S"], "desc": { "en": "Install packages from sync database", "zhCN": "安装软件包" } },
+        { "name": ["-Rns"], "desc": { "en": "Remove package, dependencies and config", "zhCN": "卸载包及其孤立依赖和配置" } },
+        { "name": ["-Ss"], "desc": { "en": "Search sync database", "zhCN": "搜索软件包" } },
+        { "name": ["-Qs"], "desc": { "en": "Search installed packages", "zhCN": "搜索已安装软件包" } }
+      ]
+    },
+    {
+      "name": "apk",
+      "os": ["linux"],
+      "desc": { "en": "Alpine Linux package keeper", "zhCN": "Alpine Linux 软件包管理器" },
+      "subcommands": [
+        { "name": "update", "desc": { "en": "Update repository indexes", "zhCN": "更新索引" } },
+        { "name": "upgrade", "desc": { "en": "Upgrade installed packages", "zhCN": "升级已安装包" } },
+        { "name": "add", "desc": { "en": "Add packages", "zhCN": "安装软件包" }, "options": [{ "name": ["--no-cache"], "desc": { "en": "Do not cache index locally", "zhCN": "不保留本地缓存" } }] },
+        { "name": "del", "desc": { "en": "Delete packages", "zhCN": "卸载软件包" } }
+      ]
+    },
+    {
+      "name": "brew",
+      "os": ["macos"],
+      "desc": { "en": "Package manager for macOS", "zhCN": "macOS 的软件包管理器" },
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install a formula or cask", "zhCN": "安装软件包" } },
+        { "name": "uninstall", "desc": { "en": "Uninstall a formula or cask", "zhCN": "卸载软件包" } },
+        { "name": "update", "desc": { "en": "Fetch the newest version of Homebrew", "zhCN": "更新 Homebrew 与配方" } },
+        { "name": "upgrade", "desc": { "en": "Upgrade outdated casks and formulae", "zhCN": "升级已安装软件包" } },
+        { "name": "search", "desc": { "en": "Search formulae and casks", "zhCN": "搜索软件包" } },
+        { "name": "list", "desc": { "en": "List all installed formulae and casks", "zhCN": "列出已安装的软件包" } },
+        { "name": "services", "desc": { "en": "Manage background services", "zhCN": "管理后台服务" } }
+      ]
+    },
+    {
+      "name": "npm",
+      "desc": { "en": "Node.js package manager", "zhCN": "Node.js 软件包管理器" },
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install a package", "zhCN": "安装依赖包" }, "options": [{ "name": ["-D", "--save-dev"], "desc": { "en": "Save to devDependencies", "zhCN": "保存到开发依赖" } }, { "name": ["-g", "--global"], "desc": { "en": "Install globally", "zhCN": "全局安装" } }] },
+        { "name": "run", "desc": { "en": "Run arbitrary package scripts", "zhCN": "运行 package.json 中的脚本" }, "args": { "suggestions": ["dev", "build", "test", "lint", "start"] } },
+        { "name": "test", "desc": { "en": "Test a package", "zhCN": "运行测试" } },
+        { "name": "ci", "desc": { "en": "Clean install from lockfile", "zhCN": "根据锁文件干净安装依赖" } },
+        { "name": "uninstall", "desc": { "en": "Remove a package", "zhCN": "卸载依赖包" } },
+        { "name": "update", "desc": { "en": "Update packages", "zhCN": "更新依赖包" } },
+        { "name": "outdated", "desc": { "en": "Check for outdated packages", "zhCN": "检查可升级依赖" } }
+      ]
+    },
+    {
+      "name": "yarn",
+      "desc": { "en": "Manage packages and run scripts", "zhCN": "管理软件包并运行脚本" },
+      "subcommands": [
+        { "name": "add", "desc": { "en": "Add a package dependency", "zhCN": "添加依赖包" } },
+        { "name": "remove", "desc": { "en": "Remove a package dependency", "zhCN": "移除依赖包" } },
+        { "name": "install", "desc": { "en": "Install all dependencies", "zhCN": "安装所有依赖" } },
+        { "name": "dev", "desc": { "en": "Run dev script", "zhCN": "运行开发脚本" } },
+        { "name": "build", "desc": { "en": "Run build script", "zhCN": "运行构建脚本" } },
+        { "name": "test", "desc": { "en": "Run test script", "zhCN": "运行测试脚本" } }
+      ]
+    },
+    {
+      "name": "pnpm",
+      "desc": { "en": "Fast, disk space efficient package manager", "zhCN": "快速且节省磁盘空间的 Node 包管理器" },
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install all dependencies", "zhCN": "安装项目依赖" } },
+        { "name": "add", "desc": { "en": "Install a package", "zhCN": "添加依赖包" } },
+        { "name": "remove", "desc": { "en": "Remove a package", "zhCN": "移除依赖包" } },
+        { "name": "run", "desc": { "en": "Run a defined package script", "zhCN": "运行项目脚本" } },
+        { "name": "dev", "desc": { "en": "Run dev script", "zhCN": "启动开发服务" } },
+        { "name": "build", "desc": { "en": "Run build script", "zhCN": "构建项目" } }
+      ]
+    },
+    {
+      "name": "uv",
+      "desc": { "en": "An extremely fast Python package manager", "zhCN": "极速 Python 包与环境管理工具" },
+      "subcommands": [
+        { "name": "run", "desc": { "en": "Run a command or script", "zhCN": "在虚拟环境中运行命令" } },
+        { "name": "sync", "desc": { "en": "Update the project's environment", "zhCN": "同步项目依赖环境" } },
+        { "name": "add", "desc": { "en": "Add dependencies to the project", "zhCN": "添加项目依赖" } },
+        { "name": "pip", "desc": { "en": "Manage Python packages with a pip-compatible interface", "zhCN": "使用兼容 pip 的接口管理包" } },
+        { "name": "venv", "desc": { "en": "Create a virtual environment", "zhCN": "创建虚拟环境" } }
+      ]
+    },
+    {
+      "name": "go",
+      "desc": { "en": "Go is a tool for managing Go source code", "zhCN": "Go 语言源码与构建管理工具" },
+      "subcommands": [
+        { "name": "run", "desc": { "en": "Compile and run Go program", "zhCN": "编译并运行 Go 程序" }, "args": { "template": "filepaths" } },
+        { "name": "build", "desc": { "en": "Compile packages and dependencies", "zhCN": "编译包及依赖" } },
+        { "name": "test", "desc": { "en": "Test packages", "zhCN": "运行单元测试" } },
+        { "name": "mod", "desc": { "en": "Module maintenance", "zhCN": "模块依赖管理" }, "subcommands": [{ "name": "tidy", "desc": { "en": "Add missing and remove unused modules", "zhCN": "整理模块依赖" } }] },
+        { "name": "get", "desc": { "en": "Add dependencies to current module", "zhCN": "获取并添加依赖" } }
+      ]
+    },
+    {
+      "name": "cargo",
+      "desc": { "en": "Rust package manager", "zhCN": "Rust 软件包与构建管理器" },
+      "subcommands": [
+        { "name": "build", "desc": { "en": "Compile the current package", "zhCN": "编译当前项目" }, "options": [{ "name": ["--release"], "desc": { "en": "Build artifacts in release mode", "zhCN": "以发布模式编译" } }] },
+        { "name": "run", "desc": { "en": "Run a binary or example of the local package", "zhCN": "编译并运行当前项目" } },
+        { "name": "test", "desc": { "en": "Run the tests", "zhCN": "运行测试" } },
+        { "name": "check", "desc": { "en": "Analyze the current package without building", "zhCN": "快速检查代码错误" } },
+        { "name": "clippy", "desc": { "en": "Catch common mistakes and improve Rust code", "zhCN": "运行 Clippy 代码检查" } }
+      ]
+    },
+    {
+      "name": "tmux",
+      "desc": { "en": "A terminal multiplexer", "zhCN": "终端多路复用器" },
+      "subcommands": [
+        { "name": "new", "desc": { "en": "Create a new session", "zhCN": "新建会话" }, "options": [{ "name": ["-s"], "desc": { "en": "Session name", "zhCN": "指定会话名称" }, "args": { "isOptional": false } }] },
+        { "name": "attach", "desc": { "en": "Attach to an existing session", "zhCN": "接入已有会话" }, "options": [{ "name": ["-t"], "desc": { "en": "Target session", "zhCN": "指定目标会话" }, "args": { "isOptional": false } }] },
+        { "name": "ls", "desc": { "en": "List sessions", "zhCN": "列出所有会话" } },
+        { "name": "kill-session", "desc": { "en": "Destroy the given session", "zhCN": "销毁指定会话" }, "options": [{ "name": ["-t"], "desc": { "en": "Target session", "zhCN": "指定目标会话" }, "args": { "isOptional": false } }] }
+      ]
+    },
+    {
+      "name": "screen",
+      "desc": { "en": "Screen manager with VT100/ANSI terminal emulation", "zhCN": "多窗口终端管理器" },
+      "options": [
+        { "name": ["-ls"], "desc": { "en": "List running screen sessions", "zhCN": "列出运行中的会话" } },
+        { "name": ["-r"], "desc": { "en": "Reattach to a detached screen", "zhCN": "恢复已分离的会话" } },
+        { "name": ["-S"], "desc": { "en": "Name this session", "zhCN": "指定会话名称" } }
+      ]
+    },
+    {
+      "name": "ip",
+      "os": ["linux"],
+      "desc": { "en": "Show / manipulate routing, network devices, interfaces and tunnels", "zhCN": "查看与配置路由、网卡与网络地址" },
+      "subcommands": [
+        { "name": "addr", "desc": { "en": "Protocol address management", "zhCN": "管理网卡 IP 地址" } },
+        { "name": "route", "desc": { "en": "Routing table management", "zhCN": "查看与管理路由表" } },
+        { "name": "link", "desc": { "en": "Network device configuration", "zhCN": "管理网络接口状态" } },
+        { "name": "neigh", "desc": { "en": "Neighbour/ARP tables", "zhCN": "查看 ARP 邻居表" } }
+      ]
+    },
+    {
+      "name": "caddy",
+      "desc": { "en": "Powerful, enterprise-ready, open source web server", "zhCN": "现代开源 Web 服务器与反向代理" },
+      "subcommands": [
+        { "name": "run", "desc": { "en": "Starts the Caddy process", "zhCN": "启动 Caddy 服务" } },
+        { "name": "reload", "desc": { "en": "Changes the config of the running Caddy instance", "zhCN": "热重载 Caddy 配置" } },
+        { "name": "validate", "desc": { "en": "Tests whether a configuration file is valid", "zhCN": "校验配置文件" } },
+        { "name": "fmt", "desc": { "en": "Formats a Caddyfile", "zhCN": "格式化 Caddyfile" } }
+      ]
+    },
+    {
+      "name": "nginx",
+      "desc": { "en": "HTTP and reverse proxy server", "zhCN": "高性能 HTTP 与反向代理服务器" },
+      "options": [
+        { "name": ["-t"], "desc": { "en": "Test configuration file and exit", "zhCN": "测试配置文件语法是否正确" } },
+        { "name": ["-T"], "desc": { "en": "Test configuration and dump it", "zhCN": "测试并打印完整配置" } },
+        { "name": ["-s"], "desc": { "en": "Send signal to master process", "zhCN": "向主进程发送控制信号" }, "args": { "suggestions": ["reload", "reopen", "stop", "quit"] } }
+      ]
+    },
+    {
+      "name": "ufw",
+      "os": ["linux"],
+      "desc": { "en": "Program for managing a netfilter firewall", "zhCN": "Ubuntu/Debian 防火墙管理工具" },
+      "subcommands": [
+        { "name": "status", "desc": { "en": "Show status of firewall", "zhCN": "查看防火墙状态与规则" } },
+        { "name": "enable", "desc": { "en": "Reload firewall and enable on boot", "zhCN": "启用防火墙" } },
+        { "name": "disable", "desc": { "en": "Unload firewall and disable on boot", "zhCN": "禁用防火墙" } },
+        { "name": "allow", "desc": { "en": "Add allow rule", "zhCN": "添加放行规则" } },
+        { "name": "deny", "desc": { "en": "Add deny rule", "zhCN": "添加拒绝规则" } }
+      ]
+    },
+    {
+      "name": "iptables",
+      "os": ["linux"],
+      "desc": { "en": "Administration tool for IPv4 packet filtering and NAT", "zhCN": "Linux IPv4 防火墙规则管理工具" },
+      "options": [
+        { "name": ["-L", "--list"], "desc": { "en": "List all rules in selected chain", "zhCN": "列出规则链" } },
+        { "name": ["-n", "--numeric"], "desc": { "en": "Numeric output of addresses and ports", "zhCN": "以数字形式显示地址和端口" } },
+        { "name": ["-v", "--verbose"], "desc": { "en": "Verbose output", "zhCN": "显示详细信息" } }
+      ]
+    },
+    {
+      "name": "cd",
+      "desc": { "en": "Change the shell working directory", "zhCN": "更改 shell 工作目录" },
+      "args": { "template": "folders" }
+    },
+    {
+      "name": "ls",
+      "desc": { "en": "List directory contents", "zhCN": "列出目录内容" },
+      "options": [
+        { "name": ["-l"], "desc": { "en": "Use a long listing format", "zhCN": "以长格式显示详细信息" } },
+        { "name": ["-a", "--all"], "desc": { "en": "Do not ignore entries starting with .", "zhCN": "显示包括隐藏文件在内的所有条目" } },
+        { "name": ["-la"], "desc": { "en": "Long listing including hidden files", "zhCN": "长格式显示所有文件（含隐藏）" } },
+        { "name": ["-lh"], "desc": { "en": "Human-readable sizes", "zhCN": "以人类可读单位显示大小" } },
+        { "name": ["-h", "--human-readable"], "desc": { "en": "Print human readable sizes", "zhCN": "以可读单位打印文件大小" } },
+        { "name": ["-t"], "desc": { "en": "Sort by modification time, newest first", "zhCN": "按修改时间倒序排列" } },
+        { "name": ["-r", "--reverse"], "desc": { "en": "Reverse order while sorting", "zhCN": "反向排序" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "cat",
+      "desc": { "en": "Concatenate and print files", "zhCN": "连接并打印文件" },
+      "options": [{ "name": ["-n", "--number"], "desc": { "en": "Number all output lines", "zhCN": "显示行号" } }],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "grep",
+      "desc": { "en": "Matches patterns in input text. Supports simple patterns and regular expressions", "zhCN": "匹配输入文本中的模式，支持正则搜索" },
+      "options": [
+        { "name": ["-r", "--recursive"], "desc": { "en": "Search directories recursively", "zhCN": "递归搜索子目录" } },
+        { "name": ["-i", "--ignore-case"], "desc": { "en": "Ignore case distinctions", "zhCN": "忽略大小写" } },
+        { "name": ["-n", "--line-number"], "desc": { "en": "Prefix each line with line number", "zhCN": "显示匹配行号" } },
+        { "name": ["-E", "--extended-regexp"], "desc": { "en": "Interpret pattern as extended regex", "zhCN": "使用扩展正则表达式" } },
+        { "name": ["-v", "--invert-match"], "desc": { "en": "Select non-matching lines", "zhCN": "反向匹配（排除匹配行）" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "rg",
+      "desc": { "en": "Recursively searches current directory for lines matching a pattern", "zhCN": "高速递归搜索文本内容（ripgrep）" },
+      "options": [
+        { "name": ["-i", "--ignore-case"], "desc": { "en": "Case insensitive search", "zhCN": "忽略大小写" } },
+        { "name": ["-n", "--line-number"], "desc": { "en": "Show line numbers", "zhCN": "显示行号" } },
+        { "name": ["-l", "--files-with-matches"], "desc": { "en": "Only print paths with matches", "zhCN": "仅列出匹配的文件路径" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "find",
+      "desc": { "en": "Walk a file hierarchy", "zhCN": "遍历目录树查找文件" },
+      "options": [
+        { "name": ["-name"], "desc": { "en": "Base of file name matches shell pattern", "zhCN": "按文件名模式匹配" }, "args": { "isOptional": false } },
+        { "name": ["-iname"], "desc": { "en": "Case-insensitive filename match", "zhCN": "忽略大小写按文件名匹配" }, "args": { "isOptional": false } },
+        { "name": ["-type"], "desc": { "en": "File is of type", "zhCN": "按文件类型过滤" }, "args": { "suggestions": ["f", "d", "l"] } },
+        { "name": ["-maxdepth"], "desc": { "en": "Descend at most levels of directories", "zhCN": "最大搜索目录深度" }, "args": { "suggestions": ["1", "2", "3"] } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "ssh",
+      "desc": { "en": "Log into a remote machine", "zhCN": "通过 SSH 登录远程主机" },
+      "options": [
+        { "name": ["-p"], "desc": { "en": "Port to connect to on the remote host", "zhCN": "指定远程端口" }, "args": { "isOptional": false } },
+        { "name": ["-i"], "desc": { "en": "Identity file (private key)", "zhCN": "指定私钥文件" }, "args": { "template": "filepaths" } },
+        { "name": ["-L"], "desc": { "en": "Local port forwarding", "zhCN": "本地端口转发" }, "args": { "isOptional": false } },
+        { "name": ["-D"], "desc": { "en": "Dynamic SOCKS forwarding", "zhCN": "动态 SOCKS 转发" }, "args": { "isOptional": false } },
+        { "name": ["-v"], "desc": { "en": "Verbose debugging output", "zhCN": "输出详细调试日志" } }
+      ]
+    },
+    {
+      "name": "scp",
+      "desc": { "en": "Copies files or directories between hosts on a network", "zhCN": "在网络上的主机之间加密复制文件" },
+      "options": [
+        { "name": ["-r"], "desc": { "en": "Recursively copy entire directories", "zhCN": "递归复制目录" } },
+        { "name": ["-P"], "desc": { "en": "Port to connect to on remote host", "zhCN": "指定远程端口" }, "args": { "isOptional": false } },
+        { "name": ["-i"], "desc": { "en": "Identity file", "zhCN": "指定私钥文件" }, "args": { "template": "filepaths" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "rsync",
+      "desc": { "en": "Fast, versatile, remote (and local) file-copying tool", "zhCN": "通过差异算法高效同步文件" },
+      "options": [
+        { "name": ["-avz"], "desc": { "en": "Archive mode, verbose, compress", "zhCN": "归档、详细输出并压缩传输" } },
+        { "name": ["--progress"], "desc": { "en": "Show progress during transfer", "zhCN": "显示传输进度" } },
+        { "name": ["--delete"], "desc": { "en": "Delete extraneous files from dest dirs", "zhCN": "删除目标端多余文件" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "curl",
+      "desc": { "en": "Transfer a URL", "zhCN": "发送网络请求与传输 URL 数据" },
+      "options": [
+        { "name": ["-I", "--head"], "desc": { "en": "Fetch the headers only", "zhCN": "仅获取响应头" } },
+        { "name": ["-L", "--location"], "desc": { "en": "Follow redirects", "zhCN": "自动跟随重定向" } },
+        { "name": ["-X", "--request"], "desc": { "en": "Specify request command to use", "zhCN": "指定 HTTP 请求方法" }, "args": { "suggestions": ["GET", "POST", "PUT", "DELETE", "PATCH"] } },
+        { "name": ["-H", "--header"], "desc": { "en": "Pass custom header(s) to server", "zhCN": "添加自定义请求头" }, "args": { "isOptional": false } },
+        { "name": ["-d", "--data"], "desc": { "en": "HTTP POST data", "zhCN": "发送 POST 请求体数据" }, "args": { "isOptional": false } },
+        { "name": ["-o", "--output"], "desc": { "en": "Write output to file", "zhCN": "将输出写入文件" }, "args": { "template": "filepaths" } },
+        { "name": ["-O", "--remote-name"], "desc": { "en": "Write output to a local file named like remote", "zhCN": "以远程文件名保存到本地" } },
+        { "name": ["-s", "--silent"], "desc": { "en": "Silent mode", "zhCN": "静默模式（隐藏进度条）" } },
+        { "name": ["-v", "--verbose"], "desc": { "en": "Make the operation more talkative", "zhCN": "打印详细请求响应信息" } },
+        { "name": ["-k", "--insecure"], "desc": { "en": "Allow insecure server connections", "zhCN": "跳过 SSL 证书校验" } }
+      ]
+    },
+    {
+      "name": "wget",
+      "desc": { "en": "A non-interactive network retriever", "zhCN": "非交互式网络下载工具" },
+      "options": [
+        { "name": ["-O"], "desc": { "en": "Write documents to FILE", "zhCN": "保存为指定文件名" }, "args": { "template": "filepaths" } },
+        { "name": ["-c", "--continue"], "desc": { "en": "Resume getting a partially-downloaded file", "zhCN": "断点续传" } },
+        { "name": ["-q", "--quiet"], "desc": { "en": "Turn off output", "zhCN": "静默下载" } }
+      ]
+    },
+    {
+      "name": "tar",
+      "desc": { "en": "Manipulating archive files", "zhCN": "打包与解压缩归档文件" },
+      "options": [
+        { "name": ["-zxvf"], "desc": { "en": "Extract gzip-compressed tar archive verbosely", "zhCN": "解压 .tar.gz 归档文件" } },
+        { "name": ["-zcvf"], "desc": { "en": "Create gzip-compressed tar archive verbosely", "zhCN": "打包并压缩为 .tar.gz" } },
+        { "name": ["-xvf"], "desc": { "en": "Extract tar archive verbosely", "zhCN": "解压 tar 归档文件" } },
+        { "name": ["-C"], "desc": { "en": "Change to directory before performing operations", "zhCN": "指定解压目标目录" }, "args": { "template": "folders" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "zip",
+      "desc": { "en": "Package and compress (archive) files into zip file", "zhCN": "打包并压缩为 zip 文件" },
+      "options": [{ "name": ["-r"], "desc": { "en": "Travel the directory structure recursively", "zhCN": "递归压缩目录" } }],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "unzip",
+      "desc": { "en": "Extract compressed files in a ZIP archive", "zhCN": "解压 ZIP 压缩包中的文件" },
+      "options": [
+        { "name": ["-d"], "desc": { "en": "An optional directory to which to extract files", "zhCN": "指定解压目标目录" }, "args": { "template": "folders" } },
+        { "name": ["-l"], "desc": { "en": "List archive files", "zhCN": "列出压缩包内容" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "make",
+      "desc": { "en": "GNU make utility to maintain groups of programs", "zhCN": "自动化构建工具 make" },
+      "options": [
+        { "name": ["-j"], "desc": { "en": "Allow N jobs at once", "zhCN": "并行编译任务数" } },
+        { "name": ["-f"], "desc": { "en": "Use FILE as a makefile", "zhCN": "指定 Makefile 路径" }, "args": { "template": "filepaths" } }
+      ],
+      "args": { "suggestions": ["all", "clean", "install", "test", "build"] }
+    },
+    {
+      "name": "python",
+      "desc": { "en": "Python language interpreter", "zhCN": "Python 解释器" },
+      "options": [
+        { "name": ["-m"], "desc": { "en": "Run library module as a script", "zhCN": "以脚本方式运行模块" }, "args": { "suggestions": ["venv", "http.server", "pip", "pytest"] } },
+        { "name": ["-c"], "desc": { "en": "Program passed in as string", "zhCN": "直接执行一行代码" } },
+        { "name": ["--version"], "desc": { "en": "Print Python version", "zhCN": "显示 Python 版本" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "python3",
+      "desc": { "en": "Python 3 language interpreter", "zhCN": "Python 3 解释器" },
+      "options": [
+        { "name": ["-m"], "desc": { "en": "Run library module as a script", "zhCN": "以脚本方式运行模块" }, "args": { "suggestions": ["venv", "http.server", "pip", "pytest"] } },
+        { "name": ["-c"], "desc": { "en": "Program passed in as string", "zhCN": "直接执行一行代码" } },
+        { "name": ["--version"], "desc": { "en": "Print Python version", "zhCN": "显示 Python 版本" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    {
+      "name": "pip",
+      "desc": { "en": "Python package installer", "zhCN": "Python 软件包安装器" },
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install packages", "zhCN": "安装软件包" }, "options": [{ "name": ["-r"], "desc": { "en": "Install from requirements file", "zhCN": "从依赖文件安装" }, "args": { "template": "filepaths" } }, { "name": ["-U", "--upgrade"], "desc": { "en": "Upgrade packages", "zhCN": "升级软件包" } }] },
+        { "name": "uninstall", "desc": { "en": "Uninstall packages", "zhCN": "卸载软件包" } },
+        { "name": "list", "desc": { "en": "List installed packages", "zhCN": "列出已安装包" } },
+        { "name": "freeze", "desc": { "en": "Output installed packages in requirements format", "zhCN": "导出当前环境依赖列表" } }
+      ]
+    },
+    {
+      "name": "pip3",
+      "desc": { "en": "Python 3 package installer", "zhCN": "Python 3 软件包安装器" },
+      "subcommands": [
+        { "name": "install", "desc": { "en": "Install packages", "zhCN": "安装软件包" }, "options": [{ "name": ["-r"], "desc": { "en": "Install from requirements file", "zhCN": "从依赖文件安装" }, "args": { "template": "filepaths" } }, { "name": ["-U", "--upgrade"], "desc": { "en": "Upgrade packages", "zhCN": "升级软件包" } }] },
+        { "name": "uninstall", "desc": { "en": "Uninstall packages", "zhCN": "卸载软件包" } },
+        { "name": "list", "desc": { "en": "List installed packages", "zhCN": "列出已安装包" } }
+      ]
+    },
+    {
+      "name": "node",
+      "desc": { "en": "Server-side JavaScript runtime", "zhCN": "Node.js JavaScript 运行时" },
+      "options": [
+        { "name": ["-v", "--version"], "desc": { "en": "Print Node.js version", "zhCN": "显示版本号" } },
+        { "name": ["-e", "--eval"], "desc": { "en": "Evaluate script", "zhCN": "直接执行表达式" } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    { "name": "vim", "desc": { "en": "Vi IMproved, a programmer's text editor", "zhCN": "Vi IMproved，程序员的文本编辑器" }, "args": { "template": "filepaths" } },
+    { "name": "nvim", "desc": { "en": "Hyperextensible Vim-based text editor", "zhCN": "Neovim 文本编辑器" }, "args": { "template": "filepaths" } },
+    { "name": "nano", "desc": { "en": "Small, friendly text editor", "zhCN": "简单易用的终端文本编辑器" }, "args": { "template": "filepaths" } },
+    { "name": "less", "desc": { "en": "Opposite of more (file pager)", "zhCN": "分页查看文件内容" }, "options": [{ "name": ["-N"], "desc": { "en": "Show line numbers", "zhCN": "显示行号" } }, { "name": ["-R"], "desc": { "en": "Interpret ANSI color sequences", "zhCN": "解析 ANSI 颜色转义" } }], "args": { "template": "filepaths" } },
+    { "name": "more", "desc": { "en": "File perusal filter for crt viewing", "zhCN": "分页显示文件内容" }, "args": { "template": "filepaths" } },
+    { "name": "head", "desc": { "en": "Output the first part of files", "zhCN": "输出文件的开头部分" }, "options": [{ "name": ["-n"], "desc": { "en": "Print the first K lines", "zhCN": "显示前 N 行" }, "args": { "suggestions": ["10", "20", "50", "100"] } }], "args": { "template": "filepaths" } },
+    {
+      "name": "tail",
+      "desc": { "en": "Display the last part of a file", "zhCN": "显示文件的末尾部分" },
+      "options": [
+        { "name": ["-f"], "desc": { "en": "Output appended data as the file grows", "zhCN": "实时追踪文件新增内容" } },
+        { "name": ["-n"], "desc": { "en": "Output the last K lines", "zhCN": "显示最后 N 行" }, "args": { "suggestions": ["50", "100", "200", "500"] } }
+      ],
+      "args": { "template": "filepaths" }
+    },
+    { "name": "sort", "desc": { "en": "Sort or merge records (lines) of text and binary files", "zhCN": "对文本行进行排序或合并" }, "options": [{ "name": ["-r"], "desc": { "en": "Reverse sort", "zhCN": "降序排列" } }, { "name": ["-n"], "desc": { "en": "Compare according to string numerical value", "zhCN": "按数值大小排序" } }, { "name": ["-u"], "desc": { "en": "Output only unique lines", "zhCN": "排序并去重" } }], "args": { "template": "filepaths" } },
+    { "name": "awk", "desc": { "en": "Pattern scanning and text processing language", "zhCN": "模式扫描和文本处理语言" }, "options": [{ "name": ["-F"], "desc": { "en": "Field separator", "zhCN": "指定字段分隔符" } }], "args": { "template": "filepaths" } },
+    { "name": "sed", "desc": { "en": "Stream editor", "zhCN": "流式文本编辑器" }, "options": [{ "name": ["-i"], "desc": { "en": "Edit files in place", "zhCN": "直接原地修改文件" } }, { "name": ["-n"], "desc": { "en": "Suppress automatic printing", "zhCN": "仅输出显式打印的行" } }], "args": { "template": "filepaths" } },
+    { "name": "chmod", "desc": { "en": "Change file modes or Access Control Lists", "zhCN": "更改文件权限模式" }, "options": [{ "name": ["-R"], "desc": { "en": "Change files and directories recursively", "zhCN": "递归修改权限" } }], "args": { "template": "filepaths" } },
+    { "name": "chown", "desc": { "en": "Change the user and/or group ownership of a file", "zhCN": "更改文件所有者或所属组" }, "options": [{ "name": ["-R"], "desc": { "en": "Operate on files and directories recursively", "zhCN": "递归修改属主" } }], "args": { "template": "filepaths" } },
+    { "name": "cp", "desc": { "en": "Copy files and directories", "zhCN": "复制文件或目录" }, "options": [{ "name": ["-r", "-R"], "desc": { "en": "Copy directories recursively", "zhCN": "递归复制目录" } }, { "name": ["-f"], "desc": { "en": "Force overwrite", "zhCN": "强制覆盖目标" } }, { "name": ["-p"], "desc": { "en": "Preserve file attributes", "zhCN": "保留文件属性" } }], "args": { "template": "filepaths" } },
+    { "name": "mv", "desc": { "en": "Move (rename) files", "zhCN": "移动或重命名文件与目录" }, "options": [{ "name": ["-f"], "desc": { "en": "Do not prompt before overwriting", "zhCN": "强制覆盖不提示" } }], "args": { "template": "filepaths" } },
+    { "name": "rm", "desc": { "en": "Remove directory entries", "zhCN": "删除文件或目录" }, "options": [{ "name": ["-r", "-R"], "desc": { "en": "Remove directories and their contents recursively", "zhCN": "递归删除目录及内容" } }, { "name": ["-f"], "desc": { "en": "Ignore nonexistent files, never prompt", "zhCN": "强制删除不提示" } }, { "name": ["-rf"], "desc": { "en": "Recursively and forcibly remove", "zhCN": "递归强制删除" } }], "args": { "template": "filepaths" } },
+    { "name": "mkdir", "desc": { "en": "Make directories", "zhCN": "创建新目录" }, "options": [{ "name": ["-p", "--parents"], "desc": { "en": "Make parent directories as needed", "zhCN": "自动创建所需的父目录" } }], "args": { "template": "folders" } },
+    { "name": "rmdir", "desc": { "en": "Remove empty directories", "zhCN": "删除空目录" }, "args": { "template": "folders" } },
+    { "name": "touch", "desc": { "en": "Change file access and modification times", "zhCN": "创建空文件或更新时间戳" }, "args": { "template": "filepaths" } },
+    { "name": "ln", "desc": { "en": "Make links between files", "zhCN": "创建硬链接或符号链接" }, "options": [{ "name": ["-s"], "desc": { "en": "Make symbolic links instead of hard links", "zhCN": "创建软链接（符号链接）" } }, { "name": ["-sf"], "desc": { "en": "Create symbolic link and overwrite existing", "zhCN": "强制创建并覆盖软链接" } }], "args": { "template": "filepaths" } },
+    { "name": "stat", "desc": { "en": "Display file status", "zhCN": "显示文件或文件系统状态" }, "args": { "template": "filepaths" } },
+    { "name": "wc", "desc": { "en": "Word, line, character, and byte count", "zhCN": "统计行数、单词数与字节数" }, "options": [{ "name": ["-l"], "desc": { "en": "Print newline counts", "zhCN": "仅统计行数" } }, { "name": ["-w"], "desc": { "en": "Print word counts", "zhCN": "仅统计单词数" } }], "args": { "template": "filepaths" } },
+    { "name": "cut", "desc": { "en": "Cut out selected portions of each line of a file", "zhCN": "截取每行文本的指定列" }, "options": [{ "name": ["-d"], "desc": { "en": "Use DELIM instead of TAB", "zhCN": "指定分隔符" } }, { "name": ["-f"], "desc": { "en": "Select only these fields", "zhCN": "指定提取的字段序号" } }], "args": { "template": "filepaths" } },
+    { "name": "uniq", "desc": { "en": "Report or omit repeated line", "zhCN": "报告或去除相邻重复行" }, "options": [{ "name": ["-c"], "desc": { "en": "Prefix lines by the number of occurrences", "zhCN": "统计每行重复次数" } }], "args": { "template": "filepaths" } },
+    { "name": "tee", "desc": { "en": "Duplicate standard input", "zhCN": "从标准输入读取并同时写入标准输出和文件" }, "options": [{ "name": ["-a"], "desc": { "en": "Append to the given files", "zhCN": "追加写入文件" } }], "args": { "template": "filepaths" } },
+    { "name": "xargs", "desc": { "en": "Execute a command with whitespace-delimited strings (from stdin) as arguments", "zhCN": "将标准输入转换为命令参数执行" } },
+    { "name": "echo", "desc": { "en": "Write arguments to the standard output", "zhCN": "向标准输出打印文本" } },
+    { "name": "which", "desc": { "en": "Locate a program in the user's PATH", "zhCN": "查找命令在 PATH 中的路径" } },
+    { "name": "pwd", "desc": { "en": "Print name of current/working directory", "zhCN": "打印当前工作目录路径" } },
+    { "name": "clear", "desc": { "en": "Clear the terminal screen", "zhCN": "清空终端屏幕" } },
+    { "name": "su", "desc": { "en": "Run a command with substitute user and group ID", "zhCN": "切换用户身份" } },
+    { "name": "sudo", "desc": { "en": "Execute a command as the superuser or another user", "zhCN": "以超级用户或其他用户身份执行命令" }, "options": [{ "name": ["-i"], "desc": { "en": "Simulate initial login", "zhCN": "以目标用户登录 shell 运行" } }, { "name": ["-s"], "desc": { "en": "Run shell", "zhCN": "启动目标用户的 shell" } }, { "name": ["-u"], "desc": { "en": "Run command as specified user", "zhCN": "指定运行用户" }, "args": { "isOptional": false } }] },
+    { "name": "crontab", "desc": { "en": "Maintain crontab file for individual users", "zhCN": "维护定时任务表" }, "options": [{ "name": ["-l"], "desc": { "en": "Display current crontab", "zhCN": "列出当前定时任务" } }, { "name": ["-e"], "desc": { "en": "Edit current crontab", "zhCN": "编辑当前定时任务" } }] },
+    { "name": "env", "desc": { "en": "Set environment and execute command, or print environment", "zhCN": "显示或临时设置环境变量" } },
+    { "name": "uname", "desc": { "en": "Print operating system name", "zhCN": "显示系统内核与主机信息" }, "options": [{ "name": ["-a"], "desc": { "en": "Print all information", "zhCN": "打印所有系统信息" } }] },
+    { "name": "base64", "desc": { "en": "Encode and decode using Base64 representation", "zhCN": "使用 Base64 编码与解码" }, "options": [{ "name": ["-d", "--decode"], "desc": { "en": "Decode data", "zhCN": "解码 Base64 数据" } }], "args": { "template": "filepaths" } },
+    { "name": "date", "desc": { "en": "Display or set date and time", "zhCN": "显示或设置系统日期时间" } },
+    { "name": "id", "desc": { "en": "Print real and effective user and group IDs", "zhCN": "显示用户和所属组 ID" } },
+    { "name": "dig", "desc": { "en": "Domain Information Groper", "zhCN": "DNS 域名解析查询工具" } },
+    { "name": "dd", "desc": { "en": "Convert and copy a file", "zhCN": "按块转换并复制文件或磁盘" } },
+    { "name": "htop", "desc": { "en": "Improved top (interactive process viewer)", "zhCN": "交互式进程与资源监控工具" } },
+    { "name": "top", "desc": { "en": "Display Linux tasks", "zhCN": "实时显示系统进程与负载" } },
+    { "name": "ps", "desc": { "en": "Report a snapshot of the current processes", "zhCN": "显示当前进程快照" }, "options": [{ "name": ["aux", "-ef"], "desc": { "en": "Show all running processes", "zhCN": "列出所有进程详情" } }] },
+    { "name": "kill", "desc": { "en": "Send a signal to a process", "zhCN": "向进程发送信号（默认终止）" }, "options": [{ "name": ["-9"], "desc": { "en": "Send SIGKILL (force terminate)", "zhCN": "发送 SIGKILL 强制终止" } }, { "name": ["-15"], "desc": { "en": "Send SIGTERM (graceful terminate)", "zhCN": "发送 SIGTERM 优雅退出" } }] },
+    { "name": "df", "desc": { "en": "Display free disk space", "zhCN": "显示磁盘挂载点可用空间" }, "options": [{ "name": ["-h"], "desc": { "en": "Human-readable sizes", "zhCN": "以易读单位（GB/MB）显示" } }] },
+    { "name": "du", "desc": { "en": "Display disk usage statistics", "zhCN": "统计文件或目录磁盘占用" }, "options": [{ "name": ["-sh"], "desc": { "en": "Summarize total in human-readable format", "zhCN": "汇总总大小并易读显示" } }, { "name": ["--max-depth=1"], "desc": { "en": "Limit summary depth to 1 level", "zhCN": "仅统计一级子目录大小" } }], "args": { "template": "filepaths" } },
+    { "name": "free", "os": ["linux"], "desc": { "en": "Display amount of free and used memory", "zhCN": "查看系统内存与 Swap 使用情况" }, "options": [{ "name": ["-h"], "desc": { "en": "Show human-readable output", "zhCN": "以易读单位显示" } }] },
+    { "name": "ss", "os": ["linux"], "desc": { "en": "Utility to investigate sockets", "zhCN": "查看网络连接与监听端口（替代 netstat）" }, "options": [{ "name": ["-tulpn"], "desc": { "en": "Show listening TCP/UDP sockets with processes", "zhCN": "显示监听中的 TCP/UDP 端口及进程" } }, { "name": ["-antp"], "desc": { "en": "Show all TCP connections with numeric ports", "zhCN": "显示所有 TCP 连接" } }] },
+    { "name": "netstat", "desc": { "en": "Print network connections, routing tables, interface statistics", "zhCN": "查看网络连接与端口状态" }, "options": [{ "name": ["-tulpn"], "desc": { "en": "Show listening ports and processes", "zhCN": "显示监听端口与对应进程" } }] },
+    { "name": "ping", "desc": { "en": "Send ICMP ECHO_REQUEST to network hosts", "zhCN": "测试目标主机网络连通性与延迟" }, "options": [{ "name": ["-c"], "desc": { "en": "Stop after sending count packets", "zhCN": "指定发送探测包次数" }, "args": { "suggestions": ["4", "10"] } }] },
+    { "name": "psql", "desc": { "en": "PostgreSQL interactive terminal", "zhCN": "PostgreSQL 命令行客户端" } },
+    { "name": "mysql", "desc": { "en": "MySQL command-line client", "zhCN": "MySQL / MariaDB 命令行客户端" } },
+    { "name": "redis-cli", "desc": { "en": "Redis command line interface", "zhCN": "Redis 命令行客户端" } },
+    { "name": "basename", "desc": { "en": "Return filename portion of pathname", "zhCN": "返回路径名的文件名部分" }, "args": { "template": "filepaths" } },
+    { "name": "dirname", "desc": { "en": "Return directory portion of pathname", "zhCN": "返回路径名的目录部分" }, "args": { "template": "filepaths" } },
+    { "name": "readlink", "desc": { "en": "Print resolved symbolic links or canonical file names", "zhCN": "解析符号链接目标路径" }, "options": [{ "name": ["-f"], "desc": { "en": "Canonicalize by following every symlink", "zhCN": "递归解析为绝对规范路径" } }], "args": { "template": "filepaths" } },
+    { "name": "paste", "desc": { "en": "Merge lines of files", "zhCN": "按列合并多个文件行" }, "args": { "template": "filepaths" } },
+    { "name": "split", "desc": { "en": "Split a file into pieces", "zhCN": "将文件拆分为多个片段" }, "args": { "template": "filepaths" } },
+    { "name": "seq", "desc": { "en": "Print sequences of numbers", "zhCN": "打印数字序列" } },
+    { "name": "join", "desc": { "en": "Join lines of two files on a common field", "zhCN": "按公共字段合并两个文件的行" }, "args": { "template": "filepaths" } }
+  ]
+}

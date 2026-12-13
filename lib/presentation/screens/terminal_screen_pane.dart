@@ -3,12 +3,14 @@ part of 'terminal_screen.dart';
 class _ConnectionStatusPane extends StatelessWidget {
   const _ConnectionStatusPane({
     required this.pending,
+    this.compact = false,
     this.onReturn,
     this.onClose,
     this.onCancel,
   });
 
   final PendingTerminalConnection pending;
+  final bool compact;
   final VoidCallback? onReturn;
   final VoidCallback? onClose;
   final VoidCallback? onCancel;
@@ -21,25 +23,43 @@ class _ConnectionStatusPane extends StatelessWidget {
       color: scheme.surface,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(compact ? 8 : 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: Card(
               key: const ValueKey('terminal-connection-status-dialog'),
-              elevation: 12,
+              elevation: compact ? 6 : 12,
               margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(compact ? 12 : 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    HostSystemIcon(host: pending.host, size: 50),
-                    const SizedBox(height: 12),
-                    LText(
-                      pending.host.label,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                    if (compact)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          HostSystemIcon(host: pending.host, size: 24),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: LText(
+                              pending.host.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      HostSystemIcon(host: pending.host, size: 50),
+                      const SizedBox(height: 12),
+                      LText(
+                        pending.host.label,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     LText(
                       '${pending.host.protocol.name.toUpperCase()}  '
@@ -50,28 +70,31 @@ class _ConnectionStatusPane extends StatelessWidget {
                             color: scheme.onSurfaceVariant,
                           ),
                     ),
-                    const SizedBox(height: 20),
+                    SizedBox(height: compact ? 10 : 20),
                     if (failed)
                       Icon(
                         Icons.error_outline,
-                        size: 38,
+                        size: compact ? 28 : 38,
                         color: scheme.error,
                       )
                     else ...[
                       const LinearProgressIndicator(),
-                      const SizedBox(height: 18),
+                      SizedBox(height: compact ? 10 : 18),
                     ],
                     LText(
                       failed ? '安全连接建立失败' : '正在建立安全连接…',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: failed ? scheme.error : null,
-                          ),
+                      style: (compact
+                              ? Theme.of(context).textTheme.titleSmall
+                              : Theme.of(context).textTheme.titleMedium)
+                          ?.copyWith(
+                        color: failed ? scheme.error : null,
+                      ),
                     ),
                     if (failed) ...[
-                      const SizedBox(height: 8),
+                      SizedBox(height: compact ? 4 : 8),
                       LText(
                         '${pending.error ?? '未知错误'}',
-                        maxLines: 5,
+                        maxLines: compact ? 3 : 5,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -82,7 +105,7 @@ class _ConnectionStatusPane extends StatelessWidget {
                     if (onReturn != null ||
                         onClose != null ||
                         onCancel != null) ...[
-                      const SizedBox(height: 18),
+                      SizedBox(height: compact ? 10 : 18),
                       Wrap(
                         alignment: WrapAlignment.center,
                         spacing: 8,
@@ -200,6 +223,38 @@ class _TerminalKeyboardBridge {
   }
 }
 
+class _TerminalAutocompleteBridge {
+  Object? _owner;
+  TerminalAutocompleteController? _controller;
+
+  void attach(Object owner, TerminalAutocompleteController? controller) {
+    _owner = owner;
+    _controller = controller;
+  }
+
+  void detach(Object owner) {
+    if (!identical(_owner, owner)) return;
+    _owner = null;
+    _controller = null;
+  }
+
+  bool tryHandleQuickKey(String sequence) {
+    final controller = _controller;
+    if (controller == null) return false;
+    final action = switch (sequence) {
+      '\x1b[A' => AutocompleteKeyAction.arrowUp,
+      '\x1b[B' => AutocompleteKeyAction.arrowDown,
+      '\x1b[C' => AutocompleteKeyAction.arrowRight,
+      '\x1b[D' => AutocompleteKeyAction.arrowLeft,
+      '\x1b' => AutocompleteKeyAction.escape,
+      '\t' => AutocompleteKeyAction.tab,
+      _ => null,
+    };
+    if (action == null) return false;
+    return controller.handleKeyAction(action);
+  }
+}
+
 class _TerminalPane extends StatefulWidget {
   const _TerminalPane({
     super.key,
@@ -212,6 +267,10 @@ class _TerminalPane extends StatefulWidget {
     this.imeSuggestions = false,
     this.autoResize = true,
     this.keyboard,
+    this.autocompleteBridge,
+    this.autocompleteSettings = const AutocompleteSettingsData(),
+    this.historyStore,
+    this.snippets = const [],
     this.onActivate,
     this.hasTopRightOverlay = false,
   });
@@ -232,6 +291,10 @@ class _TerminalPane extends StatefulWidget {
 
   /// Set only on the pane that receives toolbar keyboard requests.
   final _TerminalKeyboardBridge? keyboard;
+  final _TerminalAutocompleteBridge? autocompleteBridge;
+  final AutocompleteSettingsData autocompleteSettings;
+  final CommandHistoryStore? historyStore;
+  final List<CommandSnippet> snippets;
 
   /// Called when the user interacts with or focuses this pane.
   final VoidCallback? onActivate;
@@ -258,6 +321,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   Offset? _copyHoldOrigin;
   bool _copySnapshotOpen = false;
   late bool _alternateScreen;
+  TerminalAutocompleteController? _autocompleteController;
 
   @override
   void initState() {
@@ -266,9 +330,22 @@ class _TerminalPaneState extends State<_TerminalPane> {
     widget.session.terminal.addListener(_onTerminalChanged);
     _focusNode.addListener(_onFocusChanged);
     widget.keyboard?.attach(this, _showKeyboard, focused: _focusNode.hasFocus);
+    _initAutocompleteController();
     if (widget.pictureInPicture) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _sendPipUpdate());
     }
+  }
+
+  void _initAutocompleteController() {
+    final store = widget.historyStore;
+    if (store == null || widget.pictureInPicture) return;
+    _autocompleteController = TerminalAutocompleteController(
+      session: widget.session,
+      historyStore: store,
+      settings: widget.autocompleteSettings,
+      snippets: widget.snippets,
+    );
+    widget.autocompleteBridge?.attach(this, _autocompleteController);
   }
 
   @override
@@ -285,12 +362,23 @@ class _TerminalPaneState extends State<_TerminalPane> {
       widget.keyboard
           ?.attach(this, _showKeyboard, focused: _focusNode.hasFocus);
     }
+    if (!identical(oldWidget.autocompleteBridge, widget.autocompleteBridge)) {
+      oldWidget.autocompleteBridge?.detach(this);
+      widget.autocompleteBridge?.attach(this, _autocompleteController);
+    }
     if (oldWidget.session.id != widget.session.id ||
         oldWidget.session.terminal != widget.session.terminal) {
       oldWidget.session.terminal.removeListener(_onTerminalChanged);
       widget.session.terminal.addListener(_onTerminalChanged);
       _alternateScreen = widget.session.terminal.isUsingAltBuffer;
       _controller.clearSelection();
+      _autocompleteController?.updateSession(widget.session);
+    }
+    if (oldWidget.autocompleteSettings != widget.autocompleteSettings) {
+      _autocompleteController?.updateSettings(widget.autocompleteSettings);
+    }
+    if (!identical(oldWidget.snippets, widget.snippets)) {
+      _autocompleteController?.updateSnippets(widget.snippets);
     }
     if (!oldWidget.pictureInPicture && widget.pictureInPicture) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _sendPipUpdate());
@@ -304,6 +392,8 @@ class _TerminalPaneState extends State<_TerminalPane> {
   void dispose() {
     widget.session.terminal.removeListener(_onTerminalChanged);
     widget.keyboard?.detach(this);
+    widget.autocompleteBridge?.detach(this);
+    _autocompleteController?.dispose();
     _pictureInPictureUpdateTimer?.cancel();
     _copyHoldTimer?.cancel();
     _controller.dispose();
@@ -345,8 +435,10 @@ class _TerminalPaneState extends State<_TerminalPane> {
     final alternate = widget.session.terminal.isUsingAltBuffer;
     if (alternate != _alternateScreen) {
       _copyHoldTimer?.cancel();
+      if (alternate) _autocompleteController?.clearState();
       setState(() => _alternateScreen = alternate);
     }
+    _autocompleteController?.onTerminalChanged();
     if (_controller.selection != null &&
         _controller.selectionFor(widget.session.terminal.buffer) == null) {
       _controller.clearSelection();
@@ -415,7 +507,11 @@ class _TerminalPaneState extends State<_TerminalPane> {
     return ColoredBox(
       color: paneBackground,
       child: AnimatedBuilder(
-        animation: Listenable.merge([_controller, _scrollController]),
+        animation: Listenable.merge([
+          _controller,
+          _scrollController,
+          if (_autocompleteController != null) _autocompleteController!,
+        ]),
         child: _terminalContent(terminalTheme),
         builder: (context, terminalContent) {
           final selection = _controller
@@ -427,12 +523,49 @@ class _TerminalPaneState extends State<_TerminalPane> {
           final endHandle = selection == null
               ? null
               : _selectionHandlePosition(selection.end);
+          final acController = _autocompleteController;
+          final acState = acController?.state ?? AutocompleteState.empty;
+          final cursorGeo = (!widget.pictureInPicture &&
+                  !_alternateScreen &&
+                  (acState.hasGhostText ||
+                      (acState.popupVisible && acState.suggestions.isNotEmpty)))
+              ? _cursorGeometry()
+              : null;
           return Stack(
             key: _terminalStackKey,
             fit: StackFit.expand,
             clipBehavior: Clip.none,
             children: [
               terminalContent!,
+              if (cursorGeo != null && acState.hasGhostText)
+                TerminalGhostText(
+                  ghostText: acState.ghostText,
+                  cursorAnchor: Offset(
+                    cursorGeo.rect.left +
+                        acState.ghostCursorAdvanceCells * cursorGeo.cellWidth,
+                    cursorGeo.rect.top,
+                  ),
+                  containerSize: cursorGeo.containerSize,
+                  fontSize: widget.fontSize,
+                  onAccept: acController?.acceptGhostText,
+                ),
+              if (cursorGeo != null &&
+                  acState.popupVisible &&
+                  acState.suggestions.isNotEmpty &&
+                  acController != null)
+                TerminalAutocompletePopup(
+                  suggestions: acState.suggestions,
+                  selectedIndex: acState.selectedIndex,
+                  anchorRect: cursorGeo.rect,
+                  containerSize: cursorGeo.containerSize,
+                  subDirPanels: acState.subDirPanels,
+                  subDirFocusLevel: acState.subDirFocusLevel,
+                  onSelect: acController.selectSuggestion,
+                  onExpandDirectory: acController.expandDirectoryForTouch,
+                  onSelectSubDirEntry: acController.selectSubDirEntry,
+                  onExpandSubDirEntry: acController.expandSubDirEntryForTouch,
+                  onStepBackSubDir: acController.stepBackSubDir,
+                ),
               if (!widget.pictureInPicture && startHandle != null)
                 _TerminalSelectionHandle(
                   key: const ValueKey('terminal-selection-handle-start'),
@@ -475,6 +608,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   Widget _terminalContent(TerminalTheme theme) => Listener(
         onPointerDown: (event) {
           widget.onActivate?.call();
+          _autocompleteController?.closePopup();
           _gateKeyboardForTap();
           final mouse = event.kind == PointerDeviceKind.mouse;
           // Switching input devices changes policy; repeated finger gestures do not.
@@ -532,6 +666,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
               deleteDetection: true,
               focusNode: _focusNode,
               autofocus: !widget.pictureInPicture && widget.tapToKeyboard,
+              onKeyEvent: _handleAutocompleteKeyEvent,
               padding: const EdgeInsets.all(8),
               textStyle: TerminalStyle(
                   fontSize: widget.fontSize, fontFamily: 'monospace'),
@@ -539,6 +674,54 @@ class _TerminalPaneState extends State<_TerminalPane> {
           ),
         ),
       );
+
+  KeyEventResult _handleAutocompleteKeyEvent(FocusNode _, KeyEvent event) {
+    final controller = _autocompleteController;
+    if (controller == null) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final hardware = HardwareKeyboard.instance;
+    final action = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => AutocompleteKeyAction.arrowUp,
+      LogicalKeyboardKey.arrowDown => AutocompleteKeyAction.arrowDown,
+      LogicalKeyboardKey.arrowLeft => AutocompleteKeyAction.arrowLeft,
+      LogicalKeyboardKey.arrowRight =>
+        (hardware.isControlPressed || hardware.isAltPressed)
+            ? AutocompleteKeyAction.ctrlOrAltArrowRight
+            : AutocompleteKeyAction.arrowRight,
+      LogicalKeyboardKey.enter ||
+      LogicalKeyboardKey.numpadEnter =>
+        AutocompleteKeyAction.enter,
+      LogicalKeyboardKey.tab => AutocompleteKeyAction.tab,
+      LogicalKeyboardKey.escape => AutocompleteKeyAction.escape,
+      _ => null,
+    };
+    if (action == null) return KeyEventResult.ignored;
+    return controller.handleKeyAction(action)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  ({Rect rect, Size containerSize, double cellWidth})? _cursorGeometry() {
+    final terminalView = _terminalViewKey.currentState;
+    final stackContext = _terminalStackKey.currentContext;
+    if (terminalView == null || stackContext == null) return null;
+    final stackBox = stackContext.findRenderObject();
+    if (stackBox is! RenderBox || !stackBox.hasSize) return null;
+    final renderTerminal = terminalView.renderTerminal;
+    if (!renderTerminal.attached || !renderTerminal.hasSize) return null;
+    final buffer = widget.session.terminal.buffer;
+    final offset = CellOffset(buffer.cursorX, buffer.absoluteCursorY);
+    final local = renderTerminal.getOffset(offset);
+    final topLeft = stackBox.globalToLocal(renderTerminal.localToGlobal(local));
+    final cellSize = renderTerminal.cellSize;
+    return (
+      rect: topLeft & cellSize,
+      containerSize: stackBox.size,
+      cellWidth: cellSize.width,
+    );
+  }
 
   /// Opens the copy sheet for a full-screen app. When the screen is split
   /// into framed panes (zellij), the sheet starts with the pane under [at]

@@ -88,6 +88,7 @@ class ActiveTerminalSession {
     required this.verifyHostKey,
     required this.keyboardInteractive,
     TerminalInputController? input,
+    this.outputSink,
     this.sshClients = const [],
     this.sshSession,
     this.telnetSocket,
@@ -99,12 +100,26 @@ class ActiveTerminalSession {
   final HostKeyVerifier verifyHostKey;
   final KeyboardInteractiveHandler? keyboardInteractive;
   final TerminalInputController input;
+  final TerminalOutputSink? outputSink;
   final List<SSHClient> sshClients;
   final SSHSession? sshSession;
   final Socket? telnetSocket;
   bool connected = true;
   bool closedByUser = false;
   ServerSystemInfo? systemInfo;
+  String? currentWorkingDirectory;
+
+  /// Writes programmatic bytes directly to the shell (bypassing user-input
+  /// autocomplete observers and one-shot toolbar modifiers).
+  void writeRawToShell(String data) {
+    if (data.isEmpty) return;
+    final sink = outputSink;
+    if (sink != null) {
+      sink.sendDirect(data);
+    } else {
+      terminal.onOutput?.call(data);
+    }
+  }
 
   /// When this connection (or its latest reconnect) was established.
   final DateTime connectedAt = DateTime.now();
@@ -331,16 +346,19 @@ class SshService {
         if (startup != null && startup.isNotEmpty) {
           session.write(Uint8List.fromList(utf8.encode('$startup\n')));
         }
-        return ActiveTerminalSession(
+        final activeSession = ActiveTerminalSession(
           id: sessionId,
           host: host,
           terminal: output,
           verifyHostKey: verifyHostKey,
           keyboardInteractive: keyboardInteractive,
           input: input,
+          outputSink: sink,
           sshClients: clients,
           sshSession: session,
         );
+        _bindOsc7Directory(output, activeSession);
+        return activeSession;
       } catch (_) {
         for (final client in clients.reversed) {
           client.close();
@@ -609,15 +627,42 @@ class SshService {
       },
       onDone: text.close,
     );
-    return ActiveTerminalSession(
+    final activeSession = ActiveTerminalSession(
       id: sessionId,
       host: host,
       terminal: terminal,
       verifyHostKey: verifyHostKey,
       keyboardInteractive: keyboardInteractive,
       input: input,
+      outputSink: sink,
       telnetSocket: socket,
     );
+    _bindOsc7Directory(terminal, activeSession);
+    return activeSession;
+  }
+}
+
+void _bindOsc7Directory(Terminal terminal, ActiveTerminalSession session) {
+  final previous = terminal.onCurrentDirectoryChange;
+  terminal.onCurrentDirectoryChange = (uri) {
+    previous?.call(uri);
+    final dir = _parseOsc7Directory(uri);
+    if (dir != null && dir.isNotEmpty) {
+      session.currentWorkingDirectory = dir;
+    }
+  };
+}
+
+String? _parseOsc7Directory(String rawUri) {
+  final trimmed = rawUri.trim();
+  if (trimmed.isEmpty) return null;
+  if (trimmed.startsWith('/')) return trimmed;
+  final parsed = Uri.tryParse(trimmed);
+  if (parsed == null || parsed.path.isEmpty) return null;
+  try {
+    return Uri.decodeFull(parsed.path);
+  } catch (_) {
+    return parsed.path;
   }
 }
 

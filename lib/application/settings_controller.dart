@@ -64,6 +64,45 @@ class SettingsController extends StateNotifier<AppSettings> {
     await update(persisted.copyWith(terminalSplitDirection: direction));
   }
 
+  Future<void> updateTerminalAutocompleteEnabled(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(terminalAutocompleteEnabled: enabled));
+  }
+
+  Future<void> updateTerminalAutocompleteGhostText(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(
+        terminalAutocompleteGhostText: enabled,
+        terminalAutocompletePopupMenu:
+            enabled ? false : persisted.terminalAutocompletePopupMenu,
+      ),
+    );
+  }
+
+  Future<void> updateTerminalAutocompletePopupMenu(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(
+        terminalAutocompletePopupMenu: enabled,
+        terminalAutocompleteGhostText:
+            enabled ? false : persisted.terminalAutocompleteGhostText,
+      ),
+    );
+  }
+
+  Future<void> updateTerminalAutocompleteHistoryScope(String scope) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(terminalAutocompleteHistoryScope: scope),
+    );
+  }
+
+  Future<void> updateTerminalAutocompleteShowSnippets(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(terminalAutocompleteShowSnippets: enabled));
+  }
+
   Future<void> updateAutoCheckUpdates(bool enabled) async {
     final persisted = await repository.loadSettings();
     await update(persisted.copyWith(autoCheckUpdates: enabled));
