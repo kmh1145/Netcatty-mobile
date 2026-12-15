@@ -165,6 +165,8 @@ FileTransferService
 
 `RemoteArchive` 只负责已转义的远程命令，缺少服务端工具时不自动安装；远程解压要求新建目标目录，手机侧无解压入口。多选压缩在远程使用 tar/zip，手机侧由 `zipSelection` 流式生成 ZIP，使用临时文件、CRC32 和数据描述符，不支持 ZIP64；失败清理自己的临时文件。
 
+下载远程目录或多选项目到本地时（`AppSettings.sftpPackedDownload` 默认开启），先探测远端 `tar` 与 `gzip`；可用时通过独立 SSH exec 通道以 `tar -cf - -C ... | gzip -1` 边收边解压，不在服务器生成临时包，且解压前拦截绝对路径、`..` 路径穿越与异常链接并在 Android SAF 中逐级创建目录；不可用或出错时清理半成品并回退至逐文件 SFTP 下载。文件预览按类型分流：常见图片使用 `SftpImagePreview`（双指缩放与保存/分享）、`.log` 或大文本使用 `SftpLogViewer`（`tail -n` / `tail -f` 流式有界缓冲 + 过滤，避免全量读入内存 OOM）、PDF 缓存在本地后由 `PdfPreviewChannel` / `PDFKit` 轻量渲染或回退系统分享；目录书签与最近路径保存在 `SftpBookmarkStore` 本机持久化中，不污染桌面端 Vault。
+
 `SftpEditor` 捕获打开文件时的服务，保存失败保留编辑缓冲区；行号与文本共享垂直滚动，关闭自动换行时文本可水平滚动。开启自动换行后，行号栏使用与编辑区相同的字体、缩放比例、行高和可用宽度测量视觉行，逻辑行号仅显示在首个视觉行，后续折行留空。编辑区使用原始指针监听实现双指缩放（6–32 pt），不会占用单指文本选择手势，行号与折行测量随字号同步更新。文件内搜索由 `findEditorMatches` 生成非重叠 `TextRange`，支持普通文本、Unicode 全词边界、正则表达式和大小写选项；无效正则只显示错误，不改变文件。结果最多保留 10000 个范围，超限计数显示 `+`，搜索结果在 `CodeTextController` 中与语法着色合并绘制，导航时同步选择并按视觉行滚动。`CodeTextController` 提供轻量语法着色，不是完整语言解析器，超过 20 万字符或输入法正在组合文本时不高亮。`AppSettings.sftpSyntaxHighlight` 控制开关，默认开启。
 
 ## 服务器识别与性能监控
@@ -186,13 +188,15 @@ FileTransferService
 
 ## 系统管理
 
-`SystemManagementService` 将远程命令输出转换为 `domain/models/system_management.dart` 中的模型。UI 由 `SystemManagementSheet` 和五组 Panel 组成：
+`SystemManagementService` 将远程命令输出转换为 `domain/models/system_management.dart` 中的模型。UI 由 `SystemManagementSheet` 和七组 Panel 组成：
 
 - `DockerManagerPanel`
 - `DockerComposePanel`
 - `ServiceManagerPanel`
 - `CaddyManagerPanel`
 - `TmuxManagerPanel`
+- `CronManagerPanel`
+- `FirewallManagerPanel`
 
 「进程」标签页使用 `process_list_screen.dart` 中的 `ProcessListView`，与性能监控共用同一套实时进程视图（`server_process_service.dart`）。
 
