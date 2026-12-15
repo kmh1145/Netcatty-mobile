@@ -5,7 +5,9 @@ import '../../../domain/models/host.dart';
 import '../../../infrastructure/ssh/ssh_service.dart';
 import '../../../infrastructure/ssh/system_management_service.dart';
 import 'caddy_manager_panel.dart';
+import 'cron_manager_panel.dart';
 import 'docker_manager_panel.dart';
+import 'firewall_manager_panel.dart';
 import '../../screens/process_list_screen.dart';
 import 'service_manager_panel.dart';
 import 'tmux_manager_panel.dart';
@@ -36,7 +38,7 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(length: 7, vsync: this);
   }
 
   @override
@@ -97,15 +99,24 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
               controller: _tabs,
               isScrollable: true,
               tabAlignment: TabAlignment.center,
-              tabs: const [
-                Tab(icon: Icon(Icons.account_tree_outlined), text: '进程'),
-                Tab(icon: Icon(Icons.view_in_ar_outlined), text: 'Docker'),
-                Tab(
+              tabs: [
+                const Tab(icon: Icon(Icons.account_tree_outlined), text: '进程'),
+                const Tab(
+                    icon: Icon(Icons.view_in_ar_outlined), text: 'Docker'),
+                const Tab(
                   icon: Icon(Icons.miscellaneous_services_outlined),
                   text: '服务',
                 ),
-                Tab(icon: Icon(Icons.language_outlined), text: 'Caddy'),
-                Tab(icon: Icon(Icons.terminal_outlined), text: 'tmux'),
+                const Tab(icon: Icon(Icons.language_outlined), text: 'Caddy'),
+                const Tab(icon: Icon(Icons.terminal_outlined), text: 'tmux'),
+                Tab(
+                  icon: const Icon(Icons.schedule_outlined),
+                  text: localized('定时任务'),
+                ),
+                Tab(
+                  icon: const Icon(Icons.shield_outlined),
+                  text: localized('防火墙'),
+                ),
               ],
             ),
             const Divider(height: 1),
@@ -134,6 +145,14 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
                     service: _service,
                     snippets: widget.snippets,
                     onOpenTerminal: _runInteractive,
+                  ),
+                  CronManagerPanel(
+                    session: widget.session,
+                    service: _service,
+                  ),
+                  FirewallManagerPanel(
+                    session: widget.session,
+                    service: _service,
                   ),
                 ],
               ),

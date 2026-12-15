@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../../domain/models/system_management.dart';
@@ -42,6 +43,24 @@ class CaddySudoPasswordRequired implements Exception {
   String toString() => message;
 }
 
+class CronSudoPasswordRequired implements Exception {
+  const CronSudoPasswordRequired(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class FirewallSudoPasswordRequired implements Exception {
+  const FirewallSudoPasswordRequired(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 const tmuxNotFoundMessage = '未找到 tmux 命令，请先安装 tmux 后再重试。';
 const caddyNotFoundMessage = '未检测到 Caddy，请先安装 Caddy 后再重试。';
 
@@ -72,6 +91,10 @@ class SystemManagementService {
   final _serviceSudoPasswords = <String, String>{};
   final _caddyPrivileges = <String, _ServicePrivilege>{};
   final _caddySudoPasswords = <String, String>{};
+  final _cronPrivileges = <String, _ServicePrivilege>{};
+  final _cronSudoPasswords = <String, String>{};
+  final _firewallPrivileges = <String, _ServicePrivilege>{};
+  final _firewallSudoPasswords = <String, String>{};
 
   Future<List<RemoteProcess>> listProcesses(
     ActiveTerminalSession session,
@@ -1565,6 +1588,988 @@ class SystemManagementService {
         throw const FormatException('请至少填写一个有效的上游地址');
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cron Management
+  // ---------------------------------------------------------------------------
+
+  void setCronSudoPassword(ActiveTerminalSession session, String password) {
+    _cronSudoPasswords[session.id] = password;
+    _cronPrivileges[session.id] = _ServicePrivilege.sudoPassword;
+  }
+
+  void setFirewallSudoPassword(ActiveTerminalSession session, String password) {
+    _firewallSudoPasswords[session.id] = password;
+    _firewallPrivileges[session.id] = _ServicePrivilege.sudoPassword;
+  }
+
+  Future<List<CronJob>> listCronJobs(
+    ActiveTerminalSession session, {
+    CronScope scope = CronScope.user,
+  }) async {
+    if (scope == CronScope.system) {
+      const cmd = 'if [ -f /etc/crontab ]; then '
+          'echo "__NETCATTY_CRON_FILE__:/etc/crontab"; cat /etc/crontab; '
+          'fi; '
+          'for f in /etc/cron.d/*; do '
+          '[ -f "\$f" ] && echo "__NETCATTY_CRON_FILE__:\$f" && cat "\$f"; '
+          'done';
+      final result = await _executeCronCommand(session, cmd);
+      return parseSystemCrontabs(result.stdout);
+    }
+    final raw = await _readRawUserCrontab(session);
+    return parseUserCrontab(raw);
+  }
+
+  Future<String> _readRawUserCrontab(ActiveTerminalSession session) async {
+    final result = await _executeCronCommand(
+      session,
+      'crontab -l 2>&1 || true',
+    );
+    final combined = '${result.stdout}\n${result.stderr}';
+    if (_looksLikeEmptyCrontab(combined)) return '';
+    if (_isServicePermissionError(combined)) {
+      throw RemoteCommandException(combined.trim());
+    }
+    return result.stdout;
+  }
+
+  Future<List<CronJob>> upsertUserCronJob(
+    ActiveTerminalSession session, {
+    CronJob? existing,
+    required String schedule,
+    required String command,
+    bool enabled = true,
+  }) async {
+    final raw = await _readRawUserCrontab(session);
+    final updated = applyUserCrontabMutation(
+      raw,
+      existing: existing,
+      schedule: schedule,
+      command: command,
+      enabled: enabled,
+    );
+    await _installUserCrontab(session, updated);
+    return parseUserCrontab(updated);
+  }
+
+  Future<List<CronJob>> toggleUserCronJob(
+    ActiveTerminalSession session,
+    CronJob job,
+    bool enabled,
+  ) async {
+    final raw = await _readRawUserCrontab(session);
+    final updated = applyUserCrontabMutation(
+      raw,
+      existing: job,
+      schedule: job.schedule,
+      command: job.command,
+      enabled: enabled,
+    );
+    await _installUserCrontab(session, updated);
+    return parseUserCrontab(updated);
+  }
+
+  Future<List<CronJob>> deleteUserCronJob(
+    ActiveTerminalSession session,
+    CronJob job,
+  ) async {
+    final raw = await _readRawUserCrontab(session);
+    final updated = applyUserCrontabMutation(
+      raw,
+      existing: job,
+      schedule: job.schedule,
+      command: job.command,
+      enabled: job.enabled,
+      delete: true,
+    );
+    await _installUserCrontab(session, updated);
+    return parseUserCrontab(updated);
+  }
+
+  Future<void> _installUserCrontab(
+    ActiveTerminalSession session,
+    String content,
+  ) async {
+    final cmd = buildAtomicCrontabInstallCommand(content);
+    await _executeCronCommand(session, cmd);
+  }
+
+  static bool _looksLikeEmptyCrontab(String output) {
+    final lower = output.toLowerCase();
+    return lower.contains('no crontab for') || lower.contains('没有 crontab');
+  }
+
+  static void validateCronCommand(String command) {
+    final trimmed = command.trim();
+    if (trimmed.isEmpty) {
+      throw const FormatException('执行命令不能为空');
+    }
+    if (trimmed.contains(RegExp(r'[\x00\r\n]'))) {
+      throw const FormatException('Cron 命令不能包含换行符或控制字符');
+    }
+  }
+
+  /// Parses `crontab -l` output into [CronJob] entries, recognizing disabled
+  /// `# <valid-cron> <command>` lines while preserving comments and env vars.
+  static List<CronJob> parseUserCrontab(String raw) {
+    final result = <CronJob>[];
+    final lines = const LineSplitter().convert(raw);
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+
+      final enabled = !trimmed.startsWith('#');
+      final body = enabled ? trimmed : trimmed.substring(1).trimLeft();
+      final parsed = _parseCronSpecAndCommand(body, hasUserField: false);
+      if (parsed == null) continue;
+      result.add(
+        CronJob(
+          id: 'user-$i-${parsed.schedule}-${parsed.command.hashCode}',
+          schedule: parsed.schedule,
+          command: parsed.command,
+          enabled: enabled,
+          sourceFile: 'crontab',
+          lineIndex: i,
+          rawLine: line,
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// Parses `/etc/crontab` and `/etc/cron.d/*` concatenated sections.
+  static List<CronJob> parseSystemCrontabs(String rawCombined) {
+    final result = <CronJob>[];
+    var currentFile = '/etc/crontab';
+    final lines = const LineSplitter().convert(rawCombined);
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.startsWith('__NETCATTY_CRON_FILE__:')) {
+        currentFile = line.substring('__NETCATTY_CRON_FILE__:'.length).trim();
+        continue;
+      }
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final enabled = !trimmed.startsWith('#');
+      final body = enabled ? trimmed : trimmed.substring(1).trimLeft();
+      final parsed = _parseCronSpecAndCommand(body, hasUserField: true);
+      if (parsed == null) continue;
+      result.add(
+        CronJob(
+          id: '$currentFile-$i-${parsed.schedule}',
+          schedule: parsed.schedule,
+          command: parsed.command,
+          enabled: enabled,
+          user: parsed.user,
+          sourceFile: currentFile,
+          lineIndex: i,
+          rawLine: line,
+        ),
+      );
+    }
+    return result;
+  }
+
+  static ({String schedule, String? user, String command})?
+      _parseCronSpecAndCommand(
+    String body, {
+    required bool hasUserField,
+  }) {
+    if (body.isEmpty) return null;
+    if (body.startsWith('@')) {
+      final match = RegExp(r'^(@\S+)\s+(.+)$').firstMatch(body);
+      if (match == null) return null;
+      final schedule = match.group(1)!;
+      if (validateCronExpression(schedule) != null) return null;
+      final rest = match.group(2)!.trim();
+      if (!hasUserField) {
+        return (schedule: schedule, user: null, command: rest);
+      }
+      final userMatch = RegExp(r'^(\S+)\s+(.+)$').firstMatch(rest);
+      if (userMatch == null) return null;
+      return (
+        schedule: schedule,
+        user: userMatch.group(1)!,
+        command: userMatch.group(2)!.trim(),
+      );
+    }
+    final pattern = hasUserField
+        ? RegExp(r'^(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(\S+)\s+(.+)$')
+        : RegExp(r'^(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.+)$');
+    final match = pattern.firstMatch(body);
+    if (match == null) return null;
+    final schedule = match.group(1)!.replaceAll(RegExp(r'\s+'), ' ');
+    if (validateCronExpression(schedule) != null) return null;
+    if (hasUserField) {
+      return (
+        schedule: schedule,
+        user: match.group(2)!,
+        command: match.group(3)!.trim(),
+      );
+    }
+    return (
+      schedule: schedule,
+      user: null,
+      command: match.group(2)!.trim(),
+    );
+  }
+
+  /// Mutates [existingRaw] crontab cleanly while preserving unrelated comments
+  /// and environment variable assignments (`PATH=...`, `SHELL=...`, etc.).
+  static String applyUserCrontabMutation(
+    String existingRaw, {
+    CronJob? existing,
+    required String schedule,
+    required String command,
+    required bool enabled,
+    bool delete = false,
+  }) {
+    final normalizedSchedule = schedule.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final normalizedCommand = command.trim();
+    if (!delete) {
+      final scheduleErr = validateCronExpression(normalizedSchedule);
+      if (scheduleErr != null) throw FormatException(scheduleErr);
+      validateCronCommand(normalizedCommand);
+    }
+    final lines = existingRaw.isEmpty
+        ? <String>[]
+        : const LineSplitter().convert(existingRaw).toList();
+    final formattedLine = enabled
+        ? '$normalizedSchedule $normalizedCommand'
+        : '# $normalizedSchedule $normalizedCommand';
+
+    var targetIndex = existing?.lineIndex ?? -1;
+    if (targetIndex < 0 ||
+        targetIndex >= lines.length ||
+        lines[targetIndex] != existing?.rawLine) {
+      targetIndex = existing == null
+          ? -1
+          : lines.indexWhere((line) => line == existing.rawLine);
+    }
+
+    if (delete) {
+      if (targetIndex >= 0 && targetIndex < lines.length) {
+        lines.removeAt(targetIndex);
+      }
+    } else if (targetIndex >= 0 && targetIndex < lines.length) {
+      lines[targetIndex] = formattedLine;
+    } else {
+      lines.add(formattedLine);
+    }
+
+    if (lines.isEmpty) return '';
+    return '${lines.join('\n')}\n';
+  }
+
+  /// Builds a POSIX-safe atomic command that backs up current crontab to a
+  /// temp file, validates syntax and updates via `crontab -`, leaving the
+  /// original crontab intact on any failure.
+  static String buildAtomicCrontabInstallCommand(String content) {
+    final normalized = content.isEmpty
+        ? ''
+        : (content.endsWith('\n') ? content : '$content\n');
+    final b64 = base64Encode(utf8.encode(normalized));
+    return 'bak=\$(mktemp /tmp/netcatty-cron-bak.XXXXXX) && '
+        'new=\$(mktemp /tmp/netcatty-cron-new.XXXXXX) && '
+        '(crontab -l > "\$bak" 2>/dev/null || true) && '
+        'printf %s ${shellQuote(b64)} | '
+        '(base64 -d 2>/dev/null || base64 -D) > "\$new" && '
+        'crontab - < "\$new" && '
+        'rm -f "\$bak" "\$new" || '
+        '{ s=\$?; rm -f "\$new"; exit \$s; }';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Firewall Management (ufw / firewalld)
+  // ---------------------------------------------------------------------------
+
+  Future<FirewallStatus> firewallStatus(ActiveTerminalSession session) async {
+    const detectScript = 'LC_ALL=C; '
+        'has_ufw=0; command -v ufw >/dev/null 2>&1 && has_ufw=1; '
+        'has_fwd=0; command -v firewall-cmd >/dev/null 2>&1 && has_fwd=1; '
+        'echo "__UFW_PRESENT__=\$has_ufw"; '
+        'echo "__FWD_PRESENT__=\$has_fwd"; '
+        'if [ "\$has_ufw" = 1 ]; then '
+        'echo "__UFW_VERBOSE__"; ufw status verbose 2>&1 || true; '
+        'echo "__UFW_NUMBERED__"; ufw status numbered 2>&1 || true; '
+        'fi; '
+        'if [ "\$has_fwd" = 1 ]; then '
+        'echo "__FWD_STATE__"; firewall-cmd --state 2>&1 || true; '
+        'echo "__FWD_DEFAULT_ZONE__"; firewall-cmd --get-default-zone 2>&1 || true; '
+        'echo "__FWD_ACTIVE_ZONES__"; firewall-cmd --get-active-zones 2>&1 || true; '
+        'echo "__FWD_LIST_ALL__"; firewall-cmd --list-all 2>&1 || true; '
+        'fi';
+
+    final result = await _executeFirewallCommand(
+      session,
+      detectScript,
+      requireRootOutputCheck: true,
+    );
+    return parseFirewallStatusOutput(
+      result.stdout,
+      sshPort: session.host.port,
+    );
+  }
+
+  Future<void> addFirewallRule(
+    ActiveTerminalSession session, {
+    required FirewallStatus status,
+    required FirewallRuleMode mode,
+    required FirewallAction action,
+    String? port,
+    String protocol = 'tcp',
+    String? service,
+    String? sourceIp,
+  }) async {
+    final cmd = buildAddFirewallRuleCommand(
+      backend: status.backend,
+      mode: mode,
+      action: action,
+      port: port,
+      protocol: protocol,
+      service: service,
+      sourceIp: sourceIp,
+      zone: status.activeZone,
+    );
+    await _executeFirewallCommand(session, cmd);
+  }
+
+  Future<void> deleteFirewallRule(
+    ActiveTerminalSession session, {
+    required FirewallStatus status,
+    required FirewallRule rule,
+  }) async {
+    final cmd = buildDeleteFirewallRuleCommand(
+      backend: status.backend,
+      rule: rule,
+      zone: status.activeZone,
+    );
+    await _executeFirewallCommand(session, cmd);
+  }
+
+  Future<void> setFirewallEnabled(
+    ActiveTerminalSession session, {
+    required FirewallBackend backend,
+    required bool enabled,
+  }) async {
+    final cmd = buildToggleFirewallCommand(backend: backend, enabled: enabled);
+    await _executeFirewallCommand(session, cmd);
+  }
+
+  Future<void> reloadFirewall(
+    ActiveTerminalSession session, {
+    required FirewallBackend backend,
+  }) async {
+    final cmd = buildReloadFirewallCommand(backend);
+    await _executeFirewallCommand(session, cmd);
+  }
+
+  static FirewallStatus parseFirewallStatusOutput(
+    String raw, {
+    required int sshPort,
+  }) {
+    final sections = <String, StringBuffer>{};
+    String? currentKey;
+    var hasUfw = false;
+    var hasFwd = false;
+
+    for (final line in const LineSplitter().convert(raw)) {
+      if (line.startsWith('__UFW_PRESENT__=')) {
+        hasUfw = line.endsWith('=1');
+        continue;
+      }
+      if (line.startsWith('__FWD_PRESENT__=')) {
+        hasFwd = line.endsWith('=1');
+        continue;
+      }
+      if (line == '__UFW_VERBOSE__' ||
+          line == '__UFW_NUMBERED__' ||
+          line == '__FWD_STATE__' ||
+          line == '__FWD_DEFAULT_ZONE__' ||
+          line == '__FWD_ACTIVE_ZONES__' ||
+          line == '__FWD_LIST_ALL__') {
+        currentKey = line;
+        sections.putIfAbsent(line, StringBuffer.new);
+        continue;
+      }
+      if (currentKey != null) {
+        sections[currentKey]!.writeln(line);
+      }
+    }
+
+    if (!hasUfw && !hasFwd) {
+      return FirewallStatus(
+        backend: FirewallBackend.none,
+        installed: false,
+        active: false,
+        sshPort: sshPort,
+      );
+    }
+
+    final ufwVerbose = sections['__UFW_VERBOSE__']?.toString() ?? '';
+    final ufwNumbered = sections['__UFW_NUMBERED__']?.toString() ?? '';
+    final fwdState = sections['__FWD_STATE__']?.toString() ?? '';
+    final fwdDefaultZone = sections['__FWD_DEFAULT_ZONE__']?.toString() ?? '';
+    final fwdActiveZones = sections['__FWD_ACTIVE_ZONES__']?.toString() ?? '';
+    final fwdListAll = sections['__FWD_LIST_ALL__']?.toString() ?? '';
+
+    final ufwActive = RegExp(
+      r'^Status:\s*active\b',
+      multiLine: true,
+      caseSensitive: false,
+    ).hasMatch(ufwVerbose);
+    final fwdActive = fwdState.trim().toLowerCase() == 'running';
+
+    if (hasUfw && (ufwActive || !hasFwd || !fwdActive)) {
+      return parseUfwStatus(ufwVerbose, ufwNumbered, sshPort: sshPort);
+    }
+    return parseFirewalldStatus(
+      fwdState,
+      fwdDefaultZone,
+      fwdActiveZones,
+      fwdListAll,
+      sshPort: sshPort,
+    );
+  }
+
+  static FirewallStatus parseUfwStatus(
+    String verbose,
+    String numbered, {
+    required int sshPort,
+  }) {
+    final active = RegExp(
+      r'^Status:\s*active\b',
+      multiLine: true,
+      caseSensitive: false,
+    ).hasMatch(verbose);
+
+    var defaultIn = '';
+    var defaultOut = '';
+    final defMatch = RegExp(
+      r'Default:\s*([a-zA-Z]+)\s*\(incoming\)(?:,\s*([a-zA-Z]+)\s*\(outgoing\))?',
+      caseSensitive: false,
+    ).firstMatch(verbose);
+    if (defMatch != null) {
+      defaultIn = defMatch.group(1)!.toLowerCase();
+      defaultOut = defMatch.group(2)?.toLowerCase() ?? '';
+    }
+
+    final rules = <FirewallRule>[];
+    final numberedPattern = RegExp(
+      r'^\[\s*(\d+)\]\s+(.+?)\s+(ALLOW|DENY|REJECT|LIMIT)(?:\s+(IN|OUT|FWD))?\s+(.+)$',
+      caseSensitive: false,
+    );
+    for (final rawLine in const LineSplitter().convert(numbered)) {
+      final line = rawLine.trim();
+      final match = numberedPattern.firstMatch(line);
+      if (match == null) continue;
+      final index = int.tryParse(match.group(1)!);
+      final toPart = match.group(2)!.trim();
+      final actionWord = match.group(3)!.toUpperCase();
+      final direction = match.group(4)?.toUpperCase() ?? 'IN';
+      final fromPart = match.group(5)!.trim();
+
+      final action = switch (actionWord) {
+        'DENY' => FirewallAction.deny,
+        'REJECT' => FirewallAction.reject,
+        _ => FirewallAction.allow,
+      };
+      final parsedTarget = _parseUfwTarget(toPart);
+      rules.add(
+        FirewallRule(
+          id: 'ufw-$index-${line.hashCode}',
+          index: index,
+          port: parsedTarget.port,
+          protocol: parsedTarget.protocol,
+          service: parsedTarget.service,
+          action: action,
+          direction: direction,
+          source: fromPart,
+          raw: line,
+        ),
+      );
+    }
+
+    return FirewallStatus(
+      backend: FirewallBackend.ufw,
+      installed: true,
+      active: active,
+      defaultIncoming: defaultIn,
+      defaultOutgoing: defaultOut,
+      rules: rules,
+      sshPort: sshPort,
+    );
+  }
+
+  static ({String? port, String protocol, String? service}) _parseUfwTarget(
+    String target,
+  ) {
+    final cleaned = target.replaceAll(RegExp(r'\s*\(v6\)$'), '').trim();
+    if (cleaned.toLowerCase() == 'anywhere') {
+      return (port: null, protocol: 'any', service: null);
+    }
+    final portProto =
+        RegExp(r'^(\d+(?:[:,-]\d+)*)/(tcp|udp)$', caseSensitive: false)
+            .firstMatch(cleaned);
+    if (portProto != null) {
+      return (
+        port: portProto.group(1)!,
+        protocol: portProto.group(2)!.toLowerCase(),
+        service: null,
+      );
+    }
+    if (RegExp(r'^\d+(?:[:,-]\d+)*$').hasMatch(cleaned)) {
+      return (port: cleaned, protocol: 'any', service: null);
+    }
+    return (port: null, protocol: 'any', service: cleaned);
+  }
+
+  static FirewallStatus parseFirewalldStatus(
+    String stateOut,
+    String defaultZoneOut,
+    String activeZonesOut,
+    String listAllOut, {
+    required int sshPort,
+  }) {
+    final active = stateOut.trim().toLowerCase() == 'running';
+    final zones = <String>[];
+    for (final line in const LineSplitter().convert(activeZonesOut)) {
+      if (line.isNotEmpty && !line.startsWith(' ') && !line.startsWith('\t')) {
+        zones.add(line.trim());
+      }
+    }
+    var activeZone = defaultZoneOut.trim();
+    if (activeZone.isEmpty && zones.isNotEmpty) {
+      activeZone = zones.first;
+    }
+
+    var target = '';
+    final rules = <FirewallRule>[];
+    var readingRichRules = false;
+
+    for (final rawLine in const LineSplitter().convert(listAllOut)) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      if (!rawLine.startsWith('  ') && line.contains('(')) {
+        if (activeZone.isEmpty) {
+          activeZone = line.split(' ').first.trim();
+        }
+        continue;
+      }
+      if (line.startsWith('target:')) {
+        readingRichRules = false;
+        target = line.substring('target:'.length).trim();
+        continue;
+      }
+      if (line.startsWith('services:')) {
+        readingRichRules = false;
+        final servicesStr = line.substring('services:'.length).trim();
+        for (final svc in servicesStr.split(RegExp(r'\s+'))) {
+          if (svc.isEmpty) continue;
+          rules.add(
+            FirewallRule(
+              id: 'fwd-svc-$svc',
+              action: FirewallAction.allow,
+              service: svc,
+              zone: activeZone,
+              raw: 'service:$svc',
+            ),
+          );
+        }
+        continue;
+      }
+      if (line.startsWith('ports:')) {
+        readingRichRules = false;
+        final portsStr = line.substring('ports:'.length).trim();
+        for (final spec in portsStr.split(RegExp(r'\s+'))) {
+          if (spec.isEmpty) continue;
+          final parts = spec.split('/');
+          final p = parts[0];
+          final proto = parts.length > 1 ? parts[1].toLowerCase() : 'tcp';
+          rules.add(
+            FirewallRule(
+              id: 'fwd-port-$spec',
+              action: FirewallAction.allow,
+              port: p,
+              protocol: proto,
+              zone: activeZone,
+              raw: spec,
+            ),
+          );
+        }
+        continue;
+      }
+      if (line.startsWith('rich rules:')) {
+        readingRichRules = true;
+        final inline = line.substring('rich rules:'.length).trim();
+        if (inline.isNotEmpty) {
+          rules.add(_parseFirewalldRichRule(inline, activeZone));
+        }
+        continue;
+      }
+      if (readingRichRules) {
+        if (line.startsWith('rule ')) {
+          rules.add(_parseFirewalldRichRule(line, activeZone));
+        } else if (line.contains(':')) {
+          readingRichRules = false;
+        }
+      }
+    }
+
+    return FirewallStatus(
+      backend: FirewallBackend.firewalld,
+      installed: true,
+      active: active,
+      defaultIncoming: target.toLowerCase(),
+      activeZone: activeZone,
+      zones: zones,
+      rules: rules,
+      sshPort: sshPort,
+    );
+  }
+
+  static FirewallRule _parseFirewalldRichRule(String rawRule, String zone) {
+    final lower = rawRule.toLowerCase();
+    final action = lower.endsWith(' drop')
+        ? FirewallAction.deny
+        : lower.endsWith(' reject')
+            ? FirewallAction.reject
+            : FirewallAction.allow;
+    final srcMatch = RegExp(r'source address="([^"]+)"').firstMatch(rawRule);
+    final portMatch = RegExp(
+      r'port port="([^"]+)" protocol="([^"]+)"',
+    ).firstMatch(rawRule);
+    final svcMatch = RegExp(r'service name="([^"]+)"').firstMatch(rawRule);
+    return FirewallRule(
+      id: 'fwd-rich-${rawRule.hashCode}',
+      action: action,
+      source: srcMatch?.group(1),
+      port: portMatch?.group(1),
+      protocol: portMatch?.group(2)?.toLowerCase() ?? 'any',
+      service: svcMatch?.group(1),
+      zone: zone,
+      raw: rawRule,
+    );
+  }
+
+  static String validateFirewallPort(
+    String raw, {
+    required FirewallBackend backend,
+  }) {
+    final trimmed = raw.trim();
+    final rangeMatch =
+        RegExp(r'^(\d{1,5})(?:[:\-](\d{1,5}))?$').firstMatch(trimmed);
+    if (rangeMatch == null) {
+      throw const FormatException('端口格式无效，请输入 1-65535 或端口范围');
+    }
+    final start = int.parse(rangeMatch.group(1)!);
+    final endStr = rangeMatch.group(2);
+    if (start < 1 || start > 65535) {
+      throw const FormatException('端口号必须在 1 到 65535 之间');
+    }
+    if (endStr == null) return '$start';
+    final end = int.parse(endStr);
+    if (end < 1 || end > 65535 || start >= end) {
+      throw const FormatException('端口范围无效（起始端口须小于结束端口）');
+    }
+    final sep = backend == FirewallBackend.firewalld ? '-' : ':';
+    return '$start$sep$end';
+  }
+
+  static String validateFirewallServiceName(String raw) {
+    final trimmed = raw.trim();
+    if (!RegExp(r'^[a-zA-Z0-9._+-]{1,64}$').hasMatch(trimmed)) {
+      throw const FormatException('服务名称无效');
+    }
+    return trimmed;
+  }
+
+  static String validateFirewallSourceCidr(String raw) {
+    final trimmed = raw.trim();
+    final slashParts = trimmed.split('/');
+    if (slashParts.length > 2 || slashParts.isEmpty) {
+      throw const FormatException('来源 IP 或 CIDR 格式无效');
+    }
+    final addr = InternetAddress.tryParse(slashParts[0]);
+    if (addr == null) {
+      throw const FormatException('来源 IP 地址格式无效');
+    }
+    if (slashParts.length == 2) {
+      final prefix = int.tryParse(slashParts[1]);
+      final maxPrefix = addr.type == InternetAddressType.IPv6 ? 128 : 32;
+      if (prefix == null || prefix < 0 || prefix > maxPrefix) {
+        throw const FormatException('CIDR 子网掩码长度无效');
+      }
+      return '${addr.address}/$prefix';
+    }
+    return addr.address;
+  }
+
+  static String _validateFirewallProtocol(String protocol) {
+    final lower = protocol.trim().toLowerCase();
+    if (!const {'tcp', 'udp', 'any'}.contains(lower)) {
+      throw const FormatException('协议仅支持 tcp、udp 或 any');
+    }
+    return lower;
+  }
+
+  static String buildAddFirewallRuleCommand({
+    required FirewallBackend backend,
+    required FirewallRuleMode mode,
+    required FirewallAction action,
+    String? port,
+    String protocol = 'tcp',
+    String? service,
+    String? sourceIp,
+    String zone = '',
+  }) {
+    if (backend == FirewallBackend.none) {
+      throw const FormatException('未检测到可用的防火墙');
+    }
+    if (backend == FirewallBackend.ufw) {
+      final verb = switch (action) {
+        FirewallAction.allow => 'allow',
+        FirewallAction.deny => 'deny',
+        FirewallAction.reject => 'reject',
+      };
+      switch (mode) {
+        case FirewallRuleMode.port:
+          final validPort = validateFirewallPort(port ?? '', backend: backend);
+          final proto = _validateFirewallProtocol(protocol);
+          final spec = proto == 'any' ? validPort : '$validPort/$proto';
+          if (sourceIp != null && sourceIp.trim().isNotEmpty) {
+            final validIp = validateFirewallSourceCidr(sourceIp);
+            return 'ufw $verb from ${shellQuote(validIp)} to any port ${shellQuote(validPort)}${proto == 'any' ? '' : ' proto $proto'}';
+          }
+          return 'ufw $verb ${shellQuote(spec)}';
+        case FirewallRuleMode.service:
+          final validSvc = validateFirewallServiceName(service ?? '');
+          return 'ufw $verb ${shellQuote(validSvc)}';
+        case FirewallRuleMode.source:
+          final validIp = validateFirewallSourceCidr(sourceIp ?? '');
+          return 'ufw $verb from ${shellQuote(validIp)}';
+      }
+    }
+
+    // firewalld
+    final zoneFlag = zone.trim().isNotEmpty &&
+            RegExp(r'^[a-zA-Z0-9._-]{1,64}$').hasMatch(zone.trim())
+        ? '--zone=${shellQuote(zone.trim())} '
+        : '';
+    final isAllow = action == FirewallAction.allow;
+    final richVerdict = switch (action) {
+      FirewallAction.allow => 'accept',
+      FirewallAction.deny => 'drop',
+      FirewallAction.reject => 'reject',
+    };
+
+    switch (mode) {
+      case FirewallRuleMode.port:
+        final validPort = validateFirewallPort(port ?? '', backend: backend);
+        final proto = _validateFirewallProtocol(protocol);
+        final protocols = proto == 'any' ? ['tcp', 'udp'] : [proto];
+        if (isAllow && (sourceIp == null || sourceIp.trim().isEmpty)) {
+          final flags = protocols
+              .map((p) => '--add-port=${shellQuote('$validPort/$p')}')
+              .join(' ');
+          return 'firewall-cmd --permanent $zoneFlag$flags && firewall-cmd --reload';
+        }
+        final srcClause = (sourceIp != null && sourceIp.trim().isNotEmpty)
+            ? 'source address="${validateFirewallSourceCidr(sourceIp)}" '
+            : '';
+        final cmds = protocols.map((p) {
+          final family =
+              (sourceIp != null && sourceIp.contains(':')) ? 'ipv6' : 'ipv4';
+          final rich =
+              'rule family="$family" ${srcClause}port port="$validPort" protocol="$p" $richVerdict';
+          return 'firewall-cmd --permanent $zoneFlag--add-rich-rule=${shellQuote(rich)}';
+        }).join(' && ');
+        return '$cmds && firewall-cmd --reload';
+
+      case FirewallRuleMode.service:
+        final validSvc = validateFirewallServiceName(service ?? '');
+        if (isAllow) {
+          return 'firewall-cmd --permanent $zoneFlag--add-service=${shellQuote(validSvc)} && firewall-cmd --reload';
+        }
+        final rich = 'rule service name="$validSvc" $richVerdict';
+        return 'firewall-cmd --permanent $zoneFlag--add-rich-rule=${shellQuote(rich)} && firewall-cmd --reload';
+
+      case FirewallRuleMode.source:
+        final validIp = validateFirewallSourceCidr(sourceIp ?? '');
+        if (isAllow) {
+          return 'firewall-cmd --permanent $zoneFlag--add-source=${shellQuote(validIp)} && firewall-cmd --reload';
+        }
+        final family = validIp.contains(':') ? 'ipv6' : 'ipv4';
+        final rich =
+            'rule family="$family" source address="$validIp" $richVerdict';
+        return 'firewall-cmd --permanent $zoneFlag--add-rich-rule=${shellQuote(rich)} && firewall-cmd --reload';
+    }
+  }
+
+  static String buildDeleteFirewallRuleCommand({
+    required FirewallBackend backend,
+    required FirewallRule rule,
+    String zone = '',
+  }) {
+    if (backend == FirewallBackend.ufw) {
+      final index = rule.index;
+      if (index == null || index <= 0) {
+        throw const FormatException('UFW 规则编号无效');
+      }
+      return 'ufw --force delete $index';
+    }
+    if (backend == FirewallBackend.firewalld) {
+      final effectiveZone = (rule.zone?.trim().isNotEmpty ?? false)
+          ? rule.zone!.trim()
+          : zone.trim();
+      final zoneFlag = effectiveZone.isNotEmpty &&
+              RegExp(r'^[a-zA-Z0-9._-]{1,64}$').hasMatch(effectiveZone)
+          ? '--zone=${shellQuote(effectiveZone)} '
+          : '';
+      if (rule.raw.startsWith('rule ')) {
+        return 'firewall-cmd --permanent $zoneFlag--remove-rich-rule=${shellQuote(rule.raw)} && firewall-cmd --reload';
+      }
+      if (rule.service != null && rule.service!.isNotEmpty) {
+        final svc = validateFirewallServiceName(rule.service!);
+        return 'firewall-cmd --permanent $zoneFlag--remove-service=${shellQuote(svc)} && firewall-cmd --reload';
+      }
+      if (rule.port != null && rule.port!.isNotEmpty) {
+        final p = validateFirewallPort(rule.port!, backend: backend);
+        final proto = _validateFirewallProtocol(rule.protocol);
+        return 'firewall-cmd --permanent $zoneFlag--remove-port=${shellQuote('$p/$proto')} && firewall-cmd --reload';
+      }
+      throw const FormatException('无法识别要删除的 firewalld 规则');
+    }
+    throw const FormatException('未检测到可用的防火墙');
+  }
+
+  static String buildToggleFirewallCommand({
+    required FirewallBackend backend,
+    required bool enabled,
+  }) =>
+      switch (backend) {
+        FirewallBackend.ufw => enabled ? 'ufw --force enable' : 'ufw disable',
+        FirewallBackend.firewalld => enabled
+            ? '(systemctl start firewalld 2>/dev/null || service firewalld start)'
+            : '(systemctl stop firewalld 2>/dev/null || service firewalld stop)',
+        FirewallBackend.none => throw const FormatException('未检测到可用的防火墙'),
+      };
+
+  static String buildReloadFirewallCommand(FirewallBackend backend) =>
+      switch (backend) {
+        FirewallBackend.ufw => 'ufw reload',
+        FirewallBackend.firewalld => 'firewall-cmd --reload',
+        FirewallBackend.none => throw const FormatException('未检测到可用的防火墙'),
+      };
+
+  Future<_RemoteResult> _executeCronCommand(
+    ActiveTerminalSession session,
+    String command,
+  ) =>
+      _executePrivilegedCommand(
+        session,
+        command,
+        privileges: _cronPrivileges,
+        sudoPasswords: _cronSudoPasswords,
+        onPasswordRequired: (msg) => CronSudoPasswordRequired(msg),
+        promptMessage: '读取或修改 Cron 定时任务需要管理员权限，且 sudo 需要密码。',
+      );
+
+  Future<_RemoteResult> _executeFirewallCommand(
+    ActiveTerminalSession session,
+    String command, {
+    bool requireRootOutputCheck = false,
+  }) =>
+      _executePrivilegedCommand(
+        session,
+        command,
+        privileges: _firewallPrivileges,
+        sudoPasswords: _firewallSudoPasswords,
+        onPasswordRequired: (msg) => FirewallSudoPasswordRequired(msg),
+        promptMessage: '管理防火墙规则需要管理员权限，且 sudo 需要密码。',
+        checkOutputPermissionError: requireRootOutputCheck,
+      );
+
+  Future<_RemoteResult> _executePrivilegedCommand(
+    ActiveTerminalSession session,
+    String command, {
+    required Map<String, _ServicePrivilege> privileges,
+    required Map<String, String> sudoPasswords,
+    required Exception Function(String message) onPasswordRequired,
+    required String promptMessage,
+    bool checkOutputPermissionError = false,
+  }) async {
+    Future<_RemoteResult> runMode(_ServicePrivilege mode) => switch (mode) {
+          _ServicePrivilege.direct => _executeSession(session, command),
+          _ServicePrivilege.sudoNoPassword => _executeSession(
+              session,
+              'sudo -n sh -c ${shellQuote(command)}',
+            ),
+          _ServicePrivilege.sudoPassword => _executeSession(
+              session,
+              "sudo -S -p '' sh -c ${shellQuote(command)}",
+              stdinText: '${sudoPasswords[session.id] ?? ''}\n',
+            ),
+        };
+
+    bool hasPermissionIssue(_RemoteResult result) {
+      if (!checkOutputPermissionError) return false;
+      final combined = '${result.stdout}\n${result.stderr}'.toLowerCase();
+      return _isServicePermissionError(combined) ||
+          combined.contains('need to be root') ||
+          combined.contains('must be root');
+    }
+
+    final cached = privileges[session.id];
+    var triedDirect = false;
+    if (cached != null) {
+      triedDirect = cached == _ServicePrivilege.direct;
+      try {
+        final result = await runMode(cached);
+        if (!hasPermissionIssue(result)) return result;
+        privileges.remove(session.id);
+      } on RemoteCommandException catch (error) {
+        if (cached != _ServicePrivilege.sudoPassword) {
+          if (!_isServicePermissionError(error.message)) rethrow;
+          privileges.remove(session.id);
+        } else {
+          privileges.remove(session.id);
+          sudoPasswords.remove(session.id);
+          throw onPasswordRequired('sudo 密码验证失败，请重新输入。\n${error.message}');
+        }
+      }
+    }
+    if (!triedDirect) {
+      try {
+        final result = await runMode(_ServicePrivilege.direct);
+        if (!hasPermissionIssue(result)) {
+          privileges[session.id] = _ServicePrivilege.direct;
+          return result;
+        }
+      } on RemoteCommandException catch (error) {
+        if (!_isServicePermissionError(error.message)) rethrow;
+      }
+    }
+    try {
+      final result = await runMode(_ServicePrivilege.sudoNoPassword);
+      if (!hasPermissionIssue(result)) {
+        privileges[session.id] = _ServicePrivilege.sudoNoPassword;
+        return result;
+      }
+    } on RemoteCommandException catch (error) {
+      if (sudoPasswords[session.id] == null) {
+        throw onPasswordRequired('$promptMessage\n${error.message}');
+      }
+    }
+    if (sudoPasswords[session.id] == null) {
+      throw onPasswordRequired(promptMessage);
+    }
+    final result = await runMode(_ServicePrivilege.sudoPassword);
+    privileges[session.id] = _ServicePrivilege.sudoPassword;
+    return result;
   }
 }
 
