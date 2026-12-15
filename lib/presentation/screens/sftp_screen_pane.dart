@@ -428,7 +428,7 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
             ? _toggleEntry(entry)
             : entry.isDirectory
                 ? _open(entry.path)
-                : _edit(entry),
+                : _openFile(entry),
         trailing: ApplePopupMenuButton<String>(
           tooltip: localized('文件操作'),
           padding: EdgeInsets.zero,
@@ -439,6 +439,30 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
               icon: Icons.checklist,
               label: '多选',
             ),
+            if (!entry.isDirectory && isPreviewableImage(entry.name))
+              const AppleMenuEntry(
+                value: 'preview-image',
+                icon: Icons.image_outlined,
+                label: '预览图片',
+              ),
+            if (!entry.isDirectory && isPdfFile(entry.name))
+              const AppleMenuEntry(
+                value: 'preview-pdf',
+                icon: Icons.picture_as_pdf_outlined,
+                label: '预览 PDF',
+              ),
+            if (!entry.isDirectory)
+              const AppleMenuEntry(
+                value: 'log-viewer',
+                icon: Icons.article_outlined,
+                label: '日志查看器',
+              ),
+            if (!entry.isDirectory && entry.size <= 1024 * 1024)
+              const AppleMenuEntry(
+                value: 'edit-text',
+                icon: Icons.edit_outlined,
+                label: '编辑文本',
+              ),
             if (!service.isLocal &&
                 service.supportsArchiveExtraction &&
                 !entry.isDirectory &&
@@ -686,6 +710,24 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
 
   void _up() => _open(service.parentPath(path));
 
+  Future<void> _openFile(RemoteEntry entry) async {
+    switch (classifySftpFile(entry)) {
+      case SftpPreviewKind.image:
+        if (!mounted) return;
+        await showSftpImagePreview(context, service: service, entry: entry);
+      case SftpPreviewKind.pdf:
+        if (!mounted) return;
+        await showSftpPdfPreview(context, service: service, entry: entry);
+      case SftpPreviewKind.log:
+        if (!mounted) return;
+        await showSftpLogViewer(context, service: service, entry: entry);
+      case SftpPreviewKind.text:
+        await _edit(entry);
+      case SftpPreviewKind.shareOnly:
+        await _share(entry);
+    }
+  }
+
   Future<void> _edit(RemoteEntry entry) async {
     if (entry.size > 1024 * 1024) return _share(entry);
     try {
@@ -828,6 +870,22 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
     }
     if (action == 'copy') {
       widget.onCopyToOther?.call(entry);
+      return;
+    }
+    if (action == 'preview-image') {
+      await showSftpImagePreview(context, service: service, entry: entry);
+      return;
+    }
+    if (action == 'preview-pdf') {
+      await showSftpPdfPreview(context, service: service, entry: entry);
+      return;
+    }
+    if (action == 'log-viewer') {
+      await showSftpLogViewer(context, service: service, entry: entry);
+      return;
+    }
+    if (action == 'edit-text') {
+      await _edit(entry);
       return;
     }
     if (action == 'share') return _share(entry);
@@ -1098,7 +1156,9 @@ class _TransferProgressTracker {
     }
 
     final micros = elapsedSinceUpdate.inMicroseconds;
-    if (micros > 0 && byteDelta >= 0) {
+    if (byteDelta < 0) {
+      _bytesPerSecond = 0;
+    } else if (micros > 0) {
       final instantSpeed = byteDelta * Duration.microsecondsPerSecond / micros;
       _bytesPerSecond = _bytesPerSecond == 0
           ? instantSpeed
@@ -1209,15 +1269,18 @@ class _TransferProgressView extends StatelessWidget {
   }
 }
 
-IconData _fileIcon(String name) =>
-    RegExp(r'\.(png|jpg|jpeg|gif|webp)$', caseSensitive: false).hasMatch(name)
-        ? Icons.image_outlined
-        : RegExp(
-            r'\.(dart|js|ts|py|sh|json|ya?ml|conf)$',
-            caseSensitive: false,
-          ).hasMatch(name)
-            ? Icons.code
-            : Icons.description_outlined;
+IconData _fileIcon(String name) => isPreviewableImage(name)
+    ? Icons.image_outlined
+    : isPdfFile(name)
+        ? Icons.picture_as_pdf_outlined
+        : isLogFile(name)
+            ? Icons.article_outlined
+            : RegExp(
+                r'\.(dart|js|ts|py|sh|json|ya?ml|conf)$',
+                caseSensitive: false,
+              ).hasMatch(name)
+                ? Icons.code
+                : Icons.description_outlined;
 
 String _formatBytes(int value) => value < 1024
     ? '$value B'

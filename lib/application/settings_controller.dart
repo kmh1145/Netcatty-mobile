@@ -145,4 +145,9 @@ class SettingsController extends StateNotifier<AppSettings> {
       persisted.copyWith(hostProbeTimeoutMs: timeoutMs.clamp(500, 10000)),
     );
   }
+
+  Future<void> updateSftpPackedDownload(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(sftpPackedDownload: enabled));
+  }
 }

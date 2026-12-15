@@ -499,6 +499,13 @@ class LocalFileTransferService extends MountableFileTransferService {
     this.usesAppDocuments = false,
   });
 
+  /// Creates a local transfer service anchored at an explicit directory.
+  LocalFileTransferService.forDirectory(
+    this.rootPath, {
+    this.isMounted = true,
+    this.usesAppDocuments = false,
+  });
+
   static Future<LocalFileTransferService> create() async {
     final documents = await getApplicationDocumentsDirectory();
     if (Platform.isIOS) {

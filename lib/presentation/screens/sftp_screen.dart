@@ -18,11 +18,16 @@ import '../../application/home_navigation.dart';
 import '../../application/settings_controller.dart';
 import '../../application/sftp_bookmark_controller.dart';
 import '../../infrastructure/ssh/android_document_tree_service.dart';
+import '../../infrastructure/ssh/packed_sftp_download.dart';
+import '../../infrastructure/ssh/sftp_file_preview.dart';
 import '../../infrastructure/ssh/sftp_service.dart';
 import '../widgets/apple_controls.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/sftp_bookmarks_sheet.dart';
 import '../widgets/sftp_editor.dart';
+import '../widgets/sftp_image_preview.dart';
+import '../widgets/sftp_log_viewer.dart';
+import '../widgets/sftp_pdf_preview.dart';
 import '../widgets/sftp_permissions_dialog.dart';
 
 part 'sftp_screen_pane.dart';
@@ -471,7 +476,16 @@ class _SftpScreenState extends ConsumerState<SftpScreen>
         if (accepted != true || !mounted) return;
       }
       token.throwIfCancelled();
-      if (plan.route == TransferRoute.phoneRelay) {
+      final packedEnabled =
+          ref.read(settingsControllerProvider).sftpPackedDownload;
+      final usePacked = plan.route == TransferRoute.phoneRelay &&
+          !selection.move &&
+          shouldUsePackedDownload(
+            selection,
+            target,
+            enabled: packedEnabled,
+          );
+      if (plan.route == TransferRoute.phoneRelay && !usePacked) {
         tracker.setStatus('正在计算文件大小…');
         var total = 0;
         for (final entry in selection.entries) {
@@ -484,6 +498,7 @@ class _SftpScreenState extends ConsumerState<SftpScreen>
       await transferSelection(selection, target, path,
           route: plan.route,
           resumePhoneCopy: resumePhoneCopy,
+          packedDownloadEnabled: packedEnabled,
           cancellationToken: token,
           onStatus: tracker.setStatus,
           onProgress: tracker.update, onCompleted: (entry) {

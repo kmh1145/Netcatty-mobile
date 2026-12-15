@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
+import 'packed_sftp_download.dart';
 import 'sftp_service.dart';
 import 'server_transfer_commands.dart';
 
@@ -78,6 +79,9 @@ Future<void> transferSelection(
     {TransferCancellationToken? cancellationToken,
     TransferRoute route = TransferRoute.phoneRelay,
     bool resumePhoneCopy = false,
+    bool packedDownloadEnabled = false,
+    PackedCommandRunner? packedCommandRunner,
+    PackedProbeRunner? packedProbeRunner,
     TransferProgressCallback? onProgress,
     void Function(String)? onStatus,
     void Function(RemoteEntry)? onCompleted}) async {
@@ -100,6 +104,26 @@ Future<void> transferSelection(
         throw StateError('不能把文件或目录复制到自身');
       }
     }
+  }
+  if (route == TransferRoute.phoneRelay &&
+      !selection.move &&
+      shouldUsePackedDownload(
+        selection,
+        target,
+        enabled: packedDownloadEnabled,
+      )) {
+    final packed = await tryPackedSftpDownload(
+      selection,
+      target,
+      directory,
+      cancellationToken: cancellationToken,
+      onProgress: onProgress,
+      onStatus: onStatus,
+      onCompleted: onCompleted,
+      commandRunner: packedCommandRunner,
+      probeRunner: packedProbeRunner,
+    );
+    if (packed) return;
   }
   var transferred = 0;
   for (final entry in selection.entries) {

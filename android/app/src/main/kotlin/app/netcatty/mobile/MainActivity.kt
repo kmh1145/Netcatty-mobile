@@ -15,12 +15,16 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var documentTreeChannel: DocumentTreeChannel? = null
+    private var pdfPreviewChannel: PdfPreviewChannel? = null
     private var pictureInPictureChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         documentTreeChannel = DocumentTreeChannel(
             this,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
+        pdfPreviewChannel = PdfPreviewChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
         MethodChannel(
@@ -96,6 +100,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         documentTreeChannel?.dispose()
         documentTreeChannel = null
+        pdfPreviewChannel?.dispose()
+        pdfPreviewChannel = null
         pictureInPictureChannel?.setMethodCallHandler(null)
         pictureInPictureChannel = null
         super.onDestroy()

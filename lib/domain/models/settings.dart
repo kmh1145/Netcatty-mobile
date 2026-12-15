@@ -229,6 +229,7 @@ class AppSettings {
     this.terminalHighlightRules = defaultTerminalHighlightRules,
     this.hostProbeEnabled = false,
     this.hostProbeTimeoutMs = 2500,
+    this.sftpPackedDownload = true,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -356,6 +357,7 @@ class AppSettings {
       hostProbeTimeoutMs:
           ((json['hostProbeTimeoutMs'] as num?)?.toInt() ?? 2500)
               .clamp(500, 10000),
+      sftpPackedDownload: json['sftpPackedDownload'] != false,
     );
   }
 
@@ -460,6 +462,7 @@ class AppSettings {
   final List<TerminalHighlightRule> terminalHighlightRules;
   final bool hostProbeEnabled;
   final int hostProbeTimeoutMs;
+  final bool sftpPackedDownload;
 
   AppSettings copyWith({
     String? themeMode,
@@ -508,6 +511,7 @@ class AppSettings {
     List<TerminalHighlightRule>? terminalHighlightRules,
     bool? hostProbeEnabled,
     int? hostProbeTimeoutMs,
+    bool? sftpPackedDownload,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -574,6 +578,7 @@ class AppSettings {
             terminalHighlightRules ?? this.terminalHighlightRules,
         hostProbeEnabled: hostProbeEnabled ?? this.hostProbeEnabled,
         hostProbeTimeoutMs: hostProbeTimeoutMs ?? this.hostProbeTimeoutMs,
+        sftpPackedDownload: sftpPackedDownload ?? this.sftpPackedDownload,
       );
 
   Map<String, dynamic> toJson() => {
@@ -625,6 +630,7 @@ class AppSettings {
             terminalHighlightRules.map((rule) => rule.toJson()).toList(),
         'hostProbeEnabled': hostProbeEnabled,
         'hostProbeTimeoutMs': hostProbeTimeoutMs,
+        'sftpPackedDownload': sftpPackedDownload,
       };
 
   static String _serverViewMode(String? value) =>

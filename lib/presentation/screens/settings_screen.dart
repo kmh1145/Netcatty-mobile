@@ -711,6 +711,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onChanged: (value) =>
                           _setAppearance(() => sftpSyntaxHighlight = value),
                     ),
+                    AppleSwitchListTile(
+                      key: const ValueKey('sftp-packed-download-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const LText('打包流式下载'),
+                      subtitle: const LText(
+                        '下载文件夹或多选项目时使用 tar + gzip 流式传输并自动解压（不支持时自动回退）',
+                      ),
+                      value: ref
+                          .watch(settingsControllerProvider)
+                          .sftpPackedDownload,
+                      onChanged: (value) => ref
+                          .read(settingsControllerProvider.notifier)
+                          .updateSftpPackedDownload(value),
+                    ),
                     const Divider(height: 1),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
