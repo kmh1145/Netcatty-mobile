@@ -1,6 +1,6 @@
 part of 'sftp_screen.dart';
 
-class _SftpPane extends StatefulWidget {
+class _SftpPane extends ConsumerStatefulWidget {
   const _SftpPane({
     super.key,
     required this.label,
@@ -28,10 +28,10 @@ class _SftpPane extends StatefulWidget {
   final ValueChanged<String>? onOpenInTerminal;
 
   @override
-  State<_SftpPane> createState() => _SftpPaneState();
+  ConsumerState<_SftpPane> createState() => _SftpPaneState();
 }
 
-class _SftpPaneState extends State<_SftpPane> {
+class _SftpPaneState extends ConsumerState<_SftpPane> {
   late String path = widget.service.rootPath;
   var _loading = false;
   var _listGeneration = 0;
@@ -48,6 +48,15 @@ class _SftpPaneState extends State<_SftpPane> {
       _entries.where((e) => _selected.contains(e.path)).toList();
 
   FileTransferService get service => widget.service;
+
+  String get _bookmarkHostId {
+    final current = service;
+    if (current is SftpService) {
+      final hostId = current.session.host.id.trim();
+      if (hostId.isNotEmpty) return hostId;
+    }
+    return 'local';
+  }
 
   @override
   void initState() {
@@ -75,6 +84,10 @@ class _SftpPaneState extends State<_SftpPane> {
               ? service as MountableFileTransferService
               : null;
           final localReady = mountable?.isMounted ?? true;
+          ref.watch(sftpBookmarkControllerProvider);
+          final isBookmarked = ref
+              .read(sftpBookmarkControllerProvider.notifier)
+              .isBookmarked(_bookmarkHostId, path);
           return Column(
             children: [
               Padding(
@@ -145,18 +158,58 @@ class _SftpPaneState extends State<_SftpPane> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: LText(
-                    service.displayPath(path),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 10,
+                padding: const EdgeInsets.fromLTRB(6, 0, 2, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        key: ValueKey('sftp-path-bookmarks-${widget.label}'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: localReady ? _openBookmarks : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                            horizontal: 2,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.bookmarks_outlined,
+                                size: 13,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: LText(
+                                  service.displayPath(path),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    IconButton(
+                      key: ValueKey('sftp-bookmark-star-${widget.label}'),
+                      tooltip: localized(isBookmarked ? '编辑书签' : '收藏当前目录'),
+                      onPressed: localReady ? _toggleCurrentBookmark : null,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 28, height: 26),
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 16,
+                      icon: Icon(
+                        isBookmarked ? Icons.star : Icons.star_border,
+                        color: isBookmarked ? Colors.amber : null,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               SizedBox(
@@ -504,7 +557,7 @@ class _SftpPaneState extends State<_SftpPane> {
     }
   }
 
-  void _open(String value) {
+  Future<void> _open(String value, {bool recordRecent = true}) async {
     setState(() {
       _selected.clear();
       _selecting = false;
@@ -512,20 +565,123 @@ class _SftpPaneState extends State<_SftpPane> {
       _entries = const [];
       _highlightedEntryPath = null;
     });
-    refresh();
+    await refresh();
+    if (recordRecent && mounted && _error == null && path == value) {
+      unawaited(
+        ref
+            .read(sftpBookmarkControllerProvider.notifier)
+            .recordRecentPath(_bookmarkHostId, value),
+      );
+    }
   }
+
+  Future<void> _navigateToBookmarkPath(
+    String targetPath, {
+    String? bookmarkId,
+  }) async {
+    if (!mounted) return;
+    final generation = ++_listGeneration;
+    final source = service;
+    setState(() => _loading = true);
+    try {
+      final entries = await source.list(targetPath);
+      if (!mounted ||
+          generation != _listGeneration ||
+          !identical(source, service)) {
+        return;
+      }
+      setState(() {
+        _selected.clear();
+        _selecting = false;
+        path = targetPath;
+        _entries = entries;
+        _error = null;
+        _highlightedEntryPath = null;
+        _loading = false;
+      });
+      unawaited(
+        ref
+            .read(sftpBookmarkControllerProvider.notifier)
+            .recordRecentPath(_bookmarkHostId, targetPath),
+      );
+    } catch (_) {
+      if (!mounted ||
+          generation != _listGeneration ||
+          !identical(source, service)) {
+        return;
+      }
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: LText('目录不存在或无法访问：$targetPath'),
+            action: bookmarkId == null
+                ? null
+                : SnackBarAction(
+                    label: localized('移除书签'),
+                    onPressed: () {
+                      ref
+                          .read(sftpBookmarkControllerProvider.notifier)
+                          .removeBookmark(_bookmarkHostId, bookmarkId);
+                    },
+                  ),
+          ),
+        );
+    }
+  }
+
+  Future<void> _toggleCurrentBookmark() async {
+    final notifier = ref.read(sftpBookmarkControllerProvider.notifier);
+    final existing = notifier.findByPath(_bookmarkHostId, path);
+    final saved = await showAddSftpBookmarkDialog(
+      context: context,
+      ref: ref,
+      hostId: _bookmarkHostId,
+      path: path,
+      displayPath: service.displayPath(path),
+      existing: existing,
+    );
+    if (saved != null && mounted && existing == null) {
+      _message('已收藏目录「${saved.name}」');
+    }
+  }
+
+  Future<void> _openBookmarks() => showAppleBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => SftpBookmarksSheet(
+          hostId: _bookmarkHostId,
+          hostLabel: service.displayName,
+          currentPath: path,
+          currentDisplayPath: service.displayPath(path),
+          onSelectPath: (targetPath, {bookmarkId}) => _navigateToBookmarkPath(
+            targetPath,
+            bookmarkId: bookmarkId,
+          ),
+        ),
+      );
 
   Future<void> openRemoteFileLocation(String filePath) async {
     if (service.isLocal) return;
+    final parent = service.parentPath(filePath);
     setState(() {
       _selected.clear();
       _selecting = false;
-      path = service.parentPath(filePath);
+      path = parent;
       _entries = const [];
       _error = null;
       _highlightedEntryPath = filePath;
     });
     await refresh();
+    if (mounted && _error == null && path == parent) {
+      unawaited(
+        ref
+            .read(sftpBookmarkControllerProvider.notifier)
+            .recordRecentPath(_bookmarkHostId, parent),
+      );
+    }
   }
 
   void _up() => _open(service.parentPath(path));

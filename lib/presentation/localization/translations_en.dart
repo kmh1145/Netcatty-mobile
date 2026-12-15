@@ -955,6 +955,20 @@ const englishTranslations = <String, String>{
   '刷新在线状态': 'Refresh reachability',
   '离线': 'Offline',
   '跳板': 'Jump',
+  // Module 2: SFTP Directory Bookmarks
+  '收藏当前目录': 'Bookmark current folder',
+  '重命名书签': 'Rename bookmark',
+  '书签名称': 'Bookmark name',
+  '取消收藏': 'Remove bookmark',
+  '目录书签与最近路径': 'Directory bookmarks & recent',
+  '编辑书签': 'Edit bookmark',
+  '已收藏目录': 'Bookmarked folders',
+  '暂无目录书签，点击上方“收藏当前目录”即可保存常用路径':
+      'No bookmarks yet. Tap "Bookmark current folder" above to save a path.',
+  '最近访问路径': 'Recent paths',
+  '清空': 'Clear',
+  '暂无最近访问记录': 'No recent paths yet',
+  '移除书签': 'Remove bookmark',
 };
 
 /// Ordered fragments cover dynamic values and infrastructure errors that are
@@ -962,6 +976,7 @@ const englishTranslations = <String, String>{
 const englishReplacements = <(String, String)>[
   ('无法读取网络连接', 'Unable to read network connections'),
   ('已生成密钥「', 'Generated key "'),
+  ('已收藏目录「', 'Bookmarked folder "'),
   ('将从保险库中删除「', 'Delete "'),
   (
     '」，已绑定该密钥的主机将无法继续使用它认证。',
@@ -1023,6 +1038,7 @@ const englishReplacements = <(String, String)>[
   ('正则表达式无效：', 'Invalid regular expression: '),
   ('已启用 ', 'Enabled '),
   (' 条规则', ' rules'),
+  ('目录不存在或无法访问：', 'Directory does not exist or is inaccessible: '),
   ('打开链接？', 'Open link?'),
   ('无法打开链接', 'Unable to open link'),
   (
