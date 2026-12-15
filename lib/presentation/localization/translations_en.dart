@@ -859,12 +859,66 @@ const englishTranslations = <String, String>{
       'This permanently deletes all locally recorded command history and autocomplete suggestions. This cannot be undone.',
   '全部清空': 'Clear all',
   '已清空命令补全历史': 'Autocomplete history cleared',
+  // Module 6: SSH Keygen & Deploy
+  '请输入私钥口令以导出公钥': 'Enter the private key passphrase to export the public key',
+  '公钥格式无效': 'Invalid public key format',
+  '目标用户名格式无效': 'Invalid target username',
+  '公钥已存在，无需重复写入': 'Public key already exists; no duplicate write needed',
+  '公钥已成功部署到服务器': 'Public key deployed to the server',
+  '当前主机没有可用的 SSH 连接': 'No usable SSH connection for this host',
+  '仅支持通过 SSH 协议执行远程命令':
+      'Remote commands are only supported over SSH connections',
+  '暂无可用 SSH 密钥，请先生成或导入':
+      'No usable SSH keys available; generate or import one first',
+  '暂无可部署的 SSH 主机': 'No SSH hosts available for deployment',
+  '部署公钥到服务器': 'Deploy public key to server',
+  '选择 SSH 密钥': 'Select SSH key',
+  '选择目标主机': 'Select target host',
+  '目标用户（可选）': 'Target user (optional)',
+  '留空则写入当前登录用户的 authorized_keys':
+      'Leave blank to write to the current user\'s authorized_keys',
+  '临时密码（可选）': 'Temporary password (optional)',
+  '若目标主机未保存密码，可填写本次部署用密码':
+      'If no password is saved for the host, enter one for this deployment',
+  '部署成功后绑定为该主机默认私钥': 'Bind as the host\'s default key after deployment',
+  '将复用当前已连接的 SSH 会话直接部署':
+      'Will reuse the active SSH session to deploy directly',
+  '再次部署': 'Deploy again',
+  '立即部署': 'Deploy now',
+  '生成新密钥': 'Generate new key',
+  '部署公钥': 'Deploy public key',
+  '删除密钥？': 'Delete key?',
+  '请输入密钥名称': 'Please enter a key name',
+  '两次输入的口令不一致': 'Passphrases do not match',
+  '密钥算法': 'Key algorithm',
+  'Ed25519（推荐）': 'Ed25519 (Recommended)',
+  '密钥名称': 'Key name',
+  '注释（可选）': 'Comment (optional)',
+  '例如 user@device': 'e.g. user@device',
+  '私钥加密口令（可选）': 'Passphrase (optional)',
+  '留空则生成无口令私钥': 'Leave blank to generate an unencrypted private key',
+  '确认口令（可选）': 'Confirm passphrase (optional)',
+  '生成': 'Generate',
+  '已复制公钥': 'Public key copied',
+  'SHA-256 指纹': 'SHA-256 fingerprint',
+  '公钥（.pub）': 'Public key (.pub)',
+  '无法提取公钥': 'Unable to extract public key',
+  '输入口令提取公钥': 'Unlock to extract public key',
+  '复制公钥': 'Copy public key',
+  '分享 .pub': 'Share .pub',
+  '部署到服务器': 'Deploy to server',
 };
 
 /// Ordered fragments cover dynamic values and infrastructure errors that are
 /// ultimately rendered by a localized text widget.
 const englishReplacements = <(String, String)>[
   ('无法读取网络连接', 'Unable to read network connections'),
+  ('已生成密钥「', 'Generated key "'),
+  ('将从保险库中删除「', 'Delete "'),
+  (
+    '」，已绑定该密钥的主机将无法继续使用它认证。',
+    '" from the vault? Hosts bound to this key will no longer be able to authenticate with it.'
+  ),
   ('无法读取进程列表', 'Unable to read the process list'),
   (
     'Gist 元数据过大（修订历史或其他文件太多），请新建一个只存放保险库的 Gist',
@@ -912,6 +966,12 @@ const englishReplacements = <(String, String)>[
   ('目标主机名无效或过长', 'Target hostname is empty or too long'),
   ('私钥格式无法识别：', 'Unrecognised private key format: '),
   ('私钥解析失败：', 'Failed to parse private key: '),
+  ('部署公钥失败：', 'Failed to deploy public key: '),
+  ('部署公钥失败', 'Failed to deploy public key'),
+  ('未收到确认输出', 'no confirmation output received'),
+  ('退出码', 'exit code'),
+  ('生成密钥失败：', 'Failed to generate key: '),
+  ('（用户：', ' (user: '),
   ('打开链接？', 'Open link?'),
   ('无法打开链接', 'Unable to open link'),
   (

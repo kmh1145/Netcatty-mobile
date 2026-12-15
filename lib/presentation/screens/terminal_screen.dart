@@ -33,6 +33,7 @@ import '../widgets/ai_chat_sheet.dart';
 import '../widgets/host_system_icon.dart';
 import '../widgets/port_forward_sheet.dart';
 import '../widgets/server_monitor_sheet.dart';
+import '../widgets/ssh_key_deploy_dialog.dart';
 import '../theme.dart';
 import '../widgets/terminal_autocomplete_popup.dart';
 import '../widgets/terminal_ghost_text.dart';
@@ -314,7 +315,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                   },
                                 ),
                         ),
-                        if (visibleSession != null)
+                        if (visibleSession != null) ...[
                           ApplePress(
                             child: IconButton(
                               key: const ValueKey(
@@ -328,6 +329,30 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                               icon: const Icon(Icons.monitor_heart_outlined),
                             ),
                           ),
+                          if (visibleSession.isSsh)
+                            ApplePopupMenuButton<String>(
+                              key: const ValueKey('terminal-session-menu'),
+                              tooltip: localized('更多'),
+                              icon: const Icon(Icons.more_vert),
+                              onSelected: (value) {
+                                if (value == 'deploy-key') {
+                                  showDeployPublicKeyDialog(
+                                    context: context,
+                                    ref: ref,
+                                    initialHost: visibleSession.host,
+                                    activeSession: visibleSession,
+                                  );
+                                }
+                              },
+                              itemBuilder: (_) => const [
+                                AppleMenuEntry(
+                                  value: 'deploy-key',
+                                  label: '部署公钥',
+                                  icon: Icons.vpn_key_outlined,
+                                ),
+                              ],
+                            ),
+                        ],
                       ],
                     ),
                   ),
