@@ -229,3 +229,13 @@ flutter run --dart-define=GITHUB_OAUTH_CLIENT_ID=<your-client-id>
 ## License
 
 本项目采用 [GPL-3.0-or-later](LICENSE)，延续上游 Netcatty 的许可证。
+
+## Star History
+
+<a href="https://www.star-history.com/#kmh1145/Netcatty-mobile&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=kmh1145/Netcatty-mobile&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=kmh1145/Netcatty-mobile&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=kmh1145/Netcatty-mobile&type=Date" />
+  </picture>
+</a>
