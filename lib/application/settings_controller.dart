@@ -117,4 +117,20 @@ class SettingsController extends StateNotifier<AppSettings> {
     final persisted = await repository.loadSettings();
     await update(persisted.copyWith(skippedUpdateVersion: version.trim()));
   }
+
+  Future<void> updateTerminalHighlightEnabled(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(terminalHighlightEnabled: enabled));
+  }
+
+  Future<void> updateTerminalHighlightRules(
+    List<TerminalHighlightRule> rules,
+  ) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(
+        terminalHighlightRules: List<TerminalHighlightRule>.unmodifiable(rules),
+      ),
+    );
+  }
 }

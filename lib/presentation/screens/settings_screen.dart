@@ -38,6 +38,7 @@ import '../widgets/ai_providers_page.dart';
 import '../widgets/github_manual_config.dart';
 import '../widgets/home_back_scope.dart';
 import '../widgets/prism_bridge.dart';
+import '../widgets/terminal_highlight_rules_page.dart';
 import '../../infrastructure/ai/ai_agent_step.dart';
 import '../widgets/ai_approval.dart';
 
@@ -897,6 +898,53 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           subtitle: const LText('删除本地记录的命令补全历史'),
                           trailing: const Icon(Icons.delete_outline),
                           onTap: _confirmClearAutocompleteHistory,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            _groupLabel('关键字高亮'),
+            Builder(
+              builder: (context) {
+                final currentSettings = ref.watch(settingsControllerProvider);
+                final enabledCount = currentSettings.terminalHighlightRules
+                    .where((rule) => rule.enabled)
+                    .length;
+                return Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      children: [
+                        AppleSwitchListTile(
+                          key: const ValueKey('terminal-highlight-enabled'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('终端关键字高亮'),
+                          subtitle: const LText(
+                            '对日志级别、IP 地址及自定义正则关键字自动着色',
+                          ),
+                          value: currentSettings.terminalHighlightEnabled,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateTerminalHighlightEnabled(value),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const ValueKey('terminal-highlight-rules'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('高亮规则管理'),
+                          subtitle: LText(
+                            '已启用 $enabledCount / ${currentSettings.terminalHighlightRules.length} 条规则',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  const TerminalHighlightRulesPage(),
+                            ),
+                          ),
                         ),
                       ],
                     ),

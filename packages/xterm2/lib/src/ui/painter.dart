@@ -255,6 +255,18 @@ class TerminalPainter {
     );
   }
 
+  @pragma('vm:prefer-inline')
+  void paintHighlightSpan(
+    Canvas canvas,
+    Offset offset,
+    int startColumn,
+    int endColumn,
+    Color color,
+  ) {
+    if (endColumn <= startColumn) return;
+    paintBackgroundRun(canvas, offset, startColumn, endColumn, color);
+  }
+
   /// Paints [line] to [canvas] at [offset]. The x offset of [offset] is usually
   /// 0, and the y offset is the top of the line.
   bool paintLine(
@@ -366,10 +378,12 @@ class TerminalPainter {
     Color? cursorForeground,
     Color? foregroundOverride,
     bool ensureSelectionContrast = false,
+    List<TerminalLineHighlightSpan>? highlightSpans,
   }) {
     final cellData = CellData.empty();
     final cellWidth = _cellSize.width;
     final hasCombiningCharacters = line.hasCombiningCharacters;
+    final hasSpans = highlightSpans != null && highlightSpans.isNotEmpty;
     var hasBlinkingText = false;
     for (var i = 0; i < line.length; i++) {
       line.getCellData(i, cellData);
@@ -390,6 +404,31 @@ class TerminalPainter {
         hasBlinkingText = true;
       }
 
+      Color? cellForegroundOverride;
+      var cellBoldOverride = false;
+      if (i == cursorColumn) {
+        cellForegroundOverride = cursorForeground;
+      } else {
+        cellForegroundOverride = foregroundOverride;
+        if (hasSpans) {
+          var bestFgPriority = -0x7fffffff;
+          Color? spanFg;
+          for (final span in highlightSpans) {
+            if (i >= span.start && i < span.end) {
+              if (span.bold) cellBoldOverride = true;
+              if (span.foregroundColor != null &&
+                  span.priority >= bestFgPriority) {
+                bestFgPriority = span.priority;
+                spanFg = span.foregroundColor;
+              }
+            }
+          }
+          if (cellForegroundOverride == null && spanFg != null) {
+            cellForegroundOverride = spanFg;
+          }
+        }
+      }
+
       paintCellForeground(
         canvas,
         cellOffset,
@@ -400,10 +439,8 @@ class TerminalPainter {
         },
         blinkVisible: blinkVisible,
         activeHyperlinkId: activeHyperlinkId,
-        foregroundOverride: switch (i == cursorColumn) {
-          true => cursorForeground,
-          false => foregroundOverride,
-        },
+        foregroundOverride: cellForegroundOverride,
+        boldOverride: cellBoldOverride,
         ensureSelectionContrast: ensureSelectionContrast && i != cursorColumn,
         nextCellBlank: nextCode == 0 || nextCode == 0x20,
       );
@@ -432,6 +469,7 @@ class TerminalPainter {
     bool blinkVisible = true,
     int? activeHyperlinkId,
     Color? foregroundOverride,
+    bool boldOverride = false,
     bool ensureSelectionContrast = false,
     bool nextCellBlank = false,
   }) {
@@ -439,7 +477,9 @@ class TerminalPainter {
     if (charCode == 0) return;
     if (charCode == 0x09) return;
 
-    final cellFlags = cellData.flags;
+    final cellFlags = boldOverride
+        ? (cellData.flags | CellFlags.bold)
+        : cellData.flags;
     if (cellFlags & CellFlags.invisible != 0) return;
     if (cellFlags & CellFlags.blink != 0 && !blinkVisible) return;
 
@@ -553,7 +593,7 @@ class TerminalPainter {
       return;
     }
 
-    final visualFlags = cellData.flags & CellAttr.visualMask;
+    final visualFlags = cellFlags & CellAttr.visualMask;
     final hyperlinkFlag = switch (isActiveHyperlink) {
       true => CellAttr.hyperlinkMarker,
       false => 0,

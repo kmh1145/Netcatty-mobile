@@ -907,6 +907,42 @@ const englishTranslations = <String, String>{
   '复制公钥': 'Copy public key',
   '分享 .pub': 'Share .pub',
   '部署到服务器': 'Deploy to server',
+  // Module 5: Terminal search & keyword highlight
+  '错误 / 失败': 'Error / Failure',
+  '警告': 'Warning',
+  '信息 / 成功': 'Info / Success',
+  'IPv4 地址': 'IPv4 Address',
+  '时间戳': 'Timestamp',
+  '搜索缓冲区': 'Search buffer',
+  '上一个': 'Previous',
+  '下一个': 'Next',
+  '终端关键字高亮': 'Terminal keyword highlight',
+  '恢复默认规则': 'Restore defaults',
+  '新增规则': 'Add rule',
+  '启用终端关键字高亮': 'Enable terminal keyword highlight',
+  '仅对当前可见行进行匹配与着色，保证高速日志刷屏时终端流畅滚动':
+      'Matches and colors only visible rows so fast log streams scroll smoothly',
+  '暂无高亮规则': 'No highlight rules',
+  '正则': 'Regex',
+  '关键字': 'Keyword',
+  '恢复默认高亮规则？': 'Restore default highlight rules?',
+  '将替换为内置的运维高亮规则（ERROR、WARN、INFO、IPv4 与时间戳）。':
+      'This replaces your rules with built-in ops presets (ERROR, WARN, INFO, IPv4, and timestamps).',
+  '请输入规则名称': 'Please enter a rule name',
+  '请输入匹配关键字或表达式': 'Please enter a keyword or pattern',
+  '新增高亮规则': 'New highlight rule',
+  '编辑高亮规则': 'Edit highlight rule',
+  '规则名称': 'Rule name',
+  '匹配关键字或正则表达式': 'Keyword or regex pattern',
+  '例如 ERROR 或 \\b\\d+ms\\b': 'e.g. ERROR or \\b\\d+ms\\b',
+  '使用正则表达式': 'Use regular expression',
+  '加粗显示': 'Bold',
+  '文字颜色': 'Text color',
+  '背景颜色': 'Background color',
+  '关键字高亮': 'Keyword highlight',
+  '对日志级别、IP 地址及自定义正则关键字自动着色':
+      'Automatically colorizes log levels, IP addresses, and custom regex patterns',
+  '高亮规则管理': 'Highlight rules',
 };
 
 /// Ordered fragments cover dynamic values and infrastructure errors that are
@@ -972,6 +1008,9 @@ const englishReplacements = <(String, String)>[
   ('退出码', 'exit code'),
   ('生成密钥失败：', 'Failed to generate key: '),
   ('（用户：', ' (user: '),
+  ('正则表达式无效：', 'Invalid regular expression: '),
+  ('已启用 ', 'Enabled '),
+  (' 条规则', ' rules'),
   ('打开链接？', 'Open link?'),
   ('无法打开链接', 'Unable to open link'),
   (

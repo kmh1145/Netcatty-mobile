@@ -27,6 +27,7 @@ import '../../infrastructure/ssh/pane_aware_selection.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
 import '../../infrastructure/ssh/terminal_picture_in_picture_service.dart';
 import '../../infrastructure/storage/vault_repository.dart';
+import '../../infrastructure/terminal/terminal_search_and_highlight.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/custom_background.dart';
 import '../widgets/ai_chat_sheet.dart';
@@ -37,6 +38,8 @@ import '../widgets/ssh_key_deploy_dialog.dart';
 import '../theme.dart';
 import '../widgets/terminal_autocomplete_popup.dart';
 import '../widgets/terminal_ghost_text.dart';
+import '../widgets/terminal_highlight_rules_page.dart';
+import '../widgets/terminal_search_bar.dart';
 import '../widgets/terminal_special_keys.dart';
 import '../widgets/system_management/system_management_sheet.dart';
 
@@ -60,6 +63,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   StreamSubscription<bool>? _pictureInPictureSubscription;
   final _keyboard = _TerminalKeyboardBridge();
   final _autocomplete = _TerminalAutocompleteBridge();
+  final _searchBridge = _TerminalSearchBridge();
 
   @override
   void initState() {
@@ -101,6 +105,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
               value.terminalAutocompleteHistoryScope,
           terminalAutocompleteShowSnippets:
               value.terminalAutocompleteShowSnippets,
+          terminalHighlightEnabled: value.terminalHighlightEnabled,
+          terminalHighlightRules: value.terminalHighlightRules,
           language: value.language,
           customBackground: hasCustomBackground(value),
         ),
@@ -318,6 +324,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                         if (visibleSession != null) ...[
                           ApplePress(
                             child: IconButton(
+                              key: const ValueKey('terminal-search-button'),
+                              tooltip: localized('搜索缓冲区'),
+                              onPressed: _searchBridge.toggle,
+                              icon: const Icon(Icons.search),
+                            ),
+                          ),
+                          ApplePress(
+                            child: IconButton(
                               key: const ValueKey(
                                 'terminal-performance-monitor',
                               ),
@@ -329,29 +343,49 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                               icon: const Icon(Icons.monitor_heart_outlined),
                             ),
                           ),
-                          if (visibleSession.isSsh)
-                            ApplePopupMenuButton<String>(
-                              key: const ValueKey('terminal-session-menu'),
-                              tooltip: localized('更多'),
-                              icon: const Icon(Icons.more_vert),
-                              onSelected: (value) {
-                                if (value == 'deploy-key') {
-                                  showDeployPublicKeyDialog(
-                                    context: context,
-                                    ref: ref,
-                                    initialHost: visibleSession.host,
-                                    activeSession: visibleSession,
-                                  );
-                                }
-                              },
-                              itemBuilder: (_) => const [
-                                AppleMenuEntry(
+                          ApplePopupMenuButton<String>(
+                            key: const ValueKey('terminal-session-menu'),
+                            tooltip: localized('更多'),
+                            icon: const Icon(Icons.more_vert),
+                            onSelected: (value) {
+                              if (value == 'search') {
+                                _searchBridge.open();
+                              } else if (value == 'highlight-rules') {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const TerminalHighlightRulesPage(),
+                                  ),
+                                );
+                              } else if (value == 'deploy-key') {
+                                showDeployPublicKeyDialog(
+                                  context: context,
+                                  ref: ref,
+                                  initialHost: visibleSession.host,
+                                  activeSession: visibleSession,
+                                );
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const AppleMenuEntry(
+                                value: 'search',
+                                label: '搜索缓冲区',
+                                icon: Icons.search,
+                              ),
+                              const AppleMenuEntry(
+                                value: 'highlight-rules',
+                                label: '关键字高亮',
+                                icon: Icons.highlight_outlined,
+                              ),
+                              if (visibleSession.isSsh)
+                                const AppleMenuEntry(
                                   value: 'deploy-key',
                                   label: '部署公钥',
                                   icon: Icons.vpn_key_outlined,
+                                  startsSection: true,
                                 ),
-                              ],
-                            ),
+                            ],
+                          ),
                         ],
                       ],
                     ),
@@ -404,9 +438,15 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                         pictureInPicture ? null : _keyboard,
                                     autocompleteBridge:
                                         pictureInPicture ? null : _autocomplete,
+                                    searchBridge:
+                                        pictureInPicture ? null : _searchBridge,
                                     autocompleteSettings: autocompleteSettings,
                                     historyStore: historyStore,
                                     snippets: snippets,
+                                    highlightEnabled:
+                                        settings.terminalHighlightEnabled,
+                                    highlightRules:
+                                        settings.terminalHighlightRules,
                                     pictureInPicture: pictureInPicture,
                                     transparentBackground:
                                         customBackground && !pictureInPicture,
@@ -786,6 +826,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       bool terminalAutocompletePopupMenu,
       String terminalAutocompleteHistoryScope,
       bool terminalAutocompleteShowSnippets,
+      bool terminalHighlightEnabled,
+      List<TerminalHighlightRule> terminalHighlightRules,
       String language,
       bool customBackground,
     }) settings,
@@ -814,9 +856,12 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           autoResize: autoResize,
           keyboard: focused ? _keyboard : null,
           autocompleteBridge: focused ? _autocomplete : null,
+          searchBridge: focused ? _searchBridge : null,
           autocompleteSettings: autocompleteSettings,
           historyStore: historyStore,
           snippets: snippets,
+          highlightEnabled: settings.terminalHighlightEnabled,
+          highlightRules: settings.terminalHighlightRules,
           pictureInPicture: false,
           transparentBackground: customBackground,
           onActivate: () => _focusSplitPane(paneIndex, paneSession, sessions),

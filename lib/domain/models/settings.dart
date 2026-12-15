@@ -54,6 +54,133 @@ class TerminalCustomKey {
       };
 }
 
+class TerminalHighlightRule {
+  const TerminalHighlightRule({
+    required this.id,
+    required this.name,
+    required this.pattern,
+    this.isRegex = true,
+    this.caseSensitive = false,
+    this.foregroundColorValue,
+    this.backgroundColorValue,
+    this.bold = false,
+    this.enabled = true,
+  });
+
+  factory TerminalHighlightRule.fromJson(Map<String, dynamic> json) =>
+      TerminalHighlightRule(
+        id: json['id']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        pattern: json['pattern']?.toString() ?? '',
+        isRegex: json['isRegex'] != false,
+        caseSensitive: json['caseSensitive'] == true,
+        foregroundColorValue: (json['foregroundColorValue'] as num?)?.toInt(),
+        backgroundColorValue: (json['backgroundColorValue'] as num?)?.toInt(),
+        bold: json['bold'] == true,
+        enabled: json['enabled'] != false,
+      );
+
+  final String id;
+  final String name;
+  final String pattern;
+  final bool isRegex;
+  final bool caseSensitive;
+  final int? foregroundColorValue;
+  final int? backgroundColorValue;
+  final bool bold;
+  final bool enabled;
+
+  TerminalHighlightRule copyWith({
+    String? id,
+    String? name,
+    String? pattern,
+    bool? isRegex,
+    bool? caseSensitive,
+    int? foregroundColorValue,
+    bool clearForegroundColor = false,
+    int? backgroundColorValue,
+    bool clearBackgroundColor = false,
+    bool? bold,
+    bool? enabled,
+  }) =>
+      TerminalHighlightRule(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        pattern: pattern ?? this.pattern,
+        isRegex: isRegex ?? this.isRegex,
+        caseSensitive: caseSensitive ?? this.caseSensitive,
+        foregroundColorValue: clearForegroundColor
+            ? null
+            : (foregroundColorValue ?? this.foregroundColorValue),
+        backgroundColorValue: clearBackgroundColor
+            ? null
+            : (backgroundColorValue ?? this.backgroundColorValue),
+        bold: bold ?? this.bold,
+        enabled: enabled ?? this.enabled,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'pattern': pattern,
+        'isRegex': isRegex,
+        'caseSensitive': caseSensitive,
+        if (foregroundColorValue != null)
+          'foregroundColorValue': foregroundColorValue,
+        if (backgroundColorValue != null)
+          'backgroundColorValue': backgroundColorValue,
+        'bold': bold,
+        'enabled': enabled,
+      };
+}
+
+const defaultTerminalHighlightRules = <TerminalHighlightRule>[
+  TerminalHighlightRule(
+    id: 'preset-error',
+    name: '错误 / 失败',
+    pattern: r'\b(ERROR|FATAL|FAIL|FAILED|CRITICAL|EXCEPTION|PANIC)\b',
+    isRegex: true,
+    caseSensitive: false,
+    foregroundColorValue: 0xFFFF5F56,
+    bold: true,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-warn',
+    name: '警告',
+    pattern: r'\b(WARN|WARNING|DEPRECATED)\b',
+    isRegex: true,
+    caseSensitive: false,
+    foregroundColorValue: 0xFFFFBD2E,
+    bold: true,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-info',
+    name: '信息 / 成功',
+    pattern: r'\b(INFO|SUCCESS|OK|PASSED|READY)\b',
+    isRegex: true,
+    caseSensitive: false,
+    foregroundColorValue: 0xFF27C93F,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-ipv4',
+    name: 'IPv4 地址',
+    pattern:
+        r'\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?\b',
+    isRegex: true,
+    caseSensitive: true,
+    foregroundColorValue: 0xFF5AC8FA,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-timestamp',
+    name: '时间戳',
+    pattern:
+        r'\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b',
+    isRegex: true,
+    caseSensitive: true,
+    foregroundColorValue: 0xFFA78BFA,
+  ),
+];
+
 class AppSettings {
   const AppSettings({
     this.themeMode = 'dark',
@@ -98,6 +225,8 @@ class AppSettings {
     this.skippedUpdateVersion = '',
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
+    this.terminalHighlightEnabled = false,
+    this.terminalHighlightRules = defaultTerminalHighlightRules,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -207,6 +336,20 @@ class AppSettings {
           json['skippedUpdateVersion']?.toString().trim() ?? '',
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
+      terminalHighlightEnabled: json['terminalHighlightEnabled'] == true,
+      terminalHighlightRules: json.containsKey('terminalHighlightRules')
+          ? List<TerminalHighlightRule>.unmodifiable(
+              (json['terminalHighlightRules'] as List? ?? const [])
+                  .whereType<Map>()
+                  .map(
+                    (value) => TerminalHighlightRule.fromJson(
+                      Map<String, dynamic>.from(value),
+                    ),
+                  )
+                  .where(
+                      (rule) => rule.id.isNotEmpty && rule.pattern.isNotEmpty),
+            )
+          : defaultTerminalHighlightRules,
     );
   }
 
@@ -307,6 +450,8 @@ class AppSettings {
   final String skippedUpdateVersion;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
+  final bool terminalHighlightEnabled;
+  final List<TerminalHighlightRule> terminalHighlightRules;
 
   AppSettings copyWith({
     String? themeMode,
@@ -351,6 +496,8 @@ class AppSettings {
     String? skippedUpdateVersion,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
+    bool? terminalHighlightEnabled,
+    List<TerminalHighlightRule>? terminalHighlightRules,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -411,6 +558,10 @@ class AppSettings {
         skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
+        terminalHighlightEnabled:
+            terminalHighlightEnabled ?? this.terminalHighlightEnabled,
+        terminalHighlightRules:
+            terminalHighlightRules ?? this.terminalHighlightRules,
       );
 
   Map<String, dynamic> toJson() => {
@@ -457,6 +608,9 @@ class AppSettings {
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':
             terminalCustomKeys.map((key) => key.toJson()).toList(),
+        'terminalHighlightEnabled': terminalHighlightEnabled,
+        'terminalHighlightRules':
+            terminalHighlightRules.map((rule) => rule.toJson()).toList(),
       };
 
   static String _serverViewMode(String? value) =>
