@@ -953,28 +953,77 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
             ),
             _groupLabel('主机列表'),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Column(
-                  children: [
-                    AppleSwitchListTile(
-                      key: const ValueKey('host-tap-connects'),
-                      contentPadding: EdgeInsets.zero,
-                      title: const LText('点击主机直接连接'),
-                      subtitle: const LText(
-                        '长按主机查看详情、复制 IP；关闭后点击主机先显示详情',
-                      ),
-                      value:
-                          ref.watch(settingsControllerProvider).hostTapConnects,
-                      onChanged: (value) => ref
-                          .read(settingsControllerProvider.notifier)
-                          .updateHostTapConnects(value),
+            Builder(
+              builder: (context) {
+                final currentSettings = ref.watch(settingsControllerProvider);
+                return Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      children: [
+                        AppleSwitchListTile(
+                          key: const ValueKey('host-tap-connects'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('点击主机直接连接'),
+                          subtitle: const LText(
+                            '长按主机查看详情、复制 IP；关闭后点击主机先显示详情',
+                          ),
+                          value: currentSettings.hostTapConnects,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateHostTapConnects(value),
+                        ),
+                        const Divider(height: 1),
+                        AppleSwitchListTile(
+                          key: const ValueKey('host-probe-enabled'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('主机在线与延迟探测'),
+                          subtitle: const LText(
+                            '使用轻量 TCP 握手检测主机在线状态与延迟；默认关闭以节省电量与流量',
+                          ),
+                          value: currentSettings.hostProbeEnabled,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateHostProbeEnabled(value),
+                        ),
+                        if (currentSettings.hostProbeEnabled) ...[
+                          const Divider(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const LText(
+                                  '单次探测超时',
+                                  style: TextStyle(fontSize: 16),
+                                ),
+                                const SizedBox(height: 10),
+                                AppleSegmentedControl<int>(
+                                  key: const ValueKey('host-probe-timeout'),
+                                  segments: const [
+                                    (1000, '1 秒'),
+                                    (2500, '2.5 秒'),
+                                    (5000, '5 秒'),
+                                  ],
+                                  value: const {1000, 2500, 5000}.contains(
+                                    currentSettings.hostProbeTimeoutMs,
+                                  )
+                                      ? currentSettings.hostProbeTimeoutMs
+                                      : 2500,
+                                  onChanged: (value) => ref
+                                      .read(settingsControllerProvider.notifier)
+                                      .updateHostProbeTimeoutMs(value),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
           ]),
         _SettingsSection.island => _page('灵动岛', [

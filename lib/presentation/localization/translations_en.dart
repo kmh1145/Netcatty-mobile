@@ -943,6 +943,18 @@ const englishTranslations = <String, String>{
   '对日志级别、IP 地址及自定义正则关键字自动着色':
       'Automatically colorizes log levels, IP addresses, and custom regex patterns',
   '高亮规则管理': 'Highlight rules',
+  // Module 4: Host TCP latency / online probe
+  '主机在线与延迟探测': 'Host reachability & latency probe',
+  '使用轻量 TCP 握手检测主机在线状态与延迟；默认关闭以节省电量与流量':
+      'Uses lightweight TCP handshakes to measure host reachability and latency; off by default to save battery and data',
+  '单次探测超时': 'Probe timeout',
+  '1 秒': '1s',
+  '2.5 秒': '2.5s',
+  '5 秒': '5s',
+  '探测延迟': 'Probe latency',
+  '刷新在线状态': 'Refresh reachability',
+  '离线': 'Offline',
+  '跳板': 'Jump',
 };
 
 /// Ordered fragments cover dynamic values and infrastructure errors that are

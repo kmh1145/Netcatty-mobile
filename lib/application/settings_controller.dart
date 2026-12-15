@@ -133,4 +133,16 @@ class SettingsController extends StateNotifier<AppSettings> {
       ),
     );
   }
+
+  Future<void> updateHostProbeEnabled(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(hostProbeEnabled: enabled));
+  }
+
+  Future<void> updateHostProbeTimeoutMs(int timeoutMs) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(hostProbeTimeoutMs: timeoutMs.clamp(500, 10000)),
+    );
+  }
 }

@@ -227,6 +227,8 @@ class AppSettings {
     this.terminalCustomKeys = const [],
     this.terminalHighlightEnabled = false,
     this.terminalHighlightRules = defaultTerminalHighlightRules,
+    this.hostProbeEnabled = false,
+    this.hostProbeTimeoutMs = 2500,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -350,6 +352,10 @@ class AppSettings {
                       (rule) => rule.id.isNotEmpty && rule.pattern.isNotEmpty),
             )
           : defaultTerminalHighlightRules,
+      hostProbeEnabled: json['hostProbeEnabled'] == true,
+      hostProbeTimeoutMs:
+          ((json['hostProbeTimeoutMs'] as num?)?.toInt() ?? 2500)
+              .clamp(500, 10000),
     );
   }
 
@@ -452,6 +458,8 @@ class AppSettings {
   final List<TerminalCustomKey> terminalCustomKeys;
   final bool terminalHighlightEnabled;
   final List<TerminalHighlightRule> terminalHighlightRules;
+  final bool hostProbeEnabled;
+  final int hostProbeTimeoutMs;
 
   AppSettings copyWith({
     String? themeMode,
@@ -498,6 +506,8 @@ class AppSettings {
     List<TerminalCustomKey>? terminalCustomKeys,
     bool? terminalHighlightEnabled,
     List<TerminalHighlightRule>? terminalHighlightRules,
+    bool? hostProbeEnabled,
+    int? hostProbeTimeoutMs,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -562,6 +572,8 @@ class AppSettings {
             terminalHighlightEnabled ?? this.terminalHighlightEnabled,
         terminalHighlightRules:
             terminalHighlightRules ?? this.terminalHighlightRules,
+        hostProbeEnabled: hostProbeEnabled ?? this.hostProbeEnabled,
+        hostProbeTimeoutMs: hostProbeTimeoutMs ?? this.hostProbeTimeoutMs,
       );
 
   Map<String, dynamic> toJson() => {
@@ -611,6 +623,8 @@ class AppSettings {
         'terminalHighlightEnabled': terminalHighlightEnabled,
         'terminalHighlightRules':
             terminalHighlightRules.map((rule) => rule.toJson()).toList(),
+        'hostProbeEnabled': hostProbeEnabled,
+        'hostProbeTimeoutMs': hostProbeTimeoutMs,
       };
 
   static String _serverViewMode(String? value) =>
