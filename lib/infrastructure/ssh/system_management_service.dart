@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../domain/models/system_management.dart';
+import 'ssh_key_deploy_service.dart';
 import 'ssh_service.dart';
 
 class RemoteCommandException implements Exception {
@@ -61,6 +62,15 @@ class FirewallSudoPasswordRequired implements Exception {
   String toString() => message;
 }
 
+class SshAdminSudoPasswordRequired implements Exception {
+  const SshAdminSudoPasswordRequired(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 const tmuxNotFoundMessage = '未找到 tmux 命令，请先安装 tmux 后再重试。';
 const caddyNotFoundMessage = '未检测到 Caddy，请先安装 Caddy 后再重试。';
 
@@ -95,6 +105,8 @@ class SystemManagementService {
   final _cronSudoPasswords = <String, String>{};
   final _firewallPrivileges = <String, _ServicePrivilege>{};
   final _firewallSudoPasswords = <String, String>{};
+  final _sshAdminPrivileges = <String, _ServicePrivilege>{};
+  final _sshAdminSudoPasswords = <String, String>{};
 
   Future<List<RemoteProcess>> listProcesses(
     ActiveTerminalSession session,
@@ -1604,6 +1616,11 @@ class SystemManagementService {
     _firewallPrivileges[session.id] = _ServicePrivilege.sudoPassword;
   }
 
+  void setSshAdminSudoPassword(ActiveTerminalSession session, String password) {
+    _sshAdminSudoPasswords[session.id] = password;
+    _sshAdminPrivileges[session.id] = _ServicePrivilege.sudoPassword;
+  }
+
   Future<List<CronJob>> listCronJobs(
     ActiveTerminalSession session, {
     CronScope scope = CronScope.user,
@@ -2493,6 +2510,622 @@ class SystemManagementService {
         checkOutputPermissionError: requireRootOutputCheck,
       );
 
+  // ---------------------------------------------------------------------------
+  // SSH Login, Authorized Keys, Fail2ban & Password Management
+  // ---------------------------------------------------------------------------
+
+  Future<SshManagementSnapshot> sshManagementStatus(
+    ActiveTerminalSession session,
+  ) async {
+    final user = _resolveSessionUsername(session);
+    final homeExpr = _homeResolutionShellExpr(user);
+    final detectCmd = 'LC_ALL=C; '
+        'cur_user=${user.isEmpty ? r'"$(id -un)"' : shellQuote(user)}; '
+        'echo "__SSH_USER__=\$cur_user"; '
+        'target_home=\$($homeExpr); '
+        '[ -n "\$target_home" ] || target_home="\$HOME"; '
+        'echo "__SSHD_DROPIN_EXISTS__=\$([ -d /etc/ssh/sshd_config.d ] && echo 1 || echo 0)"; '
+        'echo "__SSHD_T__"; '
+        '(sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null || sshd -T 2>/dev/null || /usr/sbin/sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null || true); '
+        'echo "__SSHD_CONF__"; '
+        'cat /etc/ssh/sshd_config 2>/dev/null || true; '
+        'echo "__AUTH_KEYS__"; '
+        '[ -f "\$target_home/.ssh/authorized_keys" ] && cat "\$target_home/.ssh/authorized_keys" 2>/dev/null || true; '
+        'has_f2b=0; command -v fail2ban-client >/dev/null 2>&1 && has_f2b=1; '
+        'echo "__F2B_PRESENT__=\$has_f2b"; '
+        'if [ "\$has_f2b" = 1 ]; then '
+        'echo "__F2B_STATUS__"; fail2ban-client status 2>&1 || true; '
+        'echo "__F2B_SSHD__"; fail2ban-client status sshd 2>&1 || true; '
+        'echo "__F2B_PARAMS__"; '
+        'bt=\$(fail2ban-client get sshd bantime 2>/dev/null || true); '
+        'ft=\$(fail2ban-client get sshd findtime 2>/dev/null || true); '
+        'mr=\$(fail2ban-client get sshd maxretry 2>/dev/null || true); '
+        'echo "bantime=\$bt"; echo "findtime=\$ft"; echo "maxretry=\$mr"; '
+        'fi; '
+        'echo "__F2B_LOG__"; '
+        '(tail -n 120 /var/log/fail2ban.log 2>/dev/null || journalctl -u fail2ban -n 80 --no-pager 2>/dev/null || true)';
+
+    final result = await _executeSshAdminCommand(
+      session,
+      detectCmd,
+      checkOutputPermissionError: true,
+    );
+    return parseSshManagementOutput(
+      result.stdout,
+      currentUser: user,
+      activeSshPort: session.host.port,
+    );
+  }
+
+  Future<SshLoginConfig> updateSshLoginConfig(
+    ActiveTerminalSession session, {
+    required SshLoginConfig current,
+    required int port,
+    required bool passwordAuthentication,
+    required bool pubkeyAuthentication,
+    required String permitRootLogin,
+  }) async {
+    validateSshPort(port);
+    validatePermitRootLogin(permitRootLogin);
+    if (!passwordAuthentication && !pubkeyAuthentication) {
+      throw const FormatException('不能同时禁用密码登录和密钥登录，否则将无法连接服务器');
+    }
+
+    final readConf = await _executeSshAdminCommand(
+      session,
+      'cat /etc/ssh/sshd_config 2>/dev/null || true',
+    );
+    final patchedMain = patchSshdConfigContent(
+      readConf.stdout,
+      port: port,
+      passwordAuthentication: passwordAuthentication,
+      pubkeyAuthentication: pubkeyAuthentication,
+      permitRootLogin: permitRootLogin,
+    );
+    final cmd = buildSshdUpdateCommand(
+      patchedMainConfig: patchedMain,
+      passwordAuthentication: passwordAuthentication,
+      pubkeyAuthentication: pubkeyAuthentication,
+      permitRootLogin: permitRootLogin,
+      useDropInOverride: current.dropInDirExists,
+    );
+    await _executeSshAdminCommand(session, cmd);
+    return current.copyWith(
+      port: port,
+      passwordAuthentication: passwordAuthentication,
+      pubkeyAuthentication: pubkeyAuthentication,
+      permitRootLogin: permitRootLogin,
+    );
+  }
+
+  Future<void> addAuthorizedPublicKey(
+    ActiveTerminalSession session, {
+    required String publicKey,
+    String? targetUser,
+  }) async {
+    final user = targetUser ?? _resolveSessionUsername(session);
+    final cmd = SshKeyDeployService.buildDeployPublicKeyCommand(
+      publicKey: publicKey,
+      targetUser: user.isEmpty ? null : user,
+    );
+    await _executeSshAdminCommand(session, cmd);
+  }
+
+  Future<void> deleteAuthorizedPublicKey(
+    ActiveTerminalSession session, {
+    required AuthorizedPublicKey key,
+    String? targetUser,
+  }) async {
+    final user = targetUser ?? _resolveSessionUsername(session);
+    final validUser = user.isEmpty
+        ? ''
+        : SshKeyDeployService.validateTargetUsername(user) ?? '';
+    final homeExpr = _homeResolutionShellExpr(validUser);
+    final readCmd = 'target_home=\$($homeExpr); '
+        '[ -n "\$target_home" ] || target_home="\$HOME"; '
+        '[ -f "\$target_home/.ssh/authorized_keys" ] && cat "\$target_home/.ssh/authorized_keys" || true';
+    final readResult = await _executeSshAdminCommand(session, readCmd);
+    final nextContent = removeAuthorizedKeyLine(
+      readResult.stdout,
+      target: key,
+    );
+    final b64 = base64Encode(utf8.encode(nextContent));
+    final chownStep = validUser.isEmpty
+        ? ''
+        : ' && if [ "\$(id -u)" -eq 0 ]; then chown ${shellQuote('$validUser:')} "\$ak"; fi';
+    final writeCmd = 'target_home=\$($homeExpr); '
+        '[ -n "\$target_home" ] || target_home="\$HOME"; '
+        'ak="\$target_home/.ssh/authorized_keys"; '
+        'new=\$(mktemp /tmp/netcatty-ak.XXXXXX) && '
+        'printf %s ${shellQuote(b64)} | (base64 -d 2>/dev/null || base64 -D) > "\$new" && '
+        'mv "\$new" "\$ak" && chmod 600 "\$ak"$chownStep || '
+        '{ s=\$?; rm -f "\$new"; exit \$s; }';
+    await _executeSshAdminCommand(session, writeCmd);
+  }
+
+  Future<void> unbanFail2banIp(
+    ActiveTerminalSession session, {
+    required String jail,
+    required String ip,
+  }) async {
+    final validJail = validateFail2banJail(jail);
+    final validIp = validateFail2banIp(ip);
+    await _executeSshAdminCommand(
+      session,
+      'fail2ban-client set ${shellQuote(validJail)} unbanip ${shellQuote(validIp)}',
+    );
+  }
+
+  Future<void> resetUserPassword(
+    ActiveTerminalSession session, {
+    required String username,
+    required String newPassword,
+  }) async {
+    final validUser = validateUnixUsername(username);
+    validatePasswordInput(newPassword);
+    // Pass `user:password` strictly via stdin (`chpasswd`) — never in shell args.
+    await _executePrivilegedCommand(
+      session,
+      'chpasswd',
+      privileges: _sshAdminPrivileges,
+      sudoPasswords: _sshAdminSudoPasswords,
+      onPasswordRequired: (msg) => SshAdminSudoPasswordRequired(msg),
+      promptMessage: '重置用户登录密码需要管理员权限，且 sudo 需要密码。',
+      stdinPayload: '$validUser:$newPassword\n',
+      wrapInSh: false,
+    );
+  }
+
+  static String _resolveSessionUsername(ActiveTerminalSession session) {
+    final u = session.host.username.trim();
+    if (u.isEmpty) return '';
+    try {
+      return validateUnixUsername(u);
+    } on FormatException {
+      return '';
+    }
+  }
+
+  static String _homeResolutionShellExpr(String validUser) {
+    if (validUser.isEmpty) return r'printf %s "$HOME"';
+    final q = shellQuote(validUser);
+    return '(getent passwd $q 2>/dev/null | cut -d: -f6) || '
+        'eval printf %s "~$validUser"';
+  }
+
+  static int validateSshPort(int port) {
+    if (port < 1 || port > 65535) {
+      throw const FormatException('SSH 端口必须在 1 到 65535 之间');
+    }
+    return port;
+  }
+
+  static String validatePermitRootLogin(String value) {
+    final trimmed = value.trim().toLowerCase();
+    if (!const {'yes', 'prohibit-password', 'no'}.contains(trimmed)) {
+      throw const FormatException('不支持的 Root 登录策略');
+    }
+    return trimmed;
+  }
+
+  static String validateUnixUsername(String raw) {
+    final trimmed = raw.trim();
+    if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_.-]{0,31}\$?$').hasMatch(trimmed)) {
+      throw const FormatException('用户名格式无效');
+    }
+    return trimmed;
+  }
+
+  static void validatePasswordInput(String raw) {
+    if (raw.isEmpty) {
+      throw const FormatException('新密码不能为空');
+    }
+    if (raw.contains(RegExp(r'[\x00\r\n]'))) {
+      throw const FormatException('密码不能包含换行或控制字符');
+    }
+  }
+
+  static String validateFail2banJail(String raw) {
+    final trimmed = raw.trim();
+    if (!RegExp(r'^[a-zA-Z0-9._-]{1,64}$').hasMatch(trimmed)) {
+      throw const FormatException('Jail 名称无效');
+    }
+    return trimmed;
+  }
+
+  static String validateFail2banIp(String raw) {
+    final trimmed = raw.trim();
+    final addr = InternetAddress.tryParse(trimmed);
+    if (addr == null) {
+      throw const FormatException('IP 地址格式无效');
+    }
+    return addr.address;
+  }
+
+  static SshManagementSnapshot parseSshManagementOutput(
+    String raw, {
+    required String currentUser,
+    required int activeSshPort,
+  }) {
+    final sections = <String, StringBuffer>{};
+    String? currentKey;
+    var resolvedUser = currentUser;
+    var dropInExists = false;
+    var hasFail2ban = false;
+
+    const markers = <String>{
+      '__SSHD_T__',
+      '__SSHD_CONF__',
+      '__AUTH_KEYS__',
+      '__F2B_STATUS__',
+      '__F2B_SSHD__',
+      '__F2B_PARAMS__',
+      '__F2B_LOG__',
+    };
+
+    for (final line in const LineSplitter().convert(raw)) {
+      if (line.startsWith('__SSH_USER__=')) {
+        final u = line.substring('__SSH_USER__='.length).trim();
+        if (u.isNotEmpty) resolvedUser = u;
+        continue;
+      }
+      if (line.startsWith('__SSHD_DROPIN_EXISTS__=')) {
+        dropInExists = line.endsWith('=1');
+        continue;
+      }
+      if (line.startsWith('__F2B_PRESENT__=')) {
+        hasFail2ban = line.endsWith('=1');
+        continue;
+      }
+      if (markers.contains(line)) {
+        currentKey = line;
+        sections.putIfAbsent(line, StringBuffer.new);
+        continue;
+      }
+      if (currentKey != null) {
+        sections[currentKey]!.writeln(line);
+      }
+    }
+
+    final sshdT = sections['__SSHD_T__']?.toString() ?? '';
+    final sshdConf = sections['__SSHD_CONF__']?.toString() ?? '';
+    final config = _parseSshdConfig(
+      sshdT: sshdT,
+      sshdConf: sshdConf,
+      fallbackPort: activeSshPort,
+      dropInExists: dropInExists,
+    );
+
+    final authKeysRaw = sections['__AUTH_KEYS__']?.toString() ?? '';
+    final authorizedKeys = parseAuthorizedKeysContent(authKeysRaw);
+
+    final fail2ban = _parseFail2banStatus(
+      installed: hasFail2ban,
+      statusRaw: sections['__F2B_STATUS__']?.toString() ?? '',
+      sshdRaw: sections['__F2B_SSHD__']?.toString() ?? '',
+      paramsRaw: sections['__F2B_PARAMS__']?.toString() ?? '',
+      logsRaw: sections['__F2B_LOG__']?.toString() ?? '',
+    );
+
+    return SshManagementSnapshot(
+      config: config,
+      fail2ban: fail2ban,
+      authorizedKeys: authorizedKeys,
+      currentUser: resolvedUser,
+      activeSshPort: activeSshPort,
+    );
+  }
+
+  static SshLoginConfig _parseSshdConfig({
+    required String sshdT,
+    required String sshdConf,
+    required int fallbackPort,
+    required bool dropInExists,
+  }) {
+    var port = fallbackPort;
+    var passwordAuth = true;
+    var pubkeyAuth = true;
+    var permitRoot = 'prohibit-password';
+
+    if (sshdT.trim().isNotEmpty) {
+      for (final rawLine in const LineSplitter().convert(sshdT)) {
+        final line = rawLine.trim();
+        if (line.isEmpty) continue;
+        final parts = line.split(RegExp(r'\s+'));
+        if (parts.length < 2) continue;
+        final key = parts[0].toLowerCase();
+        final val = parts[1].toLowerCase();
+        switch (key) {
+          case 'port':
+            port = int.tryParse(val) ?? port;
+          case 'passwordauthentication':
+            passwordAuth = val == 'yes';
+          case 'pubkeyauthentication':
+            pubkeyAuth = val == 'yes';
+          case 'permitrootlogin':
+            permitRoot = val == 'without-password' ? 'prohibit-password' : val;
+        }
+      }
+    } else if (sshdConf.trim().isNotEmpty) {
+      for (final rawLine in const LineSplitter().convert(sshdConf)) {
+        final line = rawLine.trim();
+        if (line.isEmpty || line.startsWith('#')) continue;
+        final parts = line.split(RegExp(r'\s+'));
+        if (parts.length < 2) continue;
+        final key = parts[0].toLowerCase();
+        final val = parts[1].toLowerCase();
+        switch (key) {
+          case 'port':
+            port = int.tryParse(val) ?? port;
+          case 'passwordauthentication':
+            passwordAuth = val == 'yes';
+          case 'pubkeyauthentication':
+            pubkeyAuth = val == 'yes';
+          case 'permitrootlogin':
+            permitRoot = val == 'without-password' ? 'prohibit-password' : val;
+        }
+      }
+    }
+
+    return SshLoginConfig(
+      port: port,
+      passwordAuthentication: passwordAuth,
+      pubkeyAuthentication: pubkeyAuth,
+      permitRootLogin: permitRoot,
+      dropInDirExists: dropInExists,
+    );
+  }
+
+  static Fail2banStatus _parseFail2banStatus({
+    required bool installed,
+    required String statusRaw,
+    required String sshdRaw,
+    required String paramsRaw,
+    required String logsRaw,
+  }) {
+    if (!installed) {
+      return Fail2banStatus(
+        installed: false,
+        running: false,
+        recentLogs: logsRaw.trim(),
+      );
+    }
+    final statusLower = statusRaw.toLowerCase();
+    final running = statusRaw.isNotEmpty &&
+        !statusLower.contains('failed to access socket') &&
+        !statusLower.contains('is fail2ban running') &&
+        !statusLower.contains('error');
+
+    final jails = <String>[];
+    final jailMatch = RegExp(r'Jail list:\s*(.+)', caseSensitive: false)
+        .firstMatch(statusRaw);
+    if (jailMatch != null) {
+      for (final j in jailMatch.group(1)!.split(',')) {
+        final name = j.trim();
+        if (name.isNotEmpty) jails.add(name);
+      }
+    }
+
+    Fail2banJailStatus? sshdJail;
+    if (sshdRaw.contains('Currently banned:') ||
+        sshdRaw.contains('Currently failed:')) {
+      int readInt(String key) {
+        final m =
+            RegExp('$key:\\s*(\\d+)', caseSensitive: false).firstMatch(sshdRaw);
+        return int.tryParse(m?.group(1) ?? '') ?? 0;
+      }
+
+      final bannedIps = <String>[];
+      final ipMatch = RegExp(r'Banned IP list:\s*(.*)', caseSensitive: false)
+          .firstMatch(sshdRaw);
+      if (ipMatch != null) {
+        for (final ip in ipMatch.group(1)!.trim().split(RegExp(r'\s+'))) {
+          if (ip.isNotEmpty) bannedIps.add(ip);
+        }
+      }
+
+      String bantime = '';
+      String findtime = '';
+      String maxretry = '';
+      for (final line in const LineSplitter().convert(paramsRaw)) {
+        if (line.startsWith('bantime=')) {
+          bantime = line.substring('bantime='.length).trim();
+        } else if (line.startsWith('findtime=')) {
+          findtime = line.substring('findtime='.length).trim();
+        } else if (line.startsWith('maxretry=')) {
+          maxretry = line.substring('maxretry='.length).trim();
+        }
+      }
+
+      sshdJail = Fail2banJailStatus(
+        name: 'sshd',
+        currentlyFailed: readInt('Currently failed'),
+        totalFailed: readInt('Total failed'),
+        currentlyBanned: readInt('Currently banned'),
+        totalBanned: readInt('Total banned'),
+        bannedIps: bannedIps,
+        bantime: bantime,
+        findtime: findtime,
+        maxretry: maxretry,
+      );
+    }
+
+    return Fail2banStatus(
+      installed: true,
+      running: running,
+      jails: jails,
+      sshdJail: sshdJail,
+      recentLogs: logsRaw.trim(),
+    );
+  }
+
+  /// Parses an `~/.ssh/authorized_keys` file into structured key entries.
+  static List<AuthorizedPublicKey> parseAuthorizedKeysContent(String raw) {
+    final result = <AuthorizedPublicKey>[];
+    final lines = const LineSplitter().convert(raw);
+    final keyPattern = RegExp(
+      r'(?:^|\s)(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|'
+      r'sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)'
+      r'\s+([A-Za-z0-9+/=]+)(?:\s+(.*))?$',
+    );
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+      final match = keyPattern.firstMatch(trimmed);
+      if (match == null) continue;
+      result.add(
+        AuthorizedPublicKey(
+          index: i,
+          keyType: match.group(1)!,
+          keyBody: match.group(2)!,
+          comment: (match.group(3) ?? '').trim(),
+          rawLine: line,
+        ),
+      );
+    }
+    return result;
+  }
+
+  static String removeAuthorizedKeyLine(
+    String existingRaw, {
+    required AuthorizedPublicKey target,
+  }) {
+    final lines = existingRaw.isEmpty
+        ? <String>[]
+        : const LineSplitter().convert(existingRaw).toList();
+    var idx = target.index;
+    if (idx < 0 ||
+        idx >= lines.length ||
+        lines[idx].trim() != target.rawLine.trim()) {
+      idx = lines.indexWhere((l) => l.trim() == target.rawLine.trim());
+    }
+    if (idx >= 0 && idx < lines.length) {
+      lines.removeAt(idx);
+    }
+    if (lines.isEmpty) return '';
+    return '${lines.join('\n')}\n';
+  }
+
+  /// Patches `Port`, `PasswordAuthentication`, `PubkeyAuthentication`, and
+  /// `PermitRootLogin` inside `/etc/ssh/sshd_config` preserving comments and
+  /// unrelated directives (before any `Match` block when inserting new directives).
+  static String patchSshdConfigContent(
+    String original, {
+    required int port,
+    required bool passwordAuthentication,
+    required bool pubkeyAuthentication,
+    required String permitRootLogin,
+  }) {
+    validateSshPort(port);
+    validatePermitRootLogin(permitRootLogin);
+    final lines = original.isEmpty
+        ? <String>[]
+        : const LineSplitter().convert(original).toList();
+
+    final desired = <String, String>{
+      'port': 'Port $port',
+      'passwordauthentication':
+          'PasswordAuthentication ${passwordAuthentication ? 'yes' : 'no'}',
+      'pubkeyauthentication':
+          'PubkeyAuthentication ${pubkeyAuthentication ? 'yes' : 'no'}',
+      'permitrootlogin': 'PermitRootLogin $permitRootLogin',
+    };
+    final replaced = <String>{};
+    var firstMatchLine = lines.length;
+    var inMatchBlock = false;
+
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+      final directive = trimmed.split(RegExp(r'\s+')).first.toLowerCase();
+      if (directive == 'match') {
+        inMatchBlock = true;
+        if (firstMatchLine == lines.length) firstMatchLine = i;
+        continue;
+      }
+      if (inMatchBlock) continue;
+      final replacement = desired[directive];
+      if (replacement != null) {
+        if (replaced.add(directive)) {
+          lines[i] = replacement;
+        } else if (directive == 'port') {
+          // Comment out secondary `Port` lines so only the chosen port binds.
+          lines[i] = '# ${lines[i]}';
+        } else {
+          lines[i] = replacement;
+        }
+      }
+    }
+
+    final missing = <String>[];
+    for (final entry in desired.entries) {
+      if (!replaced.contains(entry.key)) {
+        missing.add(entry.value);
+      }
+    }
+    if (missing.isNotEmpty) {
+      lines.insertAll(firstMatchLine, missing);
+    }
+    return lines.isEmpty ? '' : '${lines.join('\n')}\n';
+  }
+
+  /// Builds an atomic update command with temp backups, optional `00-netcatty-mobile.conf`
+  /// drop-in override (so cloud-init's `50-cloud-init.conf` cannot override auth flags),
+  /// `sshd -t` config verification, automatic rollback on error, and `sshd` reload.
+  static String buildSshdUpdateCommand({
+    required String patchedMainConfig,
+    required bool passwordAuthentication,
+    required bool pubkeyAuthentication,
+    required String permitRootLogin,
+    required bool useDropInOverride,
+  }) {
+    final mainB64 = base64Encode(utf8.encode(patchedMainConfig));
+    final dropInContent = '# Managed by Netcatty Mobile\n'
+        'PasswordAuthentication ${passwordAuthentication ? 'yes' : 'no'}\n'
+        'PubkeyAuthentication ${pubkeyAuthentication ? 'yes' : 'no'}\n'
+        'PermitRootLogin ${validatePermitRootLogin(permitRootLogin)}\n';
+    final dropInB64 = base64Encode(utf8.encode(dropInContent));
+
+    const dropInPath = '/etc/ssh/sshd_config.d/00-netcatty-mobile.conf';
+    final dropInApply = useDropInOverride
+        ? 'has_old_d=0; [ -f $dropInPath ] && { cp $dropInPath "\$bak_d" && has_old_d=1; }; '
+            'printf %s ${shellQuote(dropInB64)} | (base64 -d 2>/dev/null || base64 -D) > $dropInPath && '
+            'chmod 644 $dropInPath && '
+        : '';
+    final dropInRestore = useDropInOverride
+        ? 'if [ "\$has_old_d" = 1 ]; then cp "\$bak_d" $dropInPath; else rm -f $dropInPath; fi; '
+        : '';
+
+    return 'bak_m=\$(mktemp /tmp/netcatty-sshd-bak.XXXXXX) && '
+        'bak_d=\$(mktemp /tmp/netcatty-sshdd-bak.XXXXXX) && '
+        'cp /etc/ssh/sshd_config "\$bak_m" && '
+        'printf %s ${shellQuote(mainB64)} | (base64 -d 2>/dev/null || base64 -D) > /etc/ssh/sshd_config && '
+        'chmod 644 /etc/ssh/sshd_config && '
+        '$dropInApply'
+        '(sshd -t 2>&1 || /usr/sbin/sshd -t 2>&1) && '
+        '(systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null || '
+        'service sshd reload 2>/dev/null || service ssh reload 2>/dev/null || '
+        'rc-service sshd reload 2>/dev/null || killall -HUP sshd 2>/dev/null || true) && '
+        'rm -f "\$bak_m" "\$bak_d" || '
+        '{ s=\$?; cp "\$bak_m" /etc/ssh/sshd_config; ${dropInRestore}rm -f "\$bak_m" "\$bak_d"; exit \$s; }';
+  }
+
+  Future<_RemoteResult> _executeSshAdminCommand(
+    ActiveTerminalSession session,
+    String command, {
+    bool checkOutputPermissionError = false,
+  }) =>
+      _executePrivilegedCommand(
+        session,
+        command,
+        privileges: _sshAdminPrivileges,
+        sudoPasswords: _sshAdminSudoPasswords,
+        onPasswordRequired: (msg) => SshAdminSudoPasswordRequired(msg),
+        promptMessage: '管理 SSH 登录与安全策略需要管理员权限，且 sudo 需要密码。',
+        checkOutputPermissionError: checkOutputPermissionError,
+      );
+
   Future<_RemoteResult> _executePrivilegedCommand(
     ActiveTerminalSession session,
     String command, {
@@ -2501,19 +3134,33 @@ class SystemManagementService {
     required Exception Function(String message) onPasswordRequired,
     required String promptMessage,
     bool checkOutputPermissionError = false,
+    String? stdinPayload,
+    bool wrapInSh = true,
   }) async {
-    Future<_RemoteResult> runMode(_ServicePrivilege mode) => switch (mode) {
-          _ServicePrivilege.direct => _executeSession(session, command),
-          _ServicePrivilege.sudoNoPassword => _executeSession(
-              session,
-              'sudo -n sh -c ${shellQuote(command)}',
-            ),
-          _ServicePrivilege.sudoPassword => _executeSession(
-              session,
-              "sudo -S -p '' sh -c ${shellQuote(command)}",
-              stdinText: '${sudoPasswords[session.id] ?? ''}\n',
-            ),
-        };
+    Future<_RemoteResult> runMode(_ServicePrivilege mode) {
+      final extra = stdinPayload ?? '';
+      return switch (mode) {
+        _ServicePrivilege.direct => _executeSession(
+            session,
+            command,
+            stdinText: extra.isEmpty ? null : extra,
+          ),
+        _ServicePrivilege.sudoNoPassword => _executeSession(
+            session,
+            wrapInSh
+                ? 'sudo -n sh -c ${shellQuote(command)}'
+                : 'sudo -n $command',
+            stdinText: extra.isEmpty ? null : extra,
+          ),
+        _ServicePrivilege.sudoPassword => _executeSession(
+            session,
+            wrapInSh
+                ? "sudo -S -p '' sh -c ${shellQuote(command)}"
+                : "sudo -S -p '' $command",
+            stdinText: '${sudoPasswords[session.id] ?? ''}\n$extra',
+          ),
+      };
+    }
 
     bool hasPermissionIssue(_RemoteResult result) {
       if (!checkOutputPermissionError) return false;

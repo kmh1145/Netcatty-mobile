@@ -623,3 +623,116 @@ class FirewallStatus {
             rule.action == FirewallAction.allow && rule.touchesSshPort(sshPort),
       );
 }
+
+class SshLoginConfig {
+  const SshLoginConfig({
+    this.port = 22,
+    this.passwordAuthentication = true,
+    this.pubkeyAuthentication = true,
+    this.permitRootLogin = 'prohibit-password',
+    this.configPath = '/etc/ssh/sshd_config',
+    this.dropInDirExists = false,
+  });
+
+  final int port;
+  final bool passwordAuthentication;
+  final bool pubkeyAuthentication;
+  final String permitRootLogin;
+  final String configPath;
+  final bool dropInDirExists;
+
+  SshLoginConfig copyWith({
+    int? port,
+    bool? passwordAuthentication,
+    bool? pubkeyAuthentication,
+    String? permitRootLogin,
+    String? configPath,
+    bool? dropInDirExists,
+  }) =>
+      SshLoginConfig(
+        port: port ?? this.port,
+        passwordAuthentication:
+            passwordAuthentication ?? this.passwordAuthentication,
+        pubkeyAuthentication: pubkeyAuthentication ?? this.pubkeyAuthentication,
+        permitRootLogin: permitRootLogin ?? this.permitRootLogin,
+        configPath: configPath ?? this.configPath,
+        dropInDirExists: dropInDirExists ?? this.dropInDirExists,
+      );
+}
+
+class Fail2banJailStatus {
+  const Fail2banJailStatus({
+    required this.name,
+    this.currentlyFailed = 0,
+    this.totalFailed = 0,
+    this.currentlyBanned = 0,
+    this.totalBanned = 0,
+    this.bannedIps = const [],
+    this.bantime = '',
+    this.findtime = '',
+    this.maxretry = '',
+  });
+
+  final String name;
+  final int currentlyFailed;
+  final int totalFailed;
+  final int currentlyBanned;
+  final int totalBanned;
+  final List<String> bannedIps;
+  final String bantime;
+  final String findtime;
+  final String maxretry;
+}
+
+class Fail2banStatus {
+  const Fail2banStatus({
+    required this.installed,
+    required this.running,
+    this.jails = const [],
+    this.sshdJail,
+    this.recentLogs = '',
+  });
+
+  final bool installed;
+  final bool running;
+  final List<String> jails;
+  final Fail2banJailStatus? sshdJail;
+  final String recentLogs;
+}
+
+class AuthorizedPublicKey {
+  const AuthorizedPublicKey({
+    required this.index,
+    required this.keyType,
+    required this.keyBody,
+    required this.comment,
+    required this.rawLine,
+  });
+
+  final int index;
+  final String keyType;
+  final String keyBody;
+  final String comment;
+  final String rawLine;
+
+  String get shortPreview {
+    if (keyBody.length <= 28) return keyBody;
+    return '${keyBody.substring(0, 14)}…${keyBody.substring(keyBody.length - 10)}';
+  }
+}
+
+class SshManagementSnapshot {
+  const SshManagementSnapshot({
+    required this.config,
+    required this.fail2ban,
+    required this.authorizedKeys,
+    required this.currentUser,
+    required this.activeSshPort,
+  });
+
+  final SshLoginConfig config;
+  final Fail2banStatus fail2ban;
+  final List<AuthorizedPublicKey> authorizedKeys;
+  final String currentUser;
+  final int activeSshPort;
+}

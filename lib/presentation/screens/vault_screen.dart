@@ -11,6 +11,7 @@ import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
 import '../../infrastructure/ssh/host_auth_resolver.dart';
+import '../../infrastructure/ssh/host_connection_info_formatter.dart';
 import '../../infrastructure/ssh/host_probe_service.dart';
 import '../../application/home_navigation.dart';
 import '../../application/host_sorting.dart';
@@ -560,6 +561,11 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
           icon: Icons.copy_rounded,
         ),
         const ContextMenuAction(
+          value: _HostMenu.copyConnectionInfo,
+          label: '复制连接信息',
+          icon: Icons.assignment_outlined,
+        ),
+        const ContextMenuAction(
           value: _HostMenu.details,
           label: '查看详情',
           icon: Icons.info_outline,
@@ -589,6 +595,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
         );
       case _HostMenu.copyIp:
         _copyHostIp(host);
+      case _HostMenu.copyConnectionInfo:
+        await _copyHostConnectionInfo(host);
       case _HostMenu.details:
         _showHostDetails(host);
       case _HostMenu.edit:
@@ -604,6 +612,19 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
       const SnackBar(
         content: LText('已复制 IP'),
         duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _copyHostConnectionInfo(HostProfile host) async {
+    final vault = await ref.read(vaultControllerProvider.notifier).ready();
+    final info = formatHostConnectionInfoForAgent(host, vault);
+    await Clipboard.setData(ClipboardData(text: info));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: LText('已复制服务器连接信息（不含私钥内容）'),
+        duration: Duration(seconds: 3),
       ),
     );
   }
@@ -1318,7 +1339,15 @@ class _HostProbeBadge extends StatelessWidget {
 
 enum _HostAction { connect, edit }
 
-enum _HostMenu { connect, deployKey, copyIp, details, edit, delete }
+enum _HostMenu {
+  connect,
+  deployKey,
+  copyIp,
+  copyConnectionInfo,
+  details,
+  edit,
+  delete,
+}
 
 /// The lifted card shown above the long-press menu.
 class _HostPreview extends StatelessWidget {

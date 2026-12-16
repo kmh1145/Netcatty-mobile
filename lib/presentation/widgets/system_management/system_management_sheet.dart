@@ -10,6 +10,7 @@ import 'docker_manager_panel.dart';
 import 'firewall_manager_panel.dart';
 import '../../screens/process_list_screen.dart';
 import 'service_manager_panel.dart';
+import 'ssh_manager_panel.dart';
 import 'tmux_manager_panel.dart';
 
 class SystemManagementSheet extends StatefulWidget {
@@ -38,7 +39,7 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 7, vsync: this);
+    _tabs = TabController(length: 8, vsync: this);
   }
 
   @override
@@ -117,6 +118,10 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
                   icon: const Icon(Icons.shield_outlined),
                   text: localized('防火墙'),
                 ),
+                const Tab(
+                  icon: Icon(Icons.vpn_key_outlined),
+                  text: 'SSH',
+                ),
               ],
             ),
             const Divider(height: 1),
@@ -151,6 +156,10 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
                     service: _service,
                   ),
                   FirewallManagerPanel(
+                    session: widget.session,
+                    service: _service,
+                  ),
+                  SshManagerPanel(
                     session: widget.session,
                     service: _service,
                   ),

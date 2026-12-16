@@ -188,7 +188,7 @@ FileTransferService
 
 ## 系统管理
 
-`SystemManagementService` 将远程命令输出转换为 `domain/models/system_management.dart` 中的模型。UI 由 `SystemManagementSheet` 和七组 Panel 组成：
+`SystemManagementService` 将远程命令输出转换为 `domain/models/system_management.dart` 中的模型。UI 由 `SystemManagementSheet` 和八组 Panel 组成：
 
 - `DockerManagerPanel`
 - `DockerComposePanel`
@@ -197,6 +197,7 @@ FileTransferService
 - `TmuxManagerPanel`
 - `CronManagerPanel`
 - `FirewallManagerPanel`
+- `SshManagerPanel`
 
 「进程」标签页使用 `process_list_screen.dart` 中的 `ProcessListView`，与性能监控共用同一套实时进程视图（`server_process_service.dart`）。
 

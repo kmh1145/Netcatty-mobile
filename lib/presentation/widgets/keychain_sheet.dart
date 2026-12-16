@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../infrastructure/ssh/host_connection_info_formatter.dart';
 import '../../infrastructure/ssh/ssh_identity.dart';
 import '../../infrastructure/ssh/ssh_key_generator.dart';
 import '../localization/localized_widgets.dart';
@@ -102,7 +103,14 @@ class KeychainSheet extends ConsumerWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (!missingMaterial)
+                        if (!missingMaterial) ...[
+                          IconButton(
+                            key: ValueKey('key-export-private-${key.id}'),
+                            tooltip: localized('导出私钥'),
+                            onPressed: () =>
+                                exportPrivateKeyToPhone(context, key),
+                            icon: const Icon(Icons.download_outlined),
+                          ),
                           IconButton(
                             tooltip: localized('部署公钥'),
                             onPressed: () => showDeployPublicKeyDialog(
@@ -112,6 +120,7 @@ class KeychainSheet extends ConsumerWidget {
                             ),
                             icon: const Icon(Icons.upload_file_outlined),
                           ),
+                        ],
                         IconButton(
                           tooltip: localized('删除'),
                           onPressed: () => _confirmDelete(context, ref, key),
@@ -673,6 +682,13 @@ class _KeyDetailSheetState extends ConsumerState<_KeyDetailSheet> {
                     icon: const Icon(Icons.share_outlined, size: 18),
                     label: const LText('分享 .pub'),
                   ),
+                  if (key.privateKey.trim().isNotEmpty)
+                    OutlinedButton.icon(
+                      key: const ValueKey('key-detail-export-private'),
+                      onPressed: () => exportPrivateKeyToPhone(context, key),
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      label: const LText('导出私钥'),
+                    ),
                   FilledButton.icon(
                     key: const ValueKey('key-detail-deploy'),
                     onPressed: _publicKey == null
@@ -692,5 +708,83 @@ class _KeyDetailSheetState extends ConsumerState<_KeyDetailSheet> {
         ),
       ),
     );
+  }
+}
+
+/// Confirms and exports [key]'s private key file to phone storage (with share fallback).
+Future<void> exportPrivateKeyToPhone(
+  BuildContext context,
+  SshKeyProfile key,
+) async {
+  final rawKey = key.privateKey.trim();
+  if (rawKey.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: LText('该密钥仅包含桌面引用，没有可导出的本地私钥')),
+    );
+    return;
+  }
+  final confirmed = await showAppleDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AppleAlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded),
+          destructive: true,
+          title: const LText('导出私钥？'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const LText(
+                '导出的私钥文件包含敏感凭据，请妥善保管，切勿上传到公开仓库或发给不可信对象。',
+              ),
+              if (key.passphrase?.isEmpty ?? true) ...[
+                const SizedBox(height: 8),
+                const LText('该私钥未设置加密口令，导出文件为明文私钥。'),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const LText('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('key-confirm-export-private'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const LText('确认导出'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  if (!confirmed || !context.mounted) return;
+
+  final fileName = suggestedPrivateKeyFileName(key);
+  final normalized = '${rawKey.replaceAll('\r\n', '\n')}\n';
+  final bytes = Uint8List.fromList(utf8.encode(normalized));
+  try {
+    final savedPath = await FilePicker.platform.saveFile(
+      dialogTitle: localized('导出 SSH 私钥'),
+      fileName: fileName,
+      bytes: bytes,
+    );
+    if (!context.mounted) return;
+    if (savedPath != null && savedPath.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: LText('已导出私钥：$fileName')),
+      );
+    }
+  } catch (_) {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}${Platform.pathSeparator}$fileName');
+    await file.writeAsBytes(bytes, flush: true);
+    try {
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path)], title: fileName),
+      );
+    } finally {
+      if (await file.exists()) {
+        await file.delete().catchError((_) => file);
+      }
+    }
   }
 }

@@ -82,6 +82,7 @@ Netcatty-mobile/
 | `ssh/ssh_service.dart` | SSH/Telnet 连接、认证、主机指纹、代理、跳板机、Shell 和端口转发底层 |
 | `ssh/ssh_key_generator.dart` | Ed25519 / RSA (2048/4096) 端内 OpenSSH 密钥对生成、可选口令加密与 SHA-256 指纹 |
 | `ssh/ssh_key_deploy_service.dart` | 幂等一键部署公钥（类 `ssh-copy-id`），支持当前会话或按需临时连接与 root `chown` |
+| `ssh/host_connection_info_formatter.dart` | 导出私钥命名及供 AI Agent 使用的无私钥连接信息格式化 |
 | `ssh/host_probe_service.dart` | 原生 `Socket.connect` 轻量 TCP RTT 测量 |
 | `ssh/terminal_search_and_highlight.dart` | 终端 10,000 行回滚搜索与可见行 LRU 正则高亮装饰器 |
 | `ssh/packed_sftp_download.dart` | 远程 `tar + gzip` 流式打包下载、严格路径/符号链接校验、SAF 兼容解压与回退 |
@@ -153,7 +154,7 @@ Netcatty-mobile/
 | 文件 | 职责 |
 | --- | --- |
 | `widgets/host_editor.dart` | 完整连接编辑表单、键盘滚动、认证/跳板机/代理/高级选项 |
-| `widgets/keychain_sheet.dart` | SSH 密钥管理、生成新密钥、`.pub` 分享与公钥部署入口 |
+| `widgets/keychain_sheet.dart` | SSH 密钥管理、生成新密钥、`.pub`/私钥导出分享与公钥部署入口 |
 | `widgets/ssh_auth_dialogs.dart` / `ssh_key_deploy_dialog.dart` | 共享密钥口令/主机密钥弹窗及一键部署公钥向导 |
 | `widgets/terminal_search_bar.dart` / `terminal_highlight_rules_page.dart` | 终端悬浮搜索条（文本/大小写/正则）与关键字高亮规则管理 |
 | `widgets/sftp_bookmarks_sheet.dart` | SFTP 目录书签与最近路径面板（拖拽排序、重命名、删除） |
@@ -182,7 +183,7 @@ Netcatty-mobile/
 
 ```text
 presentation/widgets/system_management/
-├─ system_management_sheet.dart   进程 / Docker / 服务 / Caddy / tmux / 定时任务 / 防火墙 顶层 Tab
+├─ system_management_sheet.dart   进程 / Docker / 服务 / Caddy / tmux / 定时任务 / 防火墙 / SSH 顶层 Tab
 ├─ docker_manager_panel.dart       容器 / 镜像管理
 ├─ docker_compose_panel.dart       Compose 项目与常用操作
 ├─ docker_image_badge.dart         镜像品牌识别与图标
@@ -190,6 +191,7 @@ presentation/widgets/system_management/
 ├─ caddy_manager_panel.dart        Caddy 检测、反向代理站点增删改与安全重载
 ├─ cron_manager_panel.dart         用户 Crontab 增删改启停 / 系统 Cron 只读浏览与表达式解析
 ├─ firewall_manager_panel.dart     ufw / firewalld 状态、规则管理与 SSH 防失联二次确认
+├─ ssh_manager_panel.dart          SSH 端口/认证策略、公钥增删、用户密码重置及 Fail2ban 状态日志
 ├─ sudo_password_dialog.dart       共用的远程 sudo 密码询问弹窗
 ├─ management_filter_chip.dart     系统管理页共用状态筛选标签
 └─ tmux_manager_panel.dart         Session / Window / Client 管理
