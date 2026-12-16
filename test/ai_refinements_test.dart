@@ -197,4 +197,53 @@ void main() {
     expect(tester.getSize(models).height, greaterThan(before));
     expect(tester.takeException(), isNull);
   });
+
+  test(
+      'defaultAiModel is gpt-6-luna and migrates gpt-4.1-mini only on official OpenAI endpoints',
+      () async {
+    expect(defaultAiModel, 'gpt-6-luna');
+    expect(const AppSettings().aiModel, 'gpt-6-luna');
+    expect(const AppSettings().aiModels, ['gpt-6-luna']);
+
+    final migratedOfficial = AppSettings.fromJson({
+      'aiEndpoint': 'https://api.openai.com/v1/',
+      'aiModel': legacyDefaultAiModel,
+      'aiModels': [legacyDefaultAiModel, 'gpt-5.4'],
+    });
+    expect(migratedOfficial.aiModel, 'gpt-6-luna');
+    expect(migratedOfficial.aiModels, ['gpt-6-luna', 'gpt-5.4']);
+
+    final customEndpoint = AppSettings.fromJson({
+      'aiEndpoint': 'https://my-azure-proxy.example/openai/v1',
+      'aiModel': legacyDefaultAiModel,
+      'aiModels': [legacyDefaultAiModel],
+    });
+    expect(customEndpoint.aiModel, legacyDefaultAiModel);
+    expect(customEndpoint.aiModels, [legacyDefaultAiModel]);
+
+    final officialProfile = AiProviderProfile.fromJson({
+      'id': 'p1',
+      'name': 'OpenAI',
+      'endpoint': defaultAiEndpoint,
+      'models': [legacyDefaultAiModel, 'gpt-6-luna'],
+    });
+    expect(officialProfile.models, ['gpt-6-luna']);
+
+    final customProfile = AiProviderProfile.fromJson({
+      'id': 'p2',
+      'name': 'Azure',
+      'endpoint': 'https://azure.example/v1',
+      'models': [legacyDefaultAiModel],
+    });
+    expect(customProfile.models, [legacyDefaultAiModel]);
+
+    await workspace.migrateLegacyProvider(
+      const AppSettings(
+        aiModel: legacyDefaultAiModel,
+        aiModels: [legacyDefaultAiModel],
+      ),
+      '',
+    );
+    expect(await workspace.profiles(), isEmpty);
+  });
 }

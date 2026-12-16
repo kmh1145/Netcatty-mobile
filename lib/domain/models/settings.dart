@@ -2,8 +2,16 @@ enum SyncProviderType { webdav, githubGist, s3 }
 
 const minTerminalFontSize = 6.0;
 const maxTerminalFontSize = 24.0;
-const defaultAiModel = 'gpt-4.1-mini';
+const defaultAiEndpoint = 'https://api.openai.com/v1';
+const defaultAiModel = 'gpt-6-luna';
+const legacyDefaultAiModel = 'gpt-4.1-mini';
 const maxAiChatHistoryMessages = 30;
+
+/// Returns whether [endpoint] targets OpenAI's official API endpoint where
+/// `gpt-4.1-mini` retires on 2027-01-14 and safely migrates to [defaultAiModel].
+bool isOfficialOpenAiEndpoint(String endpoint) =>
+    endpoint.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase() ==
+    defaultAiEndpoint;
 const defaultAiReasoningEffort = 'default';
 const supportedAiReasoningEfforts = <String>[
   defaultAiReasoningEffort,
@@ -211,7 +219,7 @@ class AppSettings {
     this.tabAnimation = 'fade',
     this.liquidGlassMode = 'none',
     this.language = 'zh-CN',
-    this.aiEndpoint = 'https://api.openai.com/v1',
+    this.aiEndpoint = defaultAiEndpoint,
     this.aiModel = defaultAiModel,
     this.aiModels = const [defaultAiModel],
     this.aiReasoningEffort = defaultAiReasoningEffort,
@@ -259,11 +267,18 @@ class AppSettings {
             )
         ? defaultTerminalQuickKeys
         : storedOrder;
-    final selectedAiModel =
+    final aiEndpoint = json['aiEndpoint']?.toString() ?? defaultAiEndpoint;
+    final migrateLegacyModel = isOfficialOpenAiEndpoint(aiEndpoint);
+    final rawSelectedAiModel =
         json['aiModel']?.toString().trim() ?? defaultAiModel;
+    final selectedAiModel =
+        migrateLegacyModel && rawSelectedAiModel == legacyDefaultAiModel
+            ? defaultAiModel
+            : rawSelectedAiModel;
     final aiModels = _normalizeAiModels(
       json['aiModels'],
       selectedAiModel: selectedAiModel,
+      migrateLegacyDefault: migrateLegacyModel,
     );
     final autocompletePopupMenu =
         json['terminalAutocompletePopupMenu'] != false;
@@ -318,7 +333,7 @@ class AppSettings {
       tabAnimation: _tabAnimation(json['tabAnimation']?.toString()),
       liquidGlassMode: _liquidGlassMode(json['liquidGlassMode']?.toString()),
       language: json['language']?.toString() ?? 'zh-CN',
-      aiEndpoint: json['aiEndpoint']?.toString() ?? 'https://api.openai.com/v1',
+      aiEndpoint: aiEndpoint,
       aiModel:
           aiModels.contains(selectedAiModel) ? selectedAiModel : aiModels.first,
       aiModels: aiModels,
@@ -662,10 +677,14 @@ class AppSettings {
   static List<String> _normalizeAiModels(
     Object? value, {
     required String selectedAiModel,
+    bool migrateLegacyDefault = false,
   }) {
     final models = <String>[];
     void add(String model) {
-      final normalized = model.trim();
+      var normalized = model.trim();
+      if (migrateLegacyDefault && normalized == legacyDefaultAiModel) {
+        normalized = defaultAiModel;
+      }
       if (normalized.isNotEmpty && !models.contains(normalized)) {
         models.add(normalized);
       }
