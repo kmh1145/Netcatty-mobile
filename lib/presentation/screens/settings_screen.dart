@@ -90,6 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   var _busy = false;
   var _checkingSyncVersions = false;
   _SettingsSection? _section;
+  var _showHighlightRules = false;
   final _navigatorKey = GlobalKey<NavigatorState>();
   final Set<_SettingsPageRoute<void>> _exitingSectionRoutes = {};
   late final _SettingsRouteObserver _routeObserver = _SettingsRouteObserver(
@@ -227,7 +228,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   void _openSection(_SettingsSection section) {
     if (_section != null || _exitingSectionRoutes.isNotEmpty) return;
-    setState(() => _section = section);
+    setState(() {
+      _section = section;
+      _showHighlightRules = false;
+    });
+  }
+
+  void _openHighlightRules() {
+    if (_showHighlightRules || _exitingSectionRoutes.isNotEmpty) return;
+    setState(() => _showHighlightRules = true);
   }
 
   @override
@@ -255,14 +264,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           if (_section != null)
             _SettingsPage<void>(
               key: ValueKey('settings-${_section!.name}'),
-              child: _sectionPage(context, _section!, autoSyncState),
+              child: IgnorePointer(
+                ignoring: isExitingSection,
+                child: _sectionPage(context, _section!, autoSyncState),
+              ),
+            ),
+          if (_section == _SettingsSection.terminal && _showHighlightRules)
+            const _SettingsPage<void>(
+              key: ValueKey('settings-highlight-rules'),
+              child: TerminalHighlightRulesPage(),
             ),
         ],
         onDidRemovePage: (page) {
           if (!mounted) return;
-          if (_section != null &&
+          if (page.key == const ValueKey('settings-highlight-rules')) {
+            if (_showHighlightRules) {
+              setState(() => _showHighlightRules = false);
+            }
+          } else if (_section != null &&
               page.key == ValueKey('settings-${_section!.name}')) {
-            setState(() => _section = null);
+            setState(() {
+              _section = null;
+              _showHighlightRules = false;
+            });
           }
         },
       ),
@@ -953,12 +977,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             '已启用 $enabledCount / ${currentSettings.terminalHighlightRules.length} 条规则',
                           ),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  const TerminalHighlightRulesPage(),
-                            ),
-                          ),
+                          onTap: _openHighlightRules,
                         ),
                       ],
                     ),

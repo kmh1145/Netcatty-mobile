@@ -324,14 +324,6 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                         if (visibleSession != null) ...[
                           ApplePress(
                             child: IconButton(
-                              key: const ValueKey('terminal-search-button'),
-                              tooltip: localized('搜索缓冲区'),
-                              onPressed: _searchBridge.toggle,
-                              icon: const Icon(Icons.search),
-                            ),
-                          ),
-                          ApplePress(
-                            child: IconButton(
                               key: const ValueKey(
                                 'terminal-performance-monitor',
                               ),
@@ -354,7 +346,9 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                 Navigator.of(context).push(
                                   MaterialPageRoute<void>(
                                     builder: (_) =>
-                                        const TerminalHighlightRulesPage(),
+                                        const TerminalHighlightRulesPage(
+                                      opaqueBackground: true,
+                                    ),
                                   ),
                                 );
                               } else if (value == 'deploy-key') {

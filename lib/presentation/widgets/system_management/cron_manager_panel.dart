@@ -235,11 +235,11 @@ class _CronManagerPanelState extends State<CronManagerPanel> {
                     icon: const Icon(Icons.refresh),
                   ),
                   if (_scope == CronScope.user)
-                    FilledButton.icon(
+                    IconButton.filled(
                       key: const ValueKey('cron-add-button'),
+                      tooltip: localized('新增任务'),
                       onPressed: _loading ? null : () => _openEditor(),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const LText('新增任务'),
+                      icon: const Icon(Icons.add, size: 20),
                     ),
                 ],
               ),

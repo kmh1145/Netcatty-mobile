@@ -30,7 +30,12 @@ const _bgPalette = <int?>[
 ];
 
 class TerminalHighlightRulesPage extends ConsumerWidget {
-  const TerminalHighlightRulesPage({super.key});
+  const TerminalHighlightRulesPage({
+    super.key,
+    this.opaqueBackground = false,
+  });
+
+  final bool opaqueBackground;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -39,6 +44,8 @@ class TerminalHighlightRulesPage extends ConsumerWidget {
     final notifier = ref.read(settingsControllerProvider.notifier);
 
     return Scaffold(
+      backgroundColor:
+          opaqueBackground ? Theme.of(context).scaffoldBackgroundColor : null,
       appBar: AppBar(
         title: const LText('终端关键字高亮'),
         actions: [
@@ -57,7 +64,12 @@ class TerminalHighlightRulesPage extends ConsumerWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          MediaQuery.paddingOf(context).bottom + 32,
+        ),
         children: [
           Card(
             margin: EdgeInsets.zero,
