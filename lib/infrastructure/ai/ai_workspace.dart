@@ -30,15 +30,21 @@ class AiProviderProfile {
         'reasoning': reasoning
       };
   factory AiProviderProfile.fromJson(Map<String, dynamic> value) {
+    final endpoint = value['endpoint'] as String;
+    final migrateLegacyDefault = isOfficialOpenAiEndpoint(endpoint);
     final models = (value['models'] as List? ?? [])
         .whereType<String>()
-        .where((s) => s.trim().isNotEmpty)
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .map((s) => migrateLegacyDefault && s == legacyDefaultAiModel
+            ? defaultAiModel
+            : s)
         .toSet()
         .toList();
     return AiProviderProfile(
         id: value['id'] as String,
         name: value['name'] as String,
-        endpoint: value['endpoint'] as String,
+        endpoint: endpoint,
         apiKey: value['apiKey'] as String? ?? '',
         models: models.isEmpty ? [defaultAiModel] : models,
         jsonMode: value['jsonMode'] == true,
@@ -108,10 +114,12 @@ class AiWorkspace {
   Future<void> migrateLegacyProvider(AppSettings settings, String apiKey) {
     final next = _pending.then((_) async {
       if (await read('legacyMigrated') == 'true') return;
+      bool isKnownDefaultModel(String model) =>
+          model == defaultAiModel || model == legacyDefaultAiModel;
       final configured = apiKey.trim().isNotEmpty ||
           settings.aiEndpoint != const AppSettings().aiEndpoint ||
-          settings.aiModel != defaultAiModel ||
-          settings.aiModels.any((model) => model != defaultAiModel);
+          !isKnownDefaultModel(settings.aiModel) ||
+          settings.aiModels.any((model) => !isKnownDefaultModel(model));
       if (configured) {
         final raw = await read('profiles');
         final entries = raw == null

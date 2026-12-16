@@ -2,8 +2,16 @@ enum SyncProviderType { webdav, githubGist, s3 }
 
 const minTerminalFontSize = 6.0;
 const maxTerminalFontSize = 24.0;
-const defaultAiModel = 'gpt-4.1-mini';
+const defaultAiEndpoint = 'https://api.openai.com/v1';
+const defaultAiModel = 'gpt-6-luna';
+const legacyDefaultAiModel = 'gpt-4.1-mini';
 const maxAiChatHistoryMessages = 30;
+
+/// Returns whether [endpoint] targets OpenAI's official API endpoint where
+/// `gpt-4.1-mini` retires on 2027-01-14 and safely migrates to [defaultAiModel].
+bool isOfficialOpenAiEndpoint(String endpoint) =>
+    endpoint.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase() ==
+    defaultAiEndpoint;
 const defaultAiReasoningEffort = 'default';
 const supportedAiReasoningEfforts = <String>[
   defaultAiReasoningEffort,
@@ -54,6 +62,133 @@ class TerminalCustomKey {
       };
 }
 
+class TerminalHighlightRule {
+  const TerminalHighlightRule({
+    required this.id,
+    required this.name,
+    required this.pattern,
+    this.isRegex = true,
+    this.caseSensitive = false,
+    this.foregroundColorValue,
+    this.backgroundColorValue,
+    this.bold = false,
+    this.enabled = true,
+  });
+
+  factory TerminalHighlightRule.fromJson(Map<String, dynamic> json) =>
+      TerminalHighlightRule(
+        id: json['id']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        pattern: json['pattern']?.toString() ?? '',
+        isRegex: json['isRegex'] != false,
+        caseSensitive: json['caseSensitive'] == true,
+        foregroundColorValue: (json['foregroundColorValue'] as num?)?.toInt(),
+        backgroundColorValue: (json['backgroundColorValue'] as num?)?.toInt(),
+        bold: json['bold'] == true,
+        enabled: json['enabled'] != false,
+      );
+
+  final String id;
+  final String name;
+  final String pattern;
+  final bool isRegex;
+  final bool caseSensitive;
+  final int? foregroundColorValue;
+  final int? backgroundColorValue;
+  final bool bold;
+  final bool enabled;
+
+  TerminalHighlightRule copyWith({
+    String? id,
+    String? name,
+    String? pattern,
+    bool? isRegex,
+    bool? caseSensitive,
+    int? foregroundColorValue,
+    bool clearForegroundColor = false,
+    int? backgroundColorValue,
+    bool clearBackgroundColor = false,
+    bool? bold,
+    bool? enabled,
+  }) =>
+      TerminalHighlightRule(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        pattern: pattern ?? this.pattern,
+        isRegex: isRegex ?? this.isRegex,
+        caseSensitive: caseSensitive ?? this.caseSensitive,
+        foregroundColorValue: clearForegroundColor
+            ? null
+            : (foregroundColorValue ?? this.foregroundColorValue),
+        backgroundColorValue: clearBackgroundColor
+            ? null
+            : (backgroundColorValue ?? this.backgroundColorValue),
+        bold: bold ?? this.bold,
+        enabled: enabled ?? this.enabled,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'pattern': pattern,
+        'isRegex': isRegex,
+        'caseSensitive': caseSensitive,
+        if (foregroundColorValue != null)
+          'foregroundColorValue': foregroundColorValue,
+        if (backgroundColorValue != null)
+          'backgroundColorValue': backgroundColorValue,
+        'bold': bold,
+        'enabled': enabled,
+      };
+}
+
+const defaultTerminalHighlightRules = <TerminalHighlightRule>[
+  TerminalHighlightRule(
+    id: 'preset-error',
+    name: '错误 / 失败',
+    pattern: r'\b(ERROR|FATAL|FAIL|FAILED|CRITICAL|EXCEPTION|PANIC)\b',
+    isRegex: true,
+    caseSensitive: false,
+    foregroundColorValue: 0xFFFF5F56,
+    bold: true,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-warn',
+    name: '警告',
+    pattern: r'\b(WARN|WARNING|DEPRECATED)\b',
+    isRegex: true,
+    caseSensitive: false,
+    foregroundColorValue: 0xFFFFBD2E,
+    bold: true,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-info',
+    name: '信息 / 成功',
+    pattern: r'\b(INFO|SUCCESS|OK|PASSED|READY)\b',
+    isRegex: true,
+    caseSensitive: false,
+    foregroundColorValue: 0xFF27C93F,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-ipv4',
+    name: 'IPv4 地址',
+    pattern:
+        r'\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?\b',
+    isRegex: true,
+    caseSensitive: true,
+    foregroundColorValue: 0xFF5AC8FA,
+  ),
+  TerminalHighlightRule(
+    id: 'preset-timestamp',
+    name: '时间戳',
+    pattern:
+        r'\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b',
+    isRegex: true,
+    caseSensitive: true,
+    foregroundColorValue: 0xFFA78BFA,
+  ),
+];
+
 class AppSettings {
   const AppSettings({
     this.themeMode = 'dark',
@@ -84,7 +219,7 @@ class AppSettings {
     this.tabAnimation = 'fade',
     this.liquidGlassMode = 'none',
     this.language = 'zh-CN',
-    this.aiEndpoint = 'https://api.openai.com/v1',
+    this.aiEndpoint = defaultAiEndpoint,
     this.aiModel = defaultAiModel,
     this.aiModels = const [defaultAiModel],
     this.aiReasoningEffort = defaultAiReasoningEffort,
@@ -98,6 +233,11 @@ class AppSettings {
     this.skippedUpdateVersion = '',
     this.terminalQuickKeys = defaultTerminalQuickKeys,
     this.terminalCustomKeys = const [],
+    this.terminalHighlightEnabled = false,
+    this.terminalHighlightRules = defaultTerminalHighlightRules,
+    this.hostProbeEnabled = false,
+    this.hostProbeTimeoutMs = 2500,
+    this.sftpPackedDownload = true,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -127,11 +267,18 @@ class AppSettings {
             )
         ? defaultTerminalQuickKeys
         : storedOrder;
-    final selectedAiModel =
+    final aiEndpoint = json['aiEndpoint']?.toString() ?? defaultAiEndpoint;
+    final migrateLegacyModel = isOfficialOpenAiEndpoint(aiEndpoint);
+    final rawSelectedAiModel =
         json['aiModel']?.toString().trim() ?? defaultAiModel;
+    final selectedAiModel =
+        migrateLegacyModel && rawSelectedAiModel == legacyDefaultAiModel
+            ? defaultAiModel
+            : rawSelectedAiModel;
     final aiModels = _normalizeAiModels(
       json['aiModels'],
       selectedAiModel: selectedAiModel,
+      migrateLegacyDefault: migrateLegacyModel,
     );
     final autocompletePopupMenu =
         json['terminalAutocompletePopupMenu'] != false;
@@ -186,7 +333,7 @@ class AppSettings {
       tabAnimation: _tabAnimation(json['tabAnimation']?.toString()),
       liquidGlassMode: _liquidGlassMode(json['liquidGlassMode']?.toString()),
       language: json['language']?.toString() ?? 'zh-CN',
-      aiEndpoint: json['aiEndpoint']?.toString() ?? 'https://api.openai.com/v1',
+      aiEndpoint: aiEndpoint,
       aiModel:
           aiModels.contains(selectedAiModel) ? selectedAiModel : aiModels.first,
       aiModels: aiModels,
@@ -207,6 +354,25 @@ class AppSettings {
           json['skippedUpdateVersion']?.toString().trim() ?? '',
       terminalQuickKeys: order,
       terminalCustomKeys: customKeys,
+      terminalHighlightEnabled: json['terminalHighlightEnabled'] == true,
+      terminalHighlightRules: json.containsKey('terminalHighlightRules')
+          ? List<TerminalHighlightRule>.unmodifiable(
+              (json['terminalHighlightRules'] as List? ?? const [])
+                  .whereType<Map>()
+                  .map(
+                    (value) => TerminalHighlightRule.fromJson(
+                      Map<String, dynamic>.from(value),
+                    ),
+                  )
+                  .where(
+                      (rule) => rule.id.isNotEmpty && rule.pattern.isNotEmpty),
+            )
+          : defaultTerminalHighlightRules,
+      hostProbeEnabled: json['hostProbeEnabled'] == true,
+      hostProbeTimeoutMs:
+          ((json['hostProbeTimeoutMs'] as num?)?.toInt() ?? 2500)
+              .clamp(500, 10000),
+      sftpPackedDownload: json['sftpPackedDownload'] != false,
     );
   }
 
@@ -307,6 +473,11 @@ class AppSettings {
   final String skippedUpdateVersion;
   final List<String> terminalQuickKeys;
   final List<TerminalCustomKey> terminalCustomKeys;
+  final bool terminalHighlightEnabled;
+  final List<TerminalHighlightRule> terminalHighlightRules;
+  final bool hostProbeEnabled;
+  final int hostProbeTimeoutMs;
+  final bool sftpPackedDownload;
 
   AppSettings copyWith({
     String? themeMode,
@@ -351,6 +522,11 @@ class AppSettings {
     String? skippedUpdateVersion,
     List<String>? terminalQuickKeys,
     List<TerminalCustomKey>? terminalCustomKeys,
+    bool? terminalHighlightEnabled,
+    List<TerminalHighlightRule>? terminalHighlightRules,
+    bool? hostProbeEnabled,
+    int? hostProbeTimeoutMs,
+    bool? sftpPackedDownload,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -411,6 +587,13 @@ class AppSettings {
         skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
         terminalQuickKeys: terminalQuickKeys ?? this.terminalQuickKeys,
         terminalCustomKeys: terminalCustomKeys ?? this.terminalCustomKeys,
+        terminalHighlightEnabled:
+            terminalHighlightEnabled ?? this.terminalHighlightEnabled,
+        terminalHighlightRules:
+            terminalHighlightRules ?? this.terminalHighlightRules,
+        hostProbeEnabled: hostProbeEnabled ?? this.hostProbeEnabled,
+        hostProbeTimeoutMs: hostProbeTimeoutMs ?? this.hostProbeTimeoutMs,
+        sftpPackedDownload: sftpPackedDownload ?? this.sftpPackedDownload,
       );
 
   Map<String, dynamic> toJson() => {
@@ -457,6 +640,12 @@ class AppSettings {
         'terminalQuickKeys': terminalQuickKeys,
         'terminalCustomKeys':
             terminalCustomKeys.map((key) => key.toJson()).toList(),
+        'terminalHighlightEnabled': terminalHighlightEnabled,
+        'terminalHighlightRules':
+            terminalHighlightRules.map((rule) => rule.toJson()).toList(),
+        'hostProbeEnabled': hostProbeEnabled,
+        'hostProbeTimeoutMs': hostProbeTimeoutMs,
+        'sftpPackedDownload': sftpPackedDownload,
       };
 
   static String _serverViewMode(String? value) =>
@@ -488,10 +677,14 @@ class AppSettings {
   static List<String> _normalizeAiModels(
     Object? value, {
     required String selectedAiModel,
+    bool migrateLegacyDefault = false,
   }) {
     final models = <String>[];
     void add(String model) {
-      final normalized = model.trim();
+      var normalized = model.trim();
+      if (migrateLegacyDefault && normalized == legacyDefaultAiModel) {
+        normalized = defaultAiModel;
+      }
       if (normalized.isNotEmpty && !models.contains(normalized)) {
         models.add(normalized);
       }

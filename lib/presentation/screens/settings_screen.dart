@@ -38,6 +38,7 @@ import '../widgets/ai_providers_page.dart';
 import '../widgets/github_manual_config.dart';
 import '../widgets/home_back_scope.dart';
 import '../widgets/prism_bridge.dart';
+import '../widgets/terminal_highlight_rules_page.dart';
 import '../../infrastructure/ai/ai_agent_step.dart';
 import '../widgets/ai_approval.dart';
 
@@ -89,6 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   var _busy = false;
   var _checkingSyncVersions = false;
   _SettingsSection? _section;
+  var _showHighlightRules = false;
   final _navigatorKey = GlobalKey<NavigatorState>();
   final Set<_SettingsPageRoute<void>> _exitingSectionRoutes = {};
   late final _SettingsRouteObserver _routeObserver = _SettingsRouteObserver(
@@ -226,7 +228,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   void _openSection(_SettingsSection section) {
     if (_section != null || _exitingSectionRoutes.isNotEmpty) return;
-    setState(() => _section = section);
+    setState(() {
+      _section = section;
+      _showHighlightRules = false;
+    });
+  }
+
+  void _openHighlightRules() {
+    if (_showHighlightRules || _exitingSectionRoutes.isNotEmpty) return;
+    setState(() => _showHighlightRules = true);
   }
 
   @override
@@ -254,14 +264,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           if (_section != null)
             _SettingsPage<void>(
               key: ValueKey('settings-${_section!.name}'),
-              child: _sectionPage(context, _section!, autoSyncState),
+              child: IgnorePointer(
+                ignoring: isExitingSection,
+                child: _sectionPage(context, _section!, autoSyncState),
+              ),
+            ),
+          if (_section == _SettingsSection.terminal && _showHighlightRules)
+            const _SettingsPage<void>(
+              key: ValueKey('settings-highlight-rules'),
+              child: TerminalHighlightRulesPage(),
             ),
         ],
         onDidRemovePage: (page) {
           if (!mounted) return;
-          if (_section != null &&
+          if (page.key == const ValueKey('settings-highlight-rules')) {
+            if (_showHighlightRules) {
+              setState(() => _showHighlightRules = false);
+            }
+          } else if (_section != null &&
               page.key == ValueKey('settings-${_section!.name}')) {
-            setState(() => _section = null);
+            setState(() {
+              _section = null;
+              _showHighlightRules = false;
+            });
           }
         },
       ),
@@ -710,6 +735,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onChanged: (value) =>
                           _setAppearance(() => sftpSyntaxHighlight = value),
                     ),
+                    AppleSwitchListTile(
+                      key: const ValueKey('sftp-packed-download-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const LText('打包流式下载'),
+                      subtitle: const LText(
+                        '下载文件夹或多选项目时使用 tar + gzip 流式传输并自动解压（不支持时自动回退）',
+                      ),
+                      value: ref
+                          .watch(settingsControllerProvider)
+                          .sftpPackedDownload,
+                      onChanged: (value) => ref
+                          .read(settingsControllerProvider.notifier)
+                          .updateSftpPackedDownload(value),
+                    ),
                     const Divider(height: 1),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -904,29 +943,120 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 );
               },
             ),
-            _groupLabel('主机列表'),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Column(
-                  children: [
-                    AppleSwitchListTile(
-                      key: const ValueKey('host-tap-connects'),
-                      contentPadding: EdgeInsets.zero,
-                      title: const LText('点击主机直接连接'),
-                      subtitle: const LText(
-                        '长按主机查看详情、复制 IP；关闭后点击主机先显示详情',
-                      ),
-                      value:
-                          ref.watch(settingsControllerProvider).hostTapConnects,
-                      onChanged: (value) => ref
-                          .read(settingsControllerProvider.notifier)
-                          .updateHostTapConnects(value),
+            _groupLabel('关键字高亮'),
+            Builder(
+              builder: (context) {
+                final currentSettings = ref.watch(settingsControllerProvider);
+                final enabledCount = currentSettings.terminalHighlightRules
+                    .where((rule) => rule.enabled)
+                    .length;
+                return Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      children: [
+                        AppleSwitchListTile(
+                          key: const ValueKey('terminal-highlight-enabled'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('终端关键字高亮'),
+                          subtitle: const LText(
+                            '对日志级别、IP 地址及自定义正则关键字自动着色',
+                          ),
+                          value: currentSettings.terminalHighlightEnabled,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateTerminalHighlightEnabled(value),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const ValueKey('terminal-highlight-rules'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('高亮规则管理'),
+                          subtitle: LText(
+                            '已启用 $enabledCount / ${currentSettings.terminalHighlightRules.length} 条规则',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _openHighlightRules,
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
+            ),
+            _groupLabel('主机列表'),
+            Builder(
+              builder: (context) {
+                final currentSettings = ref.watch(settingsControllerProvider);
+                return Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      children: [
+                        AppleSwitchListTile(
+                          key: const ValueKey('host-tap-connects'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('点击主机直接连接'),
+                          subtitle: const LText(
+                            '长按主机查看详情、复制 IP；关闭后点击主机先显示详情',
+                          ),
+                          value: currentSettings.hostTapConnects,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateHostTapConnects(value),
+                        ),
+                        const Divider(height: 1),
+                        AppleSwitchListTile(
+                          key: const ValueKey('host-probe-enabled'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const LText('主机在线与延迟探测'),
+                          subtitle: const LText(
+                            '使用轻量 TCP 握手检测主机在线状态与延迟；默认关闭以节省电量与流量',
+                          ),
+                          value: currentSettings.hostProbeEnabled,
+                          onChanged: (value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .updateHostProbeEnabled(value),
+                        ),
+                        if (currentSettings.hostProbeEnabled) ...[
+                          const Divider(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const LText(
+                                  '单次探测超时',
+                                  style: TextStyle(fontSize: 16),
+                                ),
+                                const SizedBox(height: 10),
+                                AppleSegmentedControl<int>(
+                                  key: const ValueKey('host-probe-timeout'),
+                                  segments: const [
+                                    (1000, '1 秒'),
+                                    (2500, '2.5 秒'),
+                                    (5000, '5 秒'),
+                                  ],
+                                  value: const {1000, 2500, 5000}.contains(
+                                    currentSettings.hostProbeTimeoutMs,
+                                  )
+                                      ? currentSettings.hostProbeTimeoutMs
+                                      : 2500,
+                                  onChanged: (value) => ref
+                                      .read(settingsControllerProvider.notifier)
+                                      .updateHostProbeTimeoutMs(value),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ]),
         _SettingsSection.island => _page('灵动岛', [

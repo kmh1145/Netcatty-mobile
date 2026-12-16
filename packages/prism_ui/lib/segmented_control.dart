@@ -74,14 +74,20 @@ class SegmentedControl<T> extends StatelessWidget {
       // A null onPressed would unfocus the selected segment.
       onPressed: option == value ? () {} : () => onChanged(option),
       child: Center(
-        child: AnimatedDefaultTextStyle(
-          duration: context.motionDuration(_slideDuration),
-          style: styleOf(emphasized: option == value).copyWith(
-            color: option == value
-                ? colorScheme.onPrimary
-                : colorScheme.onSurfaceVariant,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: AnimatedDefaultTextStyle(
+            duration: context.motionDuration(_slideDuration),
+            style: styleOf(emphasized: option == value).copyWith(
+              color: option == value
+                  ? colorScheme.onPrimary
+                  : colorScheme.onSurfaceVariant,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, maxLines: 1, softWrap: false),
+            ),
           ),
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
       ),
     );

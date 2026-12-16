@@ -117,4 +117,37 @@ class SettingsController extends StateNotifier<AppSettings> {
     final persisted = await repository.loadSettings();
     await update(persisted.copyWith(skippedUpdateVersion: version.trim()));
   }
+
+  Future<void> updateTerminalHighlightEnabled(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(terminalHighlightEnabled: enabled));
+  }
+
+  Future<void> updateTerminalHighlightRules(
+    List<TerminalHighlightRule> rules,
+  ) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(
+        terminalHighlightRules: List<TerminalHighlightRule>.unmodifiable(rules),
+      ),
+    );
+  }
+
+  Future<void> updateHostProbeEnabled(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(hostProbeEnabled: enabled));
+  }
+
+  Future<void> updateHostProbeTimeoutMs(int timeoutMs) async {
+    final persisted = await repository.loadSettings();
+    await update(
+      persisted.copyWith(hostProbeTimeoutMs: timeoutMs.clamp(500, 10000)),
+    );
+  }
+
+  Future<void> updateSftpPackedDownload(bool enabled) async {
+    final persisted = await repository.loadSettings();
+    await update(persisted.copyWith(sftpPackedDownload: enabled));
+  }
 }

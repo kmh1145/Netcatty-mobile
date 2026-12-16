@@ -213,6 +213,10 @@ class SshKeyProfile {
   String get label => data['label']?.toString() ?? 'SSH key';
   String get privateKey => data['privateKey']?.toString() ?? '';
   String? get passphrase => data['passphrase']?.toString();
+  String? get publicKey => data['publicKey']?.toString();
+  String get keyType => data['type']?.toString() ?? 'OpenSSH / PEM';
+  String? get fingerprint => data['fingerprint']?.toString();
+  String? get comment => data['comment']?.toString();
   Map<String, dynamic> toJson() => Map<String, dynamic>.from(data);
 }
 

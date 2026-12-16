@@ -35,6 +35,11 @@ class BufferLine with IndexedItem {
 
   int get length => _length;
 
+  int _version = 0;
+
+  /// Monotonically incremented whenever cells in this line are mutated.
+  int get version => _version;
+
   final _anchors = <CellAnchor>[];
 
   Map<int, String>? _combiningCharacters;
@@ -106,12 +111,14 @@ class BufferLine with IndexedItem {
     final existing = _combiningCharacters?[index];
     if (existing == null) {
       _mutableCombiningCharacters[index] = String.fromCharCode(codePoint);
+      _version++;
       return;
     }
 
     if (existing.runes.length >= _maxCombiningCharactersPerCell) return;
     _mutableCombiningCharacters[index] =
         existing + String.fromCharCode(codePoint);
+    _version++;
   }
 
   void getCellData(
@@ -138,25 +145,30 @@ class BufferLine with IndexedItem {
 
   void setForeground(int index, int value) {
     _data[index * _cellSize + _cellForeground] = value;
+    _version++;
   }
 
   void setBackground(int index, int value) {
     _data[index * _cellSize + _cellBackground] = value;
+    _version++;
   }
 
   void setAttributes(int index, int value) {
     _data[index * _cellSize + _cellAttributes] = value;
+    _version++;
   }
 
   void setContent(int index, int value) {
     _data[index * _cellSize + _cellContent] = value;
     _combiningCharacters?.remove(index);
+    _version++;
   }
 
   void setWidth(int index, int width) {
     final offset = index * _cellSize + _cellContent;
     _data[offset] = (_data[offset] & CellContent.codepointMask) |
         (width << CellContent.widthShift);
+    _version++;
   }
 
   void setCodePoint(int index, int char) {
@@ -173,6 +185,7 @@ class BufferLine with IndexedItem {
     _data[offset + _cellContent] = char | (witdh << CellContent.widthShift);
     _setUnderlineColor(index, style.underlineColor);
     _combiningCharacters?.remove(index);
+    _version++;
   }
 
   void setAsciiCells(
@@ -218,11 +231,13 @@ class BufferLine with IndexedItem {
           (index, _) => index >= start && index < end,
         );
       }
+      _version++;
       return;
     }
     for (var index = start; index < end; index++) {
       _mutableUnderlineColors[index] = style.underlineColor;
     }
+    _version++;
   }
 
   void clearWideCellAt(int index, CursorStyle style) {
@@ -250,6 +265,7 @@ class BufferLine with IndexedItem {
     _data[offset + _cellContent] = cellData.content;
     _setUnderlineColor(index, cellData.underlineColor);
     _combiningCharacters?.remove(index);
+    _version++;
   }
 
   void eraseCell(int index, CursorStyle style) {
@@ -260,6 +276,7 @@ class BufferLine with IndexedItem {
     _data[offset + _cellContent] = 0;
     _underlineColors?.remove(index);
     _combiningCharacters?.remove(index);
+    _version++;
   }
 
   void resetCell(int index) {
@@ -270,6 +287,7 @@ class BufferLine with IndexedItem {
     _data[offset + _cellContent] = 0;
     _underlineColors?.remove(index);
     _combiningCharacters?.remove(index);
+    _version++;
   }
 
   void _setUnderlineColor(int index, int value) {
@@ -415,6 +433,7 @@ class BufferLine with IndexedItem {
         }
       }
     }
+    _version++;
   }
 
   /// Inserts [count] cells at [start]. New cells are initialized with [style].
@@ -518,6 +537,7 @@ class BufferLine with IndexedItem {
         }
       }
     }
+    _version++;
   }
 
   void resize(int length) {
@@ -545,6 +565,7 @@ class BufferLine with IndexedItem {
         anchor.reposition(_length);
       }
     }
+    _version++;
   }
 
   /// Returns the offset of the last cell that has content from the start of
@@ -644,6 +665,7 @@ class BufferLine with IndexedItem {
     if (rightBoundarySplitsWideCell && getWidth(dstEnd - 1) == 2) {
       resetCell(dstEnd - 1);
     }
+    _version++;
   }
 
   static int _calcCapacity(int length) {

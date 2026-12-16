@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:netcatty_mobile/presentation/localization/localized_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../application/host_probe_controller.dart';
 import '../../application/session_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
 import '../../infrastructure/ssh/host_auth_resolver.dart';
+import '../../infrastructure/ssh/host_connection_info_formatter.dart';
+import '../../infrastructure/ssh/host_probe_service.dart';
 import '../../application/home_navigation.dart';
 import '../../application/host_sorting.dart';
 import '../widgets/empty_state.dart';
@@ -17,6 +22,8 @@ import '../widgets/apple_controls.dart';
 import '../widgets/context_menu.dart';
 import '../widgets/glass.dart';
 import '../widgets/host_system_icon.dart';
+import '../widgets/ssh_auth_dialogs.dart';
+import '../widgets/ssh_key_deploy_dialog.dart';
 
 class VaultScreen extends ConsumerStatefulWidget {
   const VaultScreen({super.key});
@@ -25,7 +32,8 @@ class VaultScreen extends ConsumerStatefulWidget {
   ConsumerState<VaultScreen> createState() => _VaultScreenState();
 }
 
-class _VaultScreenState extends ConsumerState<VaultScreen> {
+class _VaultScreenState extends ConsumerState<VaultScreen>
+    with WidgetsBindingObserver {
   static const _capsule = OutlineInputBorder(
     borderRadius: BorderRadius.all(Radius.circular(22)),
     borderSide: BorderSide.none,
@@ -33,11 +41,106 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
 
   final _search = TextEditingController();
   String? _group;
+  late final HostProbeController _probeController;
+  ProviderSubscription<int>? _tabSubscription;
+  ProviderSubscription<(bool, int)>? _probeSettingsSubscription;
+  ProviderSubscription<VaultState>? _vaultSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _probeController = ref.read(hostProbeControllerProvider.notifier);
+
+    _tabSubscription = ref.listenManual<int>(
+      homeTabProvider,
+      (previous, next) {
+        if (next != homeTabIndex) {
+          _probeController.cancelAll();
+        } else if (ref.read(settingsControllerProvider).hostProbeEnabled) {
+          _scheduleProbe();
+        }
+      },
+    );
+
+    _probeSettingsSubscription = ref.listenManual<(bool, int)>(
+      settingsControllerProvider.select(
+        (s) => (s.hostProbeEnabled, s.hostProbeTimeoutMs),
+      ),
+      (previous, next) {
+        if (!next.$1) {
+          _probeController.clear();
+        } else {
+          _scheduleProbe(force: previous != null && previous.$2 != next.$2);
+        }
+      },
+    );
+
+    _vaultSubscription = ref.listenManual<VaultState>(
+      vaultControllerProvider,
+      (previous, next) {
+        if (ref.read(settingsControllerProvider).hostProbeEnabled &&
+            ref.read(homeTabProvider) == homeTabIndex &&
+            (next.data?.hosts.isNotEmpty ?? false)) {
+          _scheduleProbe();
+        }
+      },
+    );
+
+    if (ref.read(settingsControllerProvider).hostProbeEnabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleProbe();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _probeController.cancelAll();
+    } else if (state == AppLifecycleState.resumed &&
+        ref.read(homeTabProvider) == homeTabIndex &&
+        ref.read(settingsControllerProvider).hostProbeEnabled) {
+      _scheduleProbe();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tabSubscription?.close();
+    _probeSettingsSubscription?.close();
+    _vaultSubscription?.close();
+    _probeController.cancelAll();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _scheduleProbe({bool force = false}) {
+    if (!mounted) return;
+    if (ref.read(homeTabProvider) != homeTabIndex) return;
+    final vault = ref.read(vaultControllerProvider).data;
+    if (vault == null || vault.hosts.isEmpty) return;
+    final settings = ref.read(settingsControllerProvider);
+    unawaited(
+      _probeController.probeHosts(
+        vault.hosts,
+        groupConfigs: vaultGroupConfigsOf(vault),
+        proxyProfiles: vault.proxyProfiles,
+        keys: vault.keys,
+        timeout: Duration(milliseconds: settings.hostProbeTimeoutMs),
+        force: force,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(vaultControllerProvider);
     final settings = ref.watch(settingsControllerProvider);
+    final probeResults = ref.watch(hostProbeControllerProvider);
     final connectedHostIds = ref
         .watch(
           sessionControllerProvider.select(
@@ -98,6 +201,15 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                       ),
                 ),
                 const Spacer(),
+                if (settings.hostProbeEnabled) ...[
+                  GlassIconButton(
+                    key: const ValueKey('vault-probe-refresh'),
+                    tooltip: localized('探测延迟'),
+                    onPressed: () => _scheduleProbe(force: true),
+                    icon: const Icon(Icons.network_ping),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 ApplePopupMenuButton<String>(
                   key: const ValueKey('vault-view-menu'),
                   tooltip: localized('服务器视图'),
@@ -106,6 +218,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                         ref.read(settingsControllerProvider.notifier);
                     if (value == 'reorder') {
                       _reorderHosts();
+                    } else if (value == 'probe') {
+                      _scheduleProbe(force: true);
                     } else if (value.startsWith('sort:')) {
                       notifier.update(
                         settings.copyWith(hostSortMode: value.substring(5)),
@@ -144,6 +258,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                       label: '调整顺序…',
                       icon: Icons.swap_vert,
                       startsSection: true,
+                    ),
+                    const AppleMenuEntry(
+                      key: ValueKey('vault-probe-menu-item'),
+                      value: 'probe',
+                      label: '刷新在线状态',
+                      icon: Icons.network_ping,
                     ),
                   ],
                   // The menu button handles the tap; the glass button is
@@ -239,8 +359,14 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                         ),
                       )
                     : RefreshIndicator(
-                        onRefresh: () =>
-                            ref.read(vaultControllerProvider.notifier).load(),
+                        onRefresh: () async {
+                          await ref
+                              .read(vaultControllerProvider.notifier)
+                              .load();
+                          if (settings.hostProbeEnabled) {
+                            _scheduleProbe(force: true);
+                          }
+                        },
                         child: switch (viewMode) {
                           'grid' => GridView.builder(
                               padding:
@@ -262,6 +388,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                                 host: hosts[index],
                                 connected:
                                     connectedHostIds.contains(hosts[index].id),
+                                probeResult: probeResults[hosts[index].id],
                                 onTap: () => _onHostTap(hosts[index]),
                                 onLongPress: (item) =>
                                     _onHostLongPress(hosts[index], item),
@@ -272,6 +399,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                               hosts: hosts,
                               bottomPadding: listBottom,
                               connectedHostIds: connectedHostIds,
+                              probeResults: probeResults,
                               onTap: _onHostTap,
                               onLongPress: _onHostLongPress,
                               onEdit: _editHost,
@@ -286,6 +414,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                                 host: hosts[index],
                                 connected:
                                     connectedHostIds.contains(hosts[index].id),
+                                probeResult: probeResults[hosts[index].id],
                                 onTap: () => _onHostTap(hosts[index]),
                                 onLongPress: (item) =>
                                     _onHostLongPress(hosts[index], item),
@@ -414,28 +543,39 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       context: context,
       anchor: globalRectOf(item),
       preview: _HostPreview(host: host, connected: connected),
-      actions: const [
-        ContextMenuAction(
+      actions: [
+        const ContextMenuAction(
           value: _HostMenu.connect,
           label: '连接',
           icon: Icons.terminal,
         ),
-        ContextMenuAction(
+        if (host.protocol == HostProtocol.ssh)
+          const ContextMenuAction(
+            value: _HostMenu.deployKey,
+            label: '部署公钥',
+            icon: Icons.vpn_key_outlined,
+          ),
+        const ContextMenuAction(
           value: _HostMenu.copyIp,
           label: '复制 IP',
           icon: Icons.copy_rounded,
         ),
-        ContextMenuAction(
+        const ContextMenuAction(
+          value: _HostMenu.copyConnectionInfo,
+          label: '复制连接信息',
+          icon: Icons.assignment_outlined,
+        ),
+        const ContextMenuAction(
           value: _HostMenu.details,
           label: '查看详情',
           icon: Icons.info_outline,
         ),
-        ContextMenuAction(
+        const ContextMenuAction(
           value: _HostMenu.edit,
           label: '编辑',
           icon: Icons.edit_outlined,
         ),
-        ContextMenuAction(
+        const ContextMenuAction(
           value: _HostMenu.delete,
           label: '删除',
           icon: Icons.delete_outline,
@@ -447,8 +587,16 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     switch (action) {
       case _HostMenu.connect:
         _connect(host);
+      case _HostMenu.deployKey:
+        showDeployPublicKeyDialog(
+          context: context,
+          ref: ref,
+          initialHost: host,
+        );
       case _HostMenu.copyIp:
         _copyHostIp(host);
+      case _HostMenu.copyConnectionInfo:
+        await _copyHostConnectionInfo(host);
       case _HostMenu.details:
         _showHostDetails(host);
       case _HostMenu.edit:
@@ -464,6 +612,19 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       const SnackBar(
         content: LText('已复制 IP'),
         duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _copyHostConnectionInfo(HostProfile host) async {
+    final vault = await ref.read(vaultControllerProvider.notifier).ready();
+    final info = formatHostConnectionInfoForAgent(host, vault);
+    await Clipboard.setData(ClipboardData(text: info));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: LText('已复制服务器连接信息（不含私钥内容）'),
+        duration: Duration(seconds: 3),
       ),
     );
   }
@@ -644,120 +805,26 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     HostProfile host,
     String algorithm,
     String fingerprint,
-  ) async {
-    final vault = await ref.read(vaultControllerProvider.notifier).ready();
-    if (!mounted) return false;
-    final entries = (vault.extras['knownHosts'] as List? ?? const [])
-        .whereType<Map>()
-        .map((value) => Map<String, dynamic>.from(value))
-        .toList();
-    final index = entries.indexWhere(
-      (value) =>
-          value['hostname'] == host.hostname &&
-          ((value['port'] as num?)?.toInt() ?? 22) == host.port,
-    );
-    final existing = index < 0 ? null : entries[index];
-    if (existing?['fingerprint'] == fingerprint &&
-        existing?['keyType'] == algorithm) {
-      return true;
-    }
-    if (!mounted) return false;
-    final changed = existing != null;
-    final accepted = await showAppleDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AppleAlertDialog(
-            icon: Icon(
-              changed ? Icons.warning_amber : Icons.verified_user_outlined,
-              color: changed ? Colors.redAccent : null,
-            ),
-            title: LText(changed ? '服务器指纹已变化' : '确认服务器指纹'),
-            destructive: changed,
-            content: LSelectableText(
-              '${host.hostname}:${host.port}\n$algorithm\n$fingerprint\n\n'
-              '${changed ? '这可能表示服务器重装，也可能是中间人攻击。请重新向管理员核对。' : '首次连接前请与管理员核对。'}',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const LText('拒绝'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: LText(changed ? '确认更新' : '接受并记住'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-    if (!accepted) return false;
-    final record = {
-      'hostname': host.hostname,
-      'port': host.port,
-      'keyType': algorithm,
-      'fingerprint': fingerprint,
-      'acceptedAt': DateTime.now().millisecondsSinceEpoch,
-    };
-    if (index < 0) {
-      entries.add(record);
-    } else {
-      entries[index] = record;
-    }
-    await ref.read(vaultControllerProvider.notifier).replace(
-          vault.copyWith(extras: {...vault.extras, 'knownHosts': entries}),
-        );
-    return true;
-  }
+  ) =>
+      verifyHostKeyWithVault(
+        context: context,
+        ref: ref,
+        host: host,
+        algorithm: algorithm,
+        fingerprint: fingerprint,
+      );
 
   Future<List<String>?> _promptKeyboardInteractive(
     String name,
     String instruction,
     List<({bool echo, String text})> prompts,
-  ) async {
-    if (!mounted) return null;
-    final controllers = prompts.map((_) => TextEditingController()).toList();
-    return showAppleDialog<List<String>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AppleAlertDialog(
-        title: LText(name.isEmpty ? '交互式认证' : name),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (instruction.isNotEmpty) ...[
-                LText(instruction),
-                const SizedBox(height: 12),
-              ],
-              for (var index = 0; index < prompts.length; index++) ...[
-                TextField(
-                  controller: controllers[index],
-                  obscureText: !prompts[index].echo,
-                  autofocus: index == 0,
-                  decoration: LInputDecoration(labelText: prompts[index].text),
-                ),
-                const SizedBox(height: 10),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const LText('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(
-              context,
-              controllers.map((value) => value.text).toList(),
-            ),
-            child: const LText('继续'),
-          ),
-        ],
-      ),
-    );
-  }
+  ) =>
+      promptKeyboardInteractiveDialog(
+        context: context,
+        name: name,
+        instruction: instruction,
+        prompts: prompts,
+      );
 
   /// Passphrases the user asked to remember. They are written to the vault
   /// only after the connection succeeded, so a mistyped one is never saved.
@@ -766,82 +833,19 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
   Future<String?> _promptKeyPassphrase(
     SshKeyProfile key, {
     required bool retry,
-  }) async {
-    if (!mounted) return null;
-    final controller = TextEditingController();
-    var remember = true;
-    var obscure = true;
-    final value = await showAppleDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AppleAlertDialog(
-          icon: const Icon(Icons.key_outlined),
-          title: const LText('输入私钥口令'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LText(key.label),
-              if (retry) ...[
-                const SizedBox(height: 6),
-                LText(
-                  '口令不正确，请重试',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                obscureText: obscure,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                onSubmitted: (text) => Navigator.pop(context, text),
-                decoration: LInputDecoration(
-                  labelText: '口令',
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off,
-                    ),
-                    onPressed: () => setDialogState(() => obscure = !obscure),
-                  ),
-                ),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: remember,
-                onChanged: (next) =>
-                    setDialogState(() => remember = next ?? false),
-                title: const LText('保存口令到系统钥匙串'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const LText('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text),
-              child: const LText('解锁'),
-            ),
-          ],
-        ),
-      ),
-    );
-    controller.dispose();
-    if (value == null || value.isEmpty) return null;
-    if (remember) {
-      _passphrasesToSave[key.id] = value;
-    } else {
-      _passphrasesToSave.remove(key.id);
-    }
-    return value;
-  }
+  }) =>
+      promptKeyPassphraseDialog(
+        context: context,
+        key: key,
+        retry: retry,
+        onSubmitted: (value, remember) {
+          if (remember) {
+            _passphrasesToSave[key.id] = value;
+          } else {
+            _passphrasesToSave.remove(key.id);
+          }
+        },
+      );
 
   Future<void> _savePendingPassphrases() async {
     if (_passphrasesToSave.isEmpty) return;
@@ -974,12 +978,14 @@ class _HostTree extends StatelessWidget {
     required this.onLongPress,
     required this.onEdit,
     this.connectedHostIds = const {},
+    this.probeResults = const {},
     this.bottomPadding = 12,
   });
 
   final double bottomPadding;
   final List<HostProfile> hosts;
   final Set<String> connectedHostIds;
+  final Map<String, HostProbeResult> probeResults;
   final ValueChanged<HostProfile> onTap;
   final void Function(HostProfile host, BuildContext item) onLongPress;
   final ValueChanged<HostProfile> onEdit;
@@ -1038,10 +1044,20 @@ class _HostTree extends StatelessWidget {
                     title: LText(host.label),
                     subtitle:
                         LText('${host.username}@${host.hostname}:${host.port}'),
-                    trailing: IconButton(
-                      tooltip: localized('编辑'),
-                      onPressed: () => onEdit(host),
-                      icon: const Icon(Icons.more_vert),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (probeResults[host.id] != null)
+                          _HostProbeBadge(
+                            hostId: host.id,
+                            result: probeResults[host.id]!,
+                          ),
+                        IconButton(
+                          tooltip: localized('编辑'),
+                          onPressed: () => onEdit(host),
+                          icon: const Icon(Icons.more_vert),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1105,9 +1121,11 @@ class _HostCard extends StatelessWidget {
     required this.onLongPress,
     required this.onEdit,
     this.connected = false,
+    this.probeResult,
   });
   final HostProfile host;
   final bool connected;
+  final HostProbeResult? probeResult;
   final VoidCallback onTap;
 
   /// Receives the item's context, to anchor the context menu.
@@ -1138,6 +1156,15 @@ class _HostCard extends StatelessWidget {
                 Row(
                   children: [
                     _HostIcon(host: host, size: 32, connected: connected),
+                    if (probeResult != null) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _HostProbeBadge(
+                          hostId: host.id,
+                          result: probeResult!,
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     if (host.pinned) const Icon(Icons.push_pin, size: 14),
                     IconButton(
@@ -1192,9 +1219,11 @@ class _HostTile extends StatelessWidget {
     required this.onLongPress,
     required this.onEdit,
     this.connected = false,
+    this.probeResult,
   });
   final HostProfile host;
   final bool connected;
+  final HostProbeResult? probeResult;
   final VoidCallback onTap;
 
   /// Receives the item's context, to anchor the context menu.
@@ -1220,17 +1249,105 @@ class _HostTile extends StatelessWidget {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           subtitle: LText('${host.username}@${host.hostname}:${host.port}'),
-          trailing: IconButton(
-            onPressed: onEdit,
-            icon: const Icon(Icons.more_vert),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (probeResult != null)
+                _HostProbeBadge(hostId: host.id, result: probeResult!),
+              IconButton(
+                onPressed: onEdit,
+                icon: const Icon(Icons.more_vert),
+              ),
+            ],
           ),
         ),
       );
 }
 
+class _HostProbeBadge extends StatelessWidget {
+  const _HostProbeBadge({required this.hostId, required this.result});
+
+  final String hostId;
+  final HostProbeResult result;
+
+  static String _proxiedNoteLabel(String? note) {
+    if (note == 'jump') {
+      return '跳板';
+    }
+    if (note == 'mosh') {
+      return 'Mosh';
+    }
+    return '代理';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final (Color color, String label) = switch (result.status) {
+      HostProbeStatus.online => () {
+          final ms = result.latencyMs ?? 0;
+          final c = ms < 80
+              ? const Color(0xff2fb344)
+              : ms <= 200
+                  ? const Color(0xffe6a23c)
+                  : const Color(0xfff97316);
+          return (c, '${ms}ms');
+        }(),
+      HostProbeStatus.unreachable => (const Color(0xffef4444), localized('离线')),
+      HostProbeStatus.proxied => (
+          muted,
+          localized(_proxiedNoteLabel(result.note)),
+        ),
+      HostProbeStatus.probing => (muted, '…'),
+      HostProbeStatus.idle => (muted, ''),
+    };
+    if (result.status == HostProbeStatus.idle) return const SizedBox.shrink();
+    return Container(
+      key: ValueKey('host-probe-badge-$hostId'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 enum _HostAction { connect, edit }
 
-enum _HostMenu { connect, copyIp, details, edit, delete }
+enum _HostMenu {
+  connect,
+  deployKey,
+  copyIp,
+  copyConnectionInfo,
+  details,
+  edit,
+  delete,
+}
 
 /// The lifted card shown above the long-press menu.
 class _HostPreview extends StatelessWidget {

@@ -24,6 +24,7 @@ import 'package:xterm2/src/ui/input_map.dart';
 import 'package:xterm2/src/ui/keyboard_listener.dart';
 import 'package:xterm2/src/ui/keyboard_visibility.dart';
 import 'package:xterm2/src/ui/kitty_modifier_key_filter.dart';
+import 'package:xterm2/src/ui/line_decorator.dart';
 import 'package:xterm2/src/ui/palette_builder.dart';
 import 'package:xterm2/src/ui/pointer_input.dart';
 import 'package:xterm2/src/ui/render.dart';
@@ -133,6 +134,7 @@ class TerminalView extends StatefulWidget {
     this.readOnly = false,
     this.hardwareKeyboardOnly = false,
     this.simulateScroll = true,
+    this.lineDecorator,
   });
 
   /// The underlying terminal that this widget renders.
@@ -248,6 +250,9 @@ class TerminalView extends StatefulWidget {
   /// keys to the application. This is standard behavior for most terminal
   /// emulators. True by default.
   final bool simulateScroll;
+
+  /// Optional per-line decorator evaluated only for visible rows during paint.
+  final TerminalLineDecorator? lineDecorator;
 
   @override
   State<TerminalView> createState() => TerminalViewState();
@@ -475,6 +480,7 @@ class TerminalViewState extends State<TerminalView> {
           activeHyperlinkId: _activeHyperlinkId,
           onEditableRect: _onEditableRect,
           composingText: _composingText,
+          lineDecorator: widget.lineDecorator,
         );
       },
     );
@@ -994,6 +1000,7 @@ class _TerminalView extends LeafRenderObjectWidget {
     this.activeHyperlinkId,
     this.onEditableRect,
     this.composingText,
+    this.lineDecorator,
   });
 
   final Terminal terminal;
@@ -1026,6 +1033,8 @@ class _TerminalView extends LeafRenderObjectWidget {
 
   final String? composingText;
 
+  final TerminalLineDecorator? lineDecorator;
+
   @override
   RenderTerminal createRenderObject(BuildContext context) {
     return RenderTerminal(
@@ -1044,6 +1053,7 @@ class _TerminalView extends LeafRenderObjectWidget {
       activeHyperlinkId: activeHyperlinkId,
       onEditableRect: onEditableRect,
       composingText: composingText,
+      lineDecorator: lineDecorator,
     );
   }
 
@@ -1064,6 +1074,7 @@ class _TerminalView extends LeafRenderObjectWidget {
       ..alwaysShowCursor = alwaysShowCursor
       ..activeHyperlinkId = activeHyperlinkId
       ..onEditableRect = onEditableRect
-      ..composingText = composingText;
+      ..composingText = composingText
+      ..lineDecorator = lineDecorator;
   }
 }

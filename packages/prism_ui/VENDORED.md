@@ -6,4 +6,5 @@ License: GPL-3.0 (see `LICENSE`). Third-party notices are preserved in `NOTICE`.
 
 Package name note: the package name `prism_ui` is intentionally preserved because `lib/liquid_glass.dart` and `lib/press_sparkle.dart` load shader assets from `packages/prism_ui/shaders/liquid_glass.frag` and `packages/prism_ui/shaders/ink_sparkle.frag`.
 
-Local changes: none.
+Local changes:
+- `lib/segmented_control.dart`: wrapped segment label text in horizontal padding and `FittedBox(fit: BoxFit.scaleDown)` so long or scaled labels shrink smoothly instead of clipping or ellipsizing inside narrow pill tracks.

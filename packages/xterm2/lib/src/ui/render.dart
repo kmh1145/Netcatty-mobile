@@ -15,6 +15,7 @@ import 'package:xterm2/src/core/mouse/modifiers.dart';
 import 'package:xterm2/src/terminal.dart';
 import 'package:xterm2/src/ui/controller.dart';
 import 'package:xterm2/src/ui/cursor_type.dart';
+import 'package:xterm2/src/ui/line_decorator.dart';
 import 'package:xterm2/src/ui/painter.dart';
 import 'package:xterm2/src/ui/selection_mode.dart';
 import 'package:xterm2/src/ui/terminal_size.dart';
@@ -40,6 +41,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     int? activeHyperlinkId,
     EditableRectCallback? onEditableRect,
     String? composingText,
+    TerminalLineDecorator? lineDecorator,
   })  : _terminal = terminal,
         _controller = controller,
         _offset = offset,
@@ -52,6 +54,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
         _activeHyperlinkId = activeHyperlinkId,
         _onEditableRect = onEditableRect,
         _composingText = composingText,
+        _lineDecorator = lineDecorator,
         _painter = TerminalPainter(
           theme: theme,
           textStyle: textStyle,
@@ -171,6 +174,15 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     markNeedsPaint();
   }
 
+  TerminalLineDecorator? _lineDecorator;
+  set lineDecorator(TerminalLineDecorator? value) {
+    if (identical(value, _lineDecorator)) return;
+    if (attached) _lineDecorator?.removeListener(_onDecoratorUpdate);
+    _lineDecorator = value;
+    if (attached) _lineDecorator?.addListener(_onDecoratorUpdate);
+    markNeedsPaint();
+  }
+
   TerminalSize? _viewportSize;
 
   final TerminalPainter _painter;
@@ -257,6 +269,10 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     markNeedsPaint();
   }
 
+  void _onDecoratorUpdate() {
+    markNeedsPaint();
+  }
+
   @override
   final isRepaintBoundary = true;
 
@@ -268,6 +284,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     _terminal.addListener(_onTerminalChange);
     _controller.addListener(_onControllerUpdate);
     _focusNode.addListener(_onFocusChange);
+    _lineDecorator?.addListener(_onDecoratorUpdate);
     _updateCursorBlinking(force: true);
   }
 
@@ -279,6 +296,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     _terminal.removeListener(_onTerminalChange);
     _controller.removeListener(_onControllerUpdate);
     _focusNode.removeListener(_onFocusChange);
+    _lineDecorator?.removeListener(_onDecoratorUpdate);
     super.detach();
   }
 
@@ -753,6 +771,43 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
       );
     }
 
+    final decorator = _lineDecorator;
+    List<List<TerminalLineHighlightSpan>?>? visibleDecorations;
+    if (decorator != null && effectLastLine >= effectFirstLine) {
+      visibleDecorations = List<List<TerminalLineHighlightSpan>?>.generate(
+        effectLastLine - effectFirstLine + 1,
+        (idx) {
+          final row = effectFirstLine + idx;
+          return decorator.decorateLine(_terminal.buffer, row, lines[row]);
+        },
+        growable: false,
+      );
+      for (var idx = 0; idx < visibleDecorations.length; idx++) {
+        final spans = visibleDecorations[idx];
+        if (spans == null || spans.isEmpty) continue;
+        final row = effectFirstLine + idx;
+        final lineOffset = offset.translate(
+          _padding.left,
+          (row * charHeight + _lineOffset).truncateToDouble(),
+        );
+        final ordered = spans.length <= 1
+            ? spans
+            : ([...spans]..sort((a, b) => a.priority.compareTo(b.priority)));
+        for (final span in ordered) {
+          final bg = span.backgroundColor;
+          if (bg != null) {
+            _painter.paintHighlightSpan(
+              canvas,
+              lineOffset,
+              span.start,
+              span.end,
+              bg,
+            );
+          }
+        }
+      }
+    }
+
     _paintHighlights(
       canvas,
       offset,
@@ -800,6 +855,9 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
     var hasBlinkingText = false;
     for (var i = effectFirstLine; i <= effectLastLine; i++) {
+      final spans = visibleDecorations == null
+          ? null
+          : visibleDecorations[i - effectFirstLine];
       hasBlinkingText = _painter.paintLineForegrounds(
             canvas,
             offset.translate(
@@ -809,6 +867,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
             lines[i],
             blinkVisible: _textBlinkVisible,
             activeHyperlinkId: _activeHyperlinkId,
+            highlightSpans: spans,
             cursorColumn: switch (shouldPaintBlockCursor &&
                 _focusNode.hasFocus &&
                 i == _terminal.buffer.absoluteCursorY) {

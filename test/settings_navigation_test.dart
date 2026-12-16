@@ -346,4 +346,64 @@ void main() {
     );
     expect(find.byKey(const ValueKey('settings-appearance')), findsOneWidget);
   });
+
+  testWidgets(
+      'Terminal Highlight Rules subpage pushes and pops cleanly under Settings without dropping previous section',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    installMocks();
+    addTearDown(clearMocks);
+    for (final transparent in [false, true]) {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      final updateService = createMockUpdateService();
+      addTearDown(updateService.close);
+
+      await pumpSettingsHost(
+        tester,
+        repository: repository,
+        updateService: updateService,
+        platform: TargetPlatform.android,
+        transparentScaffold: transparent,
+        child: SettingsScreen(key: ValueKey('settings-host-$transparent')),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('settings-terminal')));
+      await tester.pumpAndSettle();
+      final rulesTile = find.byKey(const ValueKey('terminal-highlight-rules'));
+      await tester.scrollUntilVisible(rulesTile, 250);
+      await tester.pumpAndSettle();
+
+      await tester.tap(rulesTile);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('highlight-rules-page-toggle')),
+        findsOneWidget,
+      );
+
+      // Pop back from Highlight Rules -> must return smoothly to Terminal section.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      // Mid-pop: Terminal section widget stays mounted in the tree.
+      expect(
+        find.byKey(const ValueKey('terminal-highlight-rules')),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('highlight-rules-page-toggle')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('terminal-highlight-rules')),
+        findsOneWidget,
+      );
+    }
+  });
 }

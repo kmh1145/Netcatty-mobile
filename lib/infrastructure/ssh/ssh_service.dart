@@ -219,93 +219,20 @@ class SshService {
         throw UnsupportedError('Mosh 需要平台原生 UDP 运行时，当前版本尚未启用。');
       }
 
-      final chain = _resolveHostChain(targetHost, hosts);
-      final resolvedChain = [
-        for (final jump in chain)
-          resolveHostAuth(
-            jump,
-            identities: identities,
-            groupConfigs: groupConfigs,
-            proxyProfiles: proxyProfiles,
-            keys: keys,
-          ),
-      ];
-      final resolvedRoute = [...resolvedChain, resolvedTarget];
-      // Unlock keys before opening any socket: a passphrase prompt must not
-      // race the server's authentication timeout.
-      final keyPairs = <List<SSHKeyPair>?>[];
-      for (final current in resolvedRoute) {
-        if (current.missingIdentityId &&
-            current.identityFileId == null &&
-            !current.allowPasswordAuth) {
-          throw const SshKeyException(
-            '找不到关联的身份凭据，请重新同步云端保险库或在主机设置中重新配置认证',
-          );
-        }
-        keyPairs.add(
-          !current.allowKeyAuth
-              ? null
-              : await pending.waitFor(
-                  loadHostIdentities(
-                    current.effectiveHost,
-                    keys,
-                    requestPassphrase: requestPassphrase,
-                    passphraseCache: _keyPassphrases,
-                    requireKey:
-                        current.allowKeyAuth && !current.allowPasswordAuth,
-                  ),
-                ),
-        );
-      }
-      final expandedKeyPairs = [
-        for (final pairs in keyPairs) expandIdentitiesForAuth(pairs),
-      ];
-      final clients = <SSHClient>[];
-      SSHSocket? transport;
+      final opened = await _openSshClients(
+        resolvedTarget: resolvedTarget,
+        hosts: hosts,
+        keys: keys,
+        proxyProfiles: proxyProfiles,
+        identities: identities,
+        groupConfigs: groupConfigs,
+        verifyHostKey: verifyHostKey,
+        keyboardInteractive: keyboardInteractive,
+        requestPassphrase: requestPassphrase,
+        pending: pending,
+      );
+      final clients = opened.clients;
       try {
-        for (var index = 0; index < resolvedRoute.length; index++) {
-          final resolvedCurrent = resolvedRoute[index];
-          final current = resolvedCurrent.effectiveHost;
-          final activeTransport = transport ??
-              await pending.waitFor<SSHSocket>(
-                _openTransport(
-                  current,
-                  proxyProfiles,
-                  timeout: _connectTimeout(current),
-                ),
-                onCancelled: (socket) => socket.destroy(),
-              );
-          transport = activeTransport;
-          pending.transport = activeTransport;
-          pending.throwIfCancelled();
-          final client = _createClient(
-            activeTransport,
-            resolvedCurrent,
-            expandedKeyPairs[index],
-            verifyHostKey,
-            keyboardInteractive,
-          );
-          clients.add(client);
-          pending.clients.add(client);
-          pending.throwIfCancelled();
-          if (index < resolvedRoute.length - 1) {
-            final next = resolvedRoute[index + 1].effectiveHost;
-            try {
-              transport = await pending.waitFor<SSHForwardChannel>(
-                client.forwardLocal(bareHostname(next.hostname), next.port),
-                onCancelled: (socket) => socket.destroy(),
-              );
-            } on SSHAuthFailError {
-              throw _buildAuthFailError(
-                resolved: resolvedCurrent,
-                expandedIdentities: expandedKeyPairs[index],
-                keys: keys,
-              );
-            }
-            pending.transport = transport;
-          }
-        }
-
         final client = clients.last;
         final SSHSession session;
         try {
@@ -320,7 +247,7 @@ class SshService {
         } on SSHAuthFailError {
           throw _buildAuthFailError(
             resolved: resolvedTarget,
-            expandedIdentities: expandedKeyPairs.last,
+            expandedIdentities: opened.expandedKeyPairs.last,
             keys: keys,
           );
         }
@@ -369,6 +296,192 @@ class SshService {
       if (identical(_pendingConnections[sessionId], pending)) {
         _pendingConnections.remove(sessionId);
       }
+    }
+  }
+
+  /// Opens a temporary SSH connection (including jump hosts and proxies),
+  /// runs [command] on the target host, and closes all opened clients.
+  Future<({String stdout, String stderr, int? exitCode})> runCommandOnHost({
+    required HostProfile host,
+    required String command,
+    required List<HostProfile> allHosts,
+    required List<SshKeyProfile> keys,
+    List<Map<String, dynamic>> identities = const [],
+    List<Map<String, dynamic>> groupConfigs = const [],
+    List<ProxyProfile> proxyProfiles = const [],
+    required HostKeyVerifier verifyHostKey,
+    KeyboardInteractiveHandler? keyboardInteractive,
+    KeyPassphraseHandler? requestPassphrase,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final resolvedTarget = resolveHostAuth(
+      host,
+      identities: identities,
+      groupConfigs: groupConfigs,
+      proxyProfiles: proxyProfiles,
+      keys: keys,
+    );
+    final targetHost = resolvedTarget.effectiveHost;
+    if (targetHost.protocol != HostProtocol.ssh) {
+      throw UnsupportedError('仅支持通过 SSH 协议执行远程命令');
+    }
+    final pending = _PendingConnection();
+    final opened = await _openSshClients(
+      resolvedTarget: resolvedTarget,
+      hosts: allHosts,
+      keys: keys,
+      proxyProfiles: proxyProfiles,
+      identities: identities,
+      groupConfigs: groupConfigs,
+      verifyHostKey: verifyHostKey,
+      keyboardInteractive: keyboardInteractive,
+      requestPassphrase: requestPassphrase,
+      pending: pending,
+    );
+    final clients = opened.clients;
+    try {
+      final client = clients.last;
+      final SSHSession session;
+      try {
+        session = await client.execute(command).timeout(timeout);
+      } on SSHAuthFailError {
+        throw _buildAuthFailError(
+          resolved: resolvedTarget,
+          expandedIdentities: opened.expandedKeyPairs.last,
+          keys: keys,
+        );
+      }
+      final stdoutFuture =
+          const Utf8Decoder(allowMalformed: true).bind(session.stdout).join();
+      final stderrFuture =
+          const Utf8Decoder(allowMalformed: true).bind(session.stderr).join();
+      try {
+        await session.done.timeout(timeout);
+        final results = await Future.wait([stdoutFuture, stderrFuture]);
+        return (
+          stdout: results[0],
+          stderr: results[1],
+          exitCode: session.exitCode,
+        );
+      } finally {
+        session.close();
+      }
+    } finally {
+      for (final client in clients.reversed) {
+        client.close();
+      }
+    }
+  }
+
+  Future<
+      ({
+        List<SSHClient> clients,
+        List<List<SSHKeyPair>?> expandedKeyPairs,
+      })> _openSshClients({
+    required ResolvedHostAuth resolvedTarget,
+    required List<HostProfile> hosts,
+    required List<SshKeyProfile> keys,
+    required List<ProxyProfile> proxyProfiles,
+    required List<Map<String, dynamic>> identities,
+    required List<Map<String, dynamic>> groupConfigs,
+    required HostKeyVerifier verifyHostKey,
+    required KeyboardInteractiveHandler? keyboardInteractive,
+    required KeyPassphraseHandler? requestPassphrase,
+    required _PendingConnection pending,
+  }) async {
+    final targetHost = resolvedTarget.effectiveHost;
+    final chain = _resolveHostChain(targetHost, hosts);
+    final resolvedChain = [
+      for (final jump in chain)
+        resolveHostAuth(
+          jump,
+          identities: identities,
+          groupConfigs: groupConfigs,
+          proxyProfiles: proxyProfiles,
+          keys: keys,
+        ),
+    ];
+    final resolvedRoute = [...resolvedChain, resolvedTarget];
+    // Unlock keys before opening any socket: a passphrase prompt must not
+    // race the server's authentication timeout.
+    final keyPairs = <List<SSHKeyPair>?>[];
+    for (final current in resolvedRoute) {
+      if (current.missingIdentityId &&
+          current.identityFileId == null &&
+          !current.allowPasswordAuth) {
+        throw const SshKeyException(
+          '找不到关联的身份凭据，请重新同步云端保险库或在主机设置中重新配置认证',
+        );
+      }
+      keyPairs.add(
+        !current.allowKeyAuth
+            ? null
+            : await pending.waitFor(
+                loadHostIdentities(
+                  current.effectiveHost,
+                  keys,
+                  requestPassphrase: requestPassphrase,
+                  passphraseCache: _keyPassphrases,
+                  requireKey:
+                      current.allowKeyAuth && !current.allowPasswordAuth,
+                ),
+              ),
+      );
+    }
+    final expandedKeyPairs = [
+      for (final pairs in keyPairs) expandIdentitiesForAuth(pairs),
+    ];
+    final clients = <SSHClient>[];
+    SSHSocket? transport;
+    try {
+      for (var index = 0; index < resolvedRoute.length; index++) {
+        final resolvedCurrent = resolvedRoute[index];
+        final current = resolvedCurrent.effectiveHost;
+        final activeTransport = transport ??
+            await pending.waitFor<SSHSocket>(
+              _openTransport(
+                current,
+                proxyProfiles,
+                timeout: _connectTimeout(current),
+              ),
+              onCancelled: (socket) => socket.destroy(),
+            );
+        transport = activeTransport;
+        pending.transport = activeTransport;
+        pending.throwIfCancelled();
+        final client = _createClient(
+          activeTransport,
+          resolvedCurrent,
+          expandedKeyPairs[index],
+          verifyHostKey,
+          keyboardInteractive,
+        );
+        clients.add(client);
+        pending.clients.add(client);
+        pending.throwIfCancelled();
+        if (index < resolvedRoute.length - 1) {
+          final next = resolvedRoute[index + 1].effectiveHost;
+          try {
+            transport = await pending.waitFor<SSHForwardChannel>(
+              client.forwardLocal(bareHostname(next.hostname), next.port),
+              onCancelled: (socket) => socket.destroy(),
+            );
+          } on SSHAuthFailError {
+            throw _buildAuthFailError(
+              resolved: resolvedCurrent,
+              expandedIdentities: expandedKeyPairs[index],
+              keys: keys,
+            );
+          }
+          pending.transport = transport;
+        }
+      }
+      return (clients: clients, expandedKeyPairs: expandedKeyPairs);
+    } catch (_) {
+      for (final client in clients.reversed) {
+        client.close();
+      }
+      rethrow;
     }
   }
 
