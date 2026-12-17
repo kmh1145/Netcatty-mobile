@@ -8,6 +8,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../domain/models/host.dart';
 import '../../domain/models/server_stats.dart';
+import '../terminal/terminal_output_batcher.dart';
 import 'host_auth_resolver.dart';
 import 'rsa_key_pair_variants.dart';
 import 'server_monitor_service.dart';
@@ -89,6 +90,7 @@ class ActiveTerminalSession {
     required this.keyboardInteractive,
     TerminalInputController? input,
     this.outputSink,
+    this.outputBatcher,
     this.sshClients = const [],
     this.sshSession,
     this.telnetSocket,
@@ -101,6 +103,7 @@ class ActiveTerminalSession {
   final KeyboardInteractiveHandler? keyboardInteractive;
   final TerminalInputController input;
   final TerminalOutputSink? outputSink;
+  final TerminalOutputBatcher? outputBatcher;
   final List<SSHClient> sshClients;
   final SSHSession? sshSession;
   final Socket? telnetSocket;
@@ -143,6 +146,7 @@ class ActiveTerminalSession {
   }
 
   void abort() {
+    outputBatcher?.dispose();
     monitor?.stop();
     processMonitor?.stop();
     networkMonitor?.stop();
@@ -155,6 +159,7 @@ class ActiveTerminalSession {
   }
 
   Future<void> close() async {
+    outputBatcher?.dispose();
     monitor?.stop();
     processMonitor?.stop();
     networkMonitor?.stop();
@@ -232,6 +237,7 @@ class SshService {
         pending: pending,
       );
       final clients = opened.clients;
+      TerminalOutputBatcher? outputBatcher;
       try {
         final client = clients.last;
         final SSHSession session;
@@ -252,6 +258,8 @@ class SshService {
           );
         }
         final output = terminal ?? Terminal(maxLines: 10000);
+        final batcher = TerminalOutputBatcher(output.write);
+        outputBatcher = batcher;
         final input = TerminalInputController();
         final sink = bindTerminalOutput(
           input,
@@ -265,10 +273,11 @@ class SshService {
         // drawing) split across two SSH packets used to render as U+FFFD.
         const Utf8Decoder(allowMalformed: true)
             .bind(session.stdout)
-            .listen(output.write);
+            .listen(batcher.add);
         const Utf8Decoder(allowMalformed: true)
             .bind(session.stderr)
-            .listen(output.write);
+            .listen(batcher.add);
+        unawaited(session.done.whenComplete(batcher.flushAll));
         final startup = targetHost.startupCommand;
         if (startup != null && startup.isNotEmpty) {
           session.write(Uint8List.fromList(utf8.encode('$startup\n')));
@@ -281,12 +290,14 @@ class SshService {
           keyboardInteractive: keyboardInteractive,
           input: input,
           outputSink: sink,
+          outputBatcher: batcher,
           sshClients: clients,
           sshSession: session,
         );
         _bindOsc7Directory(output, activeSession);
         return activeSession;
       } catch (_) {
+        outputBatcher?.dispose();
         for (final client in clients.reversed) {
           client.close();
         }
@@ -724,6 +735,7 @@ class SshService {
     pending.telnetSocket = socket;
     pending.throwIfCancelled();
     final terminal = existingTerminal ?? Terminal(maxLines: 10000);
+    final outputBatcher = TerminalOutputBatcher(terminal.write);
     final input = TerminalInputController();
     final sink = bindTerminalOutput(
       input,
@@ -732,13 +744,16 @@ class SshService {
     terminal.onOutput = sink.write;
     final telnet = TelnetStreamFilter();
     final text = const Utf8Decoder(allowMalformed: true)
-        .startChunkedConversion(_TextCallbackSink(terminal.write));
+        .startChunkedConversion(_TextCallbackSink(outputBatcher.add));
     socket.listen(
       (bytes) {
         final visible = telnet.process(bytes, socket.add);
         if (visible.isNotEmpty) text.add(visible);
       },
-      onDone: text.close,
+      onDone: () {
+        text.close();
+        outputBatcher.flushAll();
+      },
     );
     final activeSession = ActiveTerminalSession(
       id: sessionId,
@@ -748,6 +763,7 @@ class SshService {
       keyboardInteractive: keyboardInteractive,
       input: input,
       outputSink: sink,
+      outputBatcher: outputBatcher,
       telnetSocket: socket,
     );
     _bindOsc7Directory(terminal, activeSession);

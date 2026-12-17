@@ -56,8 +56,23 @@ and `ParagraphCache`-compatible foreground/bold overrides) and a per-line
 mutation counter so keyword highlighting caches unchanged lines without scanning
 scrollback.
 
+Local change: rendering & IME performance optimizations across tmux and normal
+SSH sessions (`lib/src/ui/terminal_theme.dart`, `lib/src/ui/custom_text_edit.dart`,
+`lib/src/ui/render.dart`, `lib/src/ui/painter.dart`):
+- `TerminalTheme` implements value equality (`==` / `hashCode`) so parent
+  widget rebuilds do not clear `_paragraphCache` or rebuild the palette.
+- `RenderTerminal` coalesces IME editable rect updates to once per frame via
+  `SchedulerBinding.addPostFrameCallback` when focused, and marks paint instead
+  of layout on scroll; `CustomTextEditState.setEditableRect` deduplicates
+  unchanged sizes and caret rects to avoid redundant platform-channel IPC.
+- `TerminalPainter` bumps `ParagraphCache` to 4096 entries, fast-skips default
+  background cells without copying `CellData`, batches strictly monospace ASCII
+  text runs into single `Paragraph` layouts, and caches unchanged unhighlighted
+  foreground rows as bounded LRU `ui.Picture`s keyed by `BufferLine.version`.
+
 To upgrade: copy the new release's `lib/`, `LICENSE` and `pubspec.yaml` here and
 re-apply the changes in `lib/src/core/buffer/line.dart`,
 `lib/src/ui/custom_text_edit.dart`, `lib/src/ui/line_decorator.dart`,
-`lib/src/terminal_view.dart`, `lib/src/ui/glyph_fit.dart`,
-`lib/src/ui/render.dart`, and `lib/src/ui/painter.dart`.
+`lib/src/terminal_view.dart`, `lib/src/ui/terminal_theme.dart`,
+`lib/src/ui/glyph_fit.dart`, `lib/src/ui/render.dart`, and
+`lib/src/ui/painter.dart`.

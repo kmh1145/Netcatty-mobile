@@ -3,6 +3,7 @@ import 'dart:math' show max, min;
 import 'dart:ui';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:xterm2/src/core/buffer/buffer.dart';
 import 'package:xterm2/src/core/buffer/cell_offset.dart';
@@ -220,14 +221,42 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   Buffer? _lastTerminalBuffer;
 
+  bool _editableRectDirty = false;
+
+  bool _editableRectScheduled = false;
+
+  void _scheduleNotifyEditableRect() {
+    if (_onEditableRect == null || !attached || !_focusNode.hasFocus) {
+      return;
+    }
+    _editableRectDirty = true;
+    if (_editableRectScheduled) return;
+    _editableRectScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _editableRectScheduled = false;
+      if (!_editableRectDirty ||
+          !attached ||
+          !hasSize ||
+          !_focusNode.hasFocus) {
+        _editableRectDirty = false;
+        return;
+      }
+      _editableRectDirty = false;
+      _notifyEditableRect();
+    });
+  }
+
   void _onScroll() {
     _stickToBottom = _scrollOffset >= _maxScrollExtent;
-    markNeedsLayout();
-    _notifyEditableRect();
+    markNeedsPaint();
+    _scheduleNotifyEditableRect();
   }
 
   void _onFocusChange() {
     _updateCursorBlinking(force: true);
+    if (_focusNode.hasFocus) {
+      _scheduleNotifyEditableRect();
+    }
     markNeedsPaint();
   }
 
@@ -253,7 +282,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     } else {
       markNeedsPaint();
     }
-    _notifyEditableRect();
+    _scheduleNotifyEditableRect();
   }
 
   void _recordTerminalLayoutState() {
@@ -290,6 +319,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   @override
   void detach() {
+    _editableRectDirty = false;
     _stopCursorBlinking();
     _stopTextBlinking();
     _offset.removeListener(_onScroll);

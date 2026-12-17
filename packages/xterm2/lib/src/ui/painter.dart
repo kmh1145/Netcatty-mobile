@@ -1,5 +1,7 @@
+import 'dart:collection';
 import 'dart:math' show max, min;
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 
 import 'package:xterm2/src/ui/glyph_fit.dart';
@@ -14,7 +16,26 @@ const _specialUnderlineColor = 1;
 const _specialBlinkColor = 2;
 const _specialReverseColor = 3;
 const _specialItalicColor = 4;
-const _defaultParagraphCacheSize = 2048;
+const _defaultParagraphCacheSize = 4096;
+const _defaultLinePictureCacheSize = 160;
+
+class _CachedLinePicture {
+  const _CachedLinePicture({
+    required this.lineVersion,
+    required this.stateRevision,
+    required this.highlightSpans,
+    required this.hasBlinkingText,
+    required this.blinkVisible,
+    required this.picture,
+  });
+
+  final int lineVersion;
+  final int stateRevision;
+  final List<TerminalLineHighlightSpan>? highlightSpans;
+  final bool hasBlinkingText;
+  final bool blinkVisible;
+  final Picture picture;
+}
 
 /// Encapsulates the logic for painting various terminal elements.
 class TerminalPainter {
@@ -42,6 +63,15 @@ class TerminalPainter {
   /// Reused during cell painting to avoid allocating objects per visible cell.
   final _foregroundPaint = Paint();
   final _backgroundPaint = Paint();
+  final _cellData = CellData.empty();
+  final _flushCellData = CellData.empty();
+  final _runCodeUnits = <int>[];
+
+  final LinkedHashMap<BufferLine, _CachedLinePicture> _lineForegroundCache =
+      LinkedHashMap<BufferLine, _CachedLinePicture>.identity();
+  int _lineCacheRevision = 0;
+  bool _isStrictlyMonospaceAscii = false;
+  bool _isStrictlyMonospaceAsciiBold = false;
 
   final Map<int, Color> _indexedColorOverrides = {};
   final Map<int, Color> _specialColorOverrides = {};
@@ -67,6 +97,7 @@ class TerminalPainter {
     _textStyle = value;
     _cellSize = _measureCharSize();
     _paragraphCache.clear();
+    _clearLinePictureCache();
   }
 
   TextScaler get textScaler => _textScaler;
@@ -76,6 +107,7 @@ class TerminalPainter {
     _textScaler = value;
     _cellSize = _measureCharSize();
     _paragraphCache.clear();
+    _clearLinePictureCache();
   }
 
   TerminalTheme get theme => _theme;
@@ -85,6 +117,7 @@ class TerminalPainter {
     _theme = value;
     _colorPalette = PaletteBuilder(value).build();
     _paragraphCache.clear();
+    _clearLinePictureCache();
   }
 
   bool get reverseDisplay => _reverseDisplay;
@@ -93,6 +126,7 @@ class TerminalPainter {
     if (value == _reverseDisplay) return;
     _reverseDisplay = value;
     _paragraphCache.clear();
+    _clearLinePictureCache();
   }
 
   Size _measureCharSize() {
@@ -115,13 +149,53 @@ class TerminalPainter {
       paragraph.dispose();
     }
 
+    _isStrictlyMonospaceAscii =
+        _probeMonospaceAscii(width, height, bold: false);
+    _isStrictlyMonospaceAsciiBold =
+        _probeMonospaceAscii(width, height, bold: true);
     return Size(width, height);
+  }
+
+  bool _probeMonospaceAscii(
+    double cellWidth,
+    double cellHeight, {
+    required bool bold,
+  }) {
+    if (cellWidth <= 0 || cellHeight <= 0) return false;
+    final style = _textStyle.toTextStyle(bold: bold);
+    final paragraphStyle = style.getParagraphStyle();
+    final textStyleRun = style.getTextStyle(textScaler: _textScaler);
+    const samples = ['MMMMMMMMMM', 'iiiiiiiiii', '          '];
+    for (final sample in samples) {
+      final builder = ParagraphBuilder(paragraphStyle);
+      builder.pushStyle(textStyleRun);
+      builder.addText(sample);
+      final paragraph = builder.build();
+      paragraph.layout(ParagraphConstraints(width: double.infinity));
+      final matches =
+          (paragraph.maxIntrinsicWidth - 10 * cellWidth).abs() <= 0.1 &&
+              paragraph.height <= cellHeight + 0.1;
+      paragraph.dispose();
+      if (!matches) return false;
+    }
+    return true;
+  }
+
+  void _clearLinePictureCache() {
+    for (final entry in _lineForegroundCache.values) {
+      entry.picture.dispose();
+    }
+    _lineForegroundCache.clear();
+    _lineCacheRevision++;
   }
 
   /// The size of each character in the terminal.
   Size get cellSize => _cellSize;
 
   int get paragraphCacheLength => _paragraphCache.length;
+
+  @visibleForTesting
+  int get linePictureCacheLength => _lineForegroundCache.length;
 
   Color get foregroundColor => _foregroundColorOverride ?? _theme.foreground;
 
@@ -182,6 +256,7 @@ class TerminalPainter {
       null => null,
     };
     _paragraphCache.clear();
+    _clearLinePictureCache();
   }
 
   /// When the set of font available to the system changes, call this method to
@@ -189,9 +264,11 @@ class TerminalPainter {
   void clearFontCache() {
     _cellSize = _measureCharSize();
     _paragraphCache.clear();
+    _clearLinePictureCache();
   }
 
   void dispose() {
+    _clearLinePictureCache();
     _paragraphCache.dispose();
   }
 
@@ -291,13 +368,36 @@ class TerminalPainter {
     Offset offset,
     BufferLine line,
   ) {
-    final cellData = CellData.empty();
+    final cellData = _cellData;
 
     var backgroundRunStart = 0;
     var backgroundRunEnd = 0;
     Color? backgroundRunColor;
 
     for (var i = 0; i < line.length; i++) {
+      if (!_reverseDisplay &&
+          (line.getBackground(i) & CellColor.typeMask) == CellColor.normal &&
+          (line.getAttributes(i) & CellFlags.inverse) == 0) {
+        final runColor = backgroundRunColor;
+        if (runColor != null) {
+          paintBackgroundRun(
+            canvas,
+            offset,
+            backgroundRunStart,
+            backgroundRunEnd,
+            runColor,
+          );
+          backgroundRunColor = null;
+        }
+        final cellSpan = line.getWidth(i) == 2 ? 2 : 1;
+        backgroundRunStart = i + cellSpan;
+        backgroundRunEnd = backgroundRunStart;
+        if (cellSpan == 2) {
+          i++;
+        }
+        continue;
+      }
+
       line.getCellData(i, cellData, includeUnderlineColor: false);
 
       final charWidth = cellData.content >> CellContent.widthShift;
@@ -380,28 +480,195 @@ class TerminalPainter {
     bool ensureSelectionContrast = false,
     List<TerminalLineHighlightSpan>? highlightSpans,
   }) {
-    final cellData = CellData.empty();
+    final canUseLineCache = cursorColumn == null &&
+        activeHyperlinkId == null &&
+        foregroundOverride == null &&
+        !ensureSelectionContrast;
+    if (!canUseLineCache) {
+      return _paintLineForegroundsUncached(
+        canvas,
+        offset,
+        line,
+        blinkVisible: blinkVisible,
+        activeHyperlinkId: activeHyperlinkId,
+        cursorColumn: cursorColumn,
+        cursorForeground: cursorForeground,
+        foregroundOverride: foregroundOverride,
+        ensureSelectionContrast: ensureSelectionContrast,
+        highlightSpans: highlightSpans,
+      );
+    }
+
+    final existing = _lineForegroundCache.remove(line);
+    if (existing != null &&
+        existing.lineVersion == line.version &&
+        existing.stateRevision == _lineCacheRevision &&
+        identical(existing.highlightSpans, highlightSpans) &&
+        (!existing.hasBlinkingText || existing.blinkVisible == blinkVisible)) {
+      _lineForegroundCache[line] = existing;
+      canvas.save();
+      canvas.translate(offset.dx, offset.dy);
+      canvas.drawPicture(existing.picture);
+      canvas.restore();
+      return existing.hasBlinkingText;
+    }
+    existing?.picture.dispose();
+
+    final recorder = PictureRecorder();
+    final recordCanvas = Canvas(recorder);
+    final hasBlinkingText = _paintLineForegroundsUncached(
+      recordCanvas,
+      Offset.zero,
+      line,
+      blinkVisible: blinkVisible,
+      activeHyperlinkId: activeHyperlinkId,
+      cursorColumn: cursorColumn,
+      cursorForeground: cursorForeground,
+      foregroundOverride: foregroundOverride,
+      ensureSelectionContrast: ensureSelectionContrast,
+      highlightSpans: highlightSpans,
+    );
+    final picture = recorder.endRecording();
+    if (_lineForegroundCache.length >= _defaultLinePictureCacheSize) {
+      _lineForegroundCache
+          .remove(_lineForegroundCache.keys.first)
+          ?.picture
+          .dispose();
+    }
+    _lineForegroundCache[line] = _CachedLinePicture(
+      lineVersion: line.version,
+      stateRevision: _lineCacheRevision,
+      highlightSpans: highlightSpans,
+      hasBlinkingText: hasBlinkingText,
+      blinkVisible: blinkVisible,
+      picture: picture,
+    );
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy);
+    canvas.drawPicture(picture);
+    canvas.restore();
+    return hasBlinkingText;
+  }
+
+  bool _paintLineForegroundsUncached(
+    Canvas canvas,
+    Offset offset,
+    BufferLine line, {
+    bool blinkVisible = true,
+    int? activeHyperlinkId,
+    int? cursorColumn,
+    Color? cursorForeground,
+    Color? foregroundOverride,
+    bool ensureSelectionContrast = false,
+    List<TerminalLineHighlightSpan>? highlightSpans,
+  }) {
+    final cellData = _cellData;
     final cellWidth = _cellSize.width;
     final hasCombiningCharacters = line.hasCombiningCharacters;
     final hasSpans = highlightSpans != null && highlightSpans.isNotEmpty;
+    var minSpanStart = 0x7fffffff;
+    var maxSpanEnd = -1;
+    if (hasSpans) {
+      for (final span in highlightSpans) {
+        if (span.start < minSpanStart) minSpanStart = span.start;
+        if (span.end > maxSpanEnd) maxSpanEnd = span.end;
+      }
+    }
     var hasBlinkingText = false;
+    final allowRunBatching = _isStrictlyMonospaceAscii;
+
+    var runStartCol = -1;
+    var runLen = 0;
+    var runLastNonSpaceLen = 0;
+    Color? runColor;
+    Color? runDecorationColor;
+    var runVisualFlags = 0;
+    var runHyperlinkFlag = 0;
+    Color? runFirstFgOverride;
+    var runFirstBoldOverride = false;
+
+    void flushRun() {
+      if (runLen <= 0) return;
+      final trimmedLen = runLastNonSpaceLen;
+      final startCol = runStartCol;
+      runLen = 0;
+      runLastNonSpaceLen = 0;
+      if (trimmedLen <= 0) return;
+      if (trimmedLen == 1) {
+        line.getCellData(startCol, _flushCellData);
+        final nextCol = startCol + 1;
+        final nextCode =
+            nextCol < line.length ? line.getCodePoint(nextCol) : -1;
+        paintCellForeground(
+          canvas,
+          offset.translate(startCol * cellWidth, 0),
+          _flushCellData,
+          blinkVisible: blinkVisible,
+          activeHyperlinkId: activeHyperlinkId,
+          foregroundOverride: runFirstFgOverride,
+          boldOverride: runFirstBoldOverride,
+          ensureSelectionContrast:
+              ensureSelectionContrast && startCol != cursorColumn,
+          nextCellBlank: nextCode == 0 || nextCode == 0x20,
+        );
+        return;
+      }
+
+      final style = _textStyle.toTextStyle(
+        color: runColor,
+        decorationColor: runDecorationColor,
+        bold: runVisualFlags & CellFlags.bold != 0,
+        italic: false,
+        underline: _hasUnderline(runVisualFlags) || runHyperlinkFlag != 0,
+        doubleUnderline:
+            _hasDoubleUnderline(runVisualFlags, runHyperlinkFlag != 0),
+        decorationStyle: _decorationStyle(runVisualFlags),
+        strikethrough: runVisualFlags & CellAttr.strikethrough != 0,
+        overline: runVisualFlags & CellAttr.overline != 0,
+      );
+      final builder = ParagraphBuilder(style.getParagraphStyle());
+      builder.pushStyle(style.getTextStyle(textScaler: _textScaler));
+      builder.addText(String.fromCharCodes(_runCodeUnits, 0, trimmedLen));
+      final paragraph = builder.build();
+      paragraph.layout(ParagraphConstraints(width: double.infinity));
+
+      final runOffset = offset.translate(startCol * cellWidth, 0);
+      final runAllocatedWidth = trimmedLen * cellWidth;
+      if (paragraph.maxIntrinsicWidth <= runAllocatedWidth + 0.5 &&
+          paragraph.height <= _cellSize.height + 0.5) {
+        canvas.drawParagraph(paragraph, runOffset);
+      } else {
+        canvas.save();
+        canvas.clipRect(
+          Rect.fromLTWH(
+            runOffset.dx,
+            runOffset.dy,
+            runAllocatedWidth,
+            _cellSize.height,
+          ),
+        );
+        canvas.drawParagraph(paragraph, runOffset);
+        canvas.restore();
+      }
+      paragraph.dispose();
+    }
+
     for (var i = 0; i < line.length; i++) {
       line.getCellData(i, cellData);
 
       final charWidth = cellData.content >> CellContent.widthShift;
-      if (cellData.content & CellContent.codepointMask == 0) {
+      final charCode = cellData.content & CellContent.codepointMask;
+      if (charCode == 0) {
+        flushRun();
         if (charWidth == 2) {
           i++;
         }
         continue;
       }
 
-      final cellOffset = offset.translate(i * cellWidth, 0);
-      final nextColumn = i + (charWidth == 2 ? 2 : 1);
-      final nextCode =
-          nextColumn < line.length ? line.getCodePoint(nextColumn) : -1;
-      if (cellData.flags & CellFlags.blink != 0) {
-        hasBlinkingText = true;
+      if (charCode == 0x09) {
+        flushRun();
+        continue;
       }
 
       Color? cellForegroundOverride;
@@ -410,7 +677,7 @@ class TerminalPainter {
         cellForegroundOverride = cursorForeground;
       } else {
         cellForegroundOverride = foregroundOverride;
-        if (hasSpans) {
+        if (hasSpans && i >= minSpanStart && i < maxSpanEnd) {
           var bestFgPriority = -0x7fffffff;
           Color? spanFg;
           for (final span in highlightSpans) {
@@ -429,14 +696,111 @@ class TerminalPainter {
         }
       }
 
+      final cellFlags =
+          cellBoldOverride ? (cellData.flags | CellFlags.bold) : cellData.flags;
+      if (cellFlags & CellFlags.blink != 0) {
+        hasBlinkingText = true;
+      }
+
+      final combining =
+          hasCombiningCharacters ? line.getCombiningCharacters(i) : null;
+
+      if (allowRunBatching &&
+          charWidth == 1 &&
+          charCode >= 0x20 &&
+          charCode <= 0x7E &&
+          combining == null) {
+        final hidden = cellFlags & CellFlags.invisible != 0 ||
+            (cellFlags & CellFlags.blink != 0 && !blinkVisible);
+        if (hidden) {
+          flushRun();
+          continue;
+        }
+        final isActiveHyperlink = cellData.hyperlinkId != 0 &&
+            cellData.hyperlinkId == activeHyperlinkId;
+        final isSpace = charCode == 0x20;
+        final isUndecoratedSpace = isSpace &&
+            !isActiveHyperlink &&
+            !_hasVisibleSpaceDecoration(cellFlags);
+        final canBatchCell = (cellFlags & CellAttr.frameMask) == 0 &&
+            (cellFlags & CellFlags.italic) == 0 &&
+            ((cellFlags & CellFlags.bold) == 0 ||
+                _isStrictlyMonospaceAsciiBold) &&
+            (!isSpace || isUndecoratedSpace);
+
+        if (canBatchCell) {
+          if (isUndecoratedSpace && runLen == 0) {
+            continue;
+          }
+          final color = switch (ensureSelectionContrast && i != cursorColumn) {
+            true => resolveSelectionForegroundColor(
+                cellData,
+                foregroundOverride: cellForegroundOverride,
+              ),
+            false => resolveCellForegroundColor(
+                cellData,
+                foregroundOverride: cellForegroundOverride,
+              ),
+          };
+          final decorationColor = switch (cellData.underlineColor) {
+            0 => _underlineDecorationColor(cellFlags, color),
+            _ => resolveForegroundColor(cellData.underlineColor),
+          };
+          final visualFlags = cellFlags & CellAttr.visualMask;
+          final hyperlinkFlag =
+              isActiveHyperlink ? CellAttr.hyperlinkMarker : 0;
+
+          if (runLen > 0 &&
+              runStartCol + runLen == i &&
+              color == runColor &&
+              decorationColor == runDecorationColor &&
+              visualFlags == runVisualFlags &&
+              hyperlinkFlag == runHyperlinkFlag) {
+            if (_runCodeUnits.length <= runLen) {
+              _runCodeUnits.add(charCode);
+            } else {
+              _runCodeUnits[runLen] = charCode;
+            }
+            runLen++;
+            if (!isUndecoratedSpace) {
+              runLastNonSpaceLen = runLen;
+            }
+            continue;
+          }
+
+          flushRun();
+          if (isUndecoratedSpace) {
+            continue;
+          }
+          runStartCol = i;
+          if (_runCodeUnits.isEmpty) {
+            _runCodeUnits.add(charCode);
+          } else {
+            _runCodeUnits[0] = charCode;
+          }
+          runLen = 1;
+          runLastNonSpaceLen = 1;
+          runColor = color;
+          runDecorationColor = decorationColor;
+          runVisualFlags = visualFlags;
+          runHyperlinkFlag = hyperlinkFlag;
+          runFirstFgOverride = cellForegroundOverride;
+          runFirstBoldOverride = cellBoldOverride;
+          continue;
+        }
+      }
+
+      flushRun();
+      final cellOffset = offset.translate(i * cellWidth, 0);
+      final nextColumn = i + (charWidth == 2 ? 2 : 1);
+      final nextCode =
+          nextColumn < line.length ? line.getCodePoint(nextColumn) : -1;
+
       paintCellForeground(
         canvas,
         cellOffset,
         cellData,
-        combiningCharacters: switch (hasCombiningCharacters) {
-          true => line.getCombiningCharacters(i),
-          false => null,
-        },
+        combiningCharacters: combining,
         blinkVisible: blinkVisible,
         activeHyperlinkId: activeHyperlinkId,
         foregroundOverride: cellForegroundOverride,
@@ -449,6 +813,7 @@ class TerminalPainter {
         i++;
       }
     }
+    flushRun();
     return hasBlinkingText;
   }
 
@@ -477,9 +842,8 @@ class TerminalPainter {
     if (charCode == 0) return;
     if (charCode == 0x09) return;
 
-    final cellFlags = boldOverride
-        ? (cellData.flags | CellFlags.bold)
-        : cellData.flags;
+    final cellFlags =
+        boldOverride ? (cellData.flags | CellFlags.bold) : cellData.flags;
     if (cellFlags & CellFlags.invisible != 0) return;
     if (cellFlags & CellFlags.blink != 0 && !blinkVisible) return;
 
