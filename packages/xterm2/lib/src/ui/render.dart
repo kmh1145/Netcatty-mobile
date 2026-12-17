@@ -188,6 +188,8 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   final TerminalPainter _painter;
 
+  final _cursorCellData = CellData.empty();
+
   var _stickToBottom = true;
 
   Timer? _cursorBlinkTimer;
@@ -1000,7 +1002,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   int _cursorRenderColumn() {
     final line = _terminal.buffer.lines[_terminal.buffer.absoluteCursorY];
     final cursorX = _terminal.buffer.cursorX;
-    final cellData = CellData.empty();
+    final cellData = _cursorCellData;
     line.getCellData(cursorX, cellData);
 
     final charWidth = cellData.content >> CellContent.widthShift;
@@ -1019,7 +1021,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   int _cursorRenderWidth(int cursorColumn) {
     final line = _terminal.buffer.lines[_terminal.buffer.absoluteCursorY];
-    final cellData = CellData.empty();
+    final cellData = _cursorCellData;
     line.getCellData(cursorColumn, cellData);
 
     final charWidth = cellData.content >> CellContent.widthShift;
@@ -1032,7 +1034,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   ({Color background, Color foreground}) _cursorColors(int cursorColumn) {
     final line = _terminal.buffer.lines[_terminal.buffer.absoluteCursorY];
-    final cellData = CellData.empty();
+    final cellData = _cursorCellData;
     line.getCellData(cursorColumn, cellData);
     return _painter.resolveCursorColors(cellData);
   }

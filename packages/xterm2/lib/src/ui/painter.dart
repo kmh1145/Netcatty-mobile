@@ -72,6 +72,8 @@ class TerminalPainter {
   int _lineCacheRevision = 0;
   bool _isStrictlyMonospaceAscii = false;
   bool _isStrictlyMonospaceAsciiBold = false;
+  bool _isStrictlyMonospaceCjk = false;
+  bool _isStrictlyMonospaceCjkBold = false;
 
   final Map<int, Color> _indexedColorOverrides = {};
   final Map<int, Color> _specialColorOverrides = {};
@@ -153,19 +155,24 @@ class TerminalPainter {
         _probeMonospaceAscii(width, height, bold: false);
     _isStrictlyMonospaceAsciiBold =
         _probeMonospaceAscii(width, height, bold: true);
+    _isStrictlyMonospaceCjk = _probeMonospaceCjk(width, height, bold: false);
+    _isStrictlyMonospaceCjkBold = _probeMonospaceCjk(width, height, bold: true);
     return Size(width, height);
   }
 
-  bool _probeMonospaceAscii(
+  bool _probeFixedSampleWidths(
     double cellWidth,
     double cellHeight, {
     required bool bold,
+    required List<String> samples,
+    required int cellsPerSample,
+    required double tolerance,
   }) {
     if (cellWidth <= 0 || cellHeight <= 0) return false;
     final style = _textStyle.toTextStyle(bold: bold);
     final paragraphStyle = style.getParagraphStyle();
     final textStyleRun = style.getTextStyle(textScaler: _textScaler);
-    const samples = ['MMMMMMMMMM', 'iiiiiiiiii', '          '];
+    final expectedWidth = cellsPerSample * cellWidth;
     for (final sample in samples) {
       final builder = ParagraphBuilder(paragraphStyle);
       builder.pushStyle(textStyleRun);
@@ -173,12 +180,42 @@ class TerminalPainter {
       final paragraph = builder.build();
       paragraph.layout(ParagraphConstraints(width: double.infinity));
       final matches =
-          (paragraph.maxIntrinsicWidth - 10 * cellWidth).abs() <= 0.1 &&
-              paragraph.height <= cellHeight + 0.1;
+          (paragraph.maxIntrinsicWidth - expectedWidth).abs() <= tolerance &&
+              paragraph.height <= cellHeight + tolerance;
       paragraph.dispose();
       if (!matches) return false;
     }
     return true;
+  }
+
+  bool _probeMonospaceAscii(
+    double cellWidth,
+    double cellHeight, {
+    required bool bold,
+  }) {
+    return _probeFixedSampleWidths(
+      cellWidth,
+      cellHeight,
+      bold: bold,
+      samples: const ['MMMMMMMMMM', 'iiiiiiiiii', '          '],
+      cellsPerSample: 10,
+      tolerance: 0.1,
+    );
+  }
+
+  bool _probeMonospaceCjk(
+    double cellWidth,
+    double cellHeight, {
+    required bool bold,
+  }) {
+    return _probeFixedSampleWidths(
+      cellWidth,
+      cellHeight,
+      bold: bold,
+      samples: const ['中文测试日志系统终端', '一二三四五六七八九十'],
+      cellsPerSample: 20,
+      tolerance: 0.25,
+    );
   }
 
   void _clearLinePictureCache() {
@@ -575,11 +612,14 @@ class TerminalPainter {
       }
     }
     var hasBlinkingText = false;
-    final allowRunBatching = _isStrictlyMonospaceAscii;
+    final allowAsciiRunBatching = _isStrictlyMonospaceAscii;
+    final allowCjkRunBatching = _isStrictlyMonospaceCjk;
 
     var runStartCol = -1;
     var runLen = 0;
     var runLastNonSpaceLen = 0;
+    var runCellSpan = 1;
+    var runColSpan = 0;
     Color? runColor;
     Color? runDecorationColor;
     var runVisualFlags = 0;
@@ -591,12 +631,14 @@ class TerminalPainter {
       if (runLen <= 0) return;
       final trimmedLen = runLastNonSpaceLen;
       final startCol = runStartCol;
+      final span = runCellSpan;
       runLen = 0;
       runLastNonSpaceLen = 0;
+      runColSpan = 0;
       if (trimmedLen <= 0) return;
       if (trimmedLen == 1) {
         line.getCellData(startCol, _flushCellData);
-        final nextCol = startCol + 1;
+        final nextCol = startCol + span;
         final nextCode =
             nextCol < line.length ? line.getCodePoint(nextCol) : -1;
         paintCellForeground(
@@ -633,7 +675,7 @@ class TerminalPainter {
       paragraph.layout(ParagraphConstraints(width: double.infinity));
 
       final runOffset = offset.translate(startCol * cellWidth, 0);
-      final runAllocatedWidth = trimmedLen * cellWidth;
+      final runAllocatedWidth = trimmedLen * span * cellWidth;
       if (paragraph.maxIntrinsicWidth <= runAllocatedWidth + 0.5 &&
           paragraph.height <= _cellSize.height + 0.5) {
         canvas.drawParagraph(paragraph, runOffset);
@@ -705,15 +747,26 @@ class TerminalPainter {
       final combining =
           hasCombiningCharacters ? line.getCombiningCharacters(i) : null;
 
-      if (allowRunBatching &&
+      final isAsciiBatchCandidate = allowAsciiRunBatching &&
           charWidth == 1 &&
           charCode >= 0x20 &&
           charCode <= 0x7E &&
-          combining == null) {
+          combining == null;
+      final isCjkBatchCandidate = allowCjkRunBatching &&
+          charWidth == 2 &&
+          charCode >= 0x4E00 &&
+          charCode <= 0x9FFF &&
+          combining == null;
+
+      if (isAsciiBatchCandidate || isCjkBatchCandidate) {
+        final cellSpan = isCjkBatchCandidate ? 2 : 1;
         final hidden = cellFlags & CellFlags.invisible != 0 ||
             (cellFlags & CellFlags.blink != 0 && !blinkVisible);
         if (hidden) {
           flushRun();
+          if (cellSpan == 2) {
+            i++;
+          }
           continue;
         }
         final isActiveHyperlink = cellData.hyperlinkId != 0 &&
@@ -722,10 +775,12 @@ class TerminalPainter {
         final isUndecoratedSpace = isSpace &&
             !isActiveHyperlink &&
             !_hasVisibleSpaceDecoration(cellFlags);
+        final allowBoldForSpan = isCjkBatchCandidate
+            ? _isStrictlyMonospaceCjkBold
+            : _isStrictlyMonospaceAsciiBold;
         final canBatchCell = (cellFlags & CellAttr.frameMask) == 0 &&
             (cellFlags & CellFlags.italic) == 0 &&
-            ((cellFlags & CellFlags.bold) == 0 ||
-                _isStrictlyMonospaceAsciiBold) &&
+            ((cellFlags & CellFlags.bold) == 0 || allowBoldForSpan) &&
             (!isSpace || isUndecoratedSpace);
 
         if (canBatchCell) {
@@ -751,7 +806,8 @@ class TerminalPainter {
               isActiveHyperlink ? CellAttr.hyperlinkMarker : 0;
 
           if (runLen > 0 &&
-              runStartCol + runLen == i &&
+              runCellSpan == cellSpan &&
+              runStartCol + runColSpan == i &&
               color == runColor &&
               decorationColor == runDecorationColor &&
               visualFlags == runVisualFlags &&
@@ -762,8 +818,12 @@ class TerminalPainter {
               _runCodeUnits[runLen] = charCode;
             }
             runLen++;
+            runColSpan += cellSpan;
             if (!isUndecoratedSpace) {
               runLastNonSpaceLen = runLen;
+            }
+            if (cellSpan == 2) {
+              i++;
             }
             continue;
           }
@@ -773,6 +833,8 @@ class TerminalPainter {
             continue;
           }
           runStartCol = i;
+          runCellSpan = cellSpan;
+          runColSpan = cellSpan;
           if (_runCodeUnits.isEmpty) {
             _runCodeUnits.add(charCode);
           } else {
@@ -786,6 +848,9 @@ class TerminalPainter {
           runHyperlinkFlag = hyperlinkFlag;
           runFirstFgOverride = cellForegroundOverride;
           runFirstBoldOverride = cellBoldOverride;
+          if (cellSpan == 2) {
+            i++;
+          }
           continue;
         }
       }

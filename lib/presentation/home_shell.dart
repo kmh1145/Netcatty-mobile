@@ -115,9 +115,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final terminalFullscreen = ref.watch(terminalFullscreenProvider);
     final terminalPictureInPicture =
         ref.watch(terminalPictureInPictureProvider);
-    final settings = ref.watch(settingsControllerProvider);
-    final customBackground = customBackgroundAppliesToTab(settings, index);
-    final globalBackground = hasGlobalCustomBackground(settings);
+    final settings = ref.watch(
+      settingsControllerProvider.select(
+        (value) => (
+          floatingNavigationBar: value.floatingNavigationBar,
+          tabAnimation: value.tabAnimation,
+          liquidGlassMode: value.liquidGlassMode,
+          customBackgroundEnabled: value.customBackgroundEnabled,
+          customBackgroundPath: value.customBackgroundPath,
+          customBackgroundScope: value.customBackgroundScope,
+          customBackgroundOpacity: value.customBackgroundOpacity,
+          customBackgroundAlignment: value.customBackgroundAlignment,
+          language: value.language,
+        ),
+      ),
+    );
+    final hasCustomBg = settings.customBackgroundEnabled &&
+        settings.customBackgroundPath.trim().isNotEmpty;
+    final globalBackground =
+        hasCustomBg && settings.customBackgroundScope == 'global';
+    final customBackground = hasCustomBg &&
+        (settings.customBackgroundScope == 'global' || index == 1);
     final hideNavigation = shouldHideHomeNavigation(
       index,
       terminalFullscreen || terminalPictureInPicture,
@@ -137,7 +155,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           // some tabs shifted the page stack to another child position, so
           // Flutter rebuilt every page and the terminal lost its state.
           if (customBackground)
-            CustomBackgroundImage(settings: settings)
+            CustomBackgroundImage(
+              enabled: settings.customBackgroundEnabled,
+              path: settings.customBackgroundPath,
+              opacity: settings.customBackgroundOpacity,
+              alignment: settings.customBackgroundAlignment,
+            )
           else
             const SizedBox.shrink(),
           Theme(
@@ -173,6 +196,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               quality: glassQuality ?? prism.LiquidGlassQuality.standard,
               child: prism.LiquidGlassHost(
                 enabled: glassQuality != null,
+                minSnapshotInterval: const Duration(milliseconds: 50),
                 child: scaffold,
               ),
             ),

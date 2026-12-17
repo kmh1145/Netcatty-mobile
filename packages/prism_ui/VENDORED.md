@@ -8,3 +8,4 @@ Package name note: the package name `prism_ui` is intentionally preserved becaus
 
 Local changes:
 - `lib/segmented_control.dart`: wrapped segment label text in horizontal padding and `FittedBox(fit: BoxFit.scaleDown)` so long or scaled labels shrink smoothly instead of clipping or ellipsizing inside narrow pill tracks.
+- `lib/liquid_glass.dart` & `lib/liquid_glass_capture.dart`: added an optional `minSnapshotInterval` on `LiquidGlassHost` to throttle redundant stationary backdrop re-snapshots when underlying content (such as high-rate terminal output) repaints continuously, scheduling a deferred catch-up frame once the cooldown expires.

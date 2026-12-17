@@ -9,17 +9,29 @@ class TerminalOutputBatcher {
     Duration frameInterval = const Duration(milliseconds: 12),
     int maxCharsPerFlush = 65536,
     int immediateThreshold = 4096,
+    int highWaterMark = 512 * 1024,
+    int lowWaterMark = 128 * 1024,
+    void Function()? onPause,
+    void Function()? onResume,
     DateTime Function()? now,
   })  : _write = write,
         _frameInterval = frameInterval,
         _maxCharsPerFlush = maxCharsPerFlush,
         _immediateThreshold = immediateThreshold,
+        _highWaterMark = highWaterMark,
+        _lowWaterMark = lowWaterMark,
+        _onPause = onPause,
+        _onResume = onResume,
         _now = now ?? DateTime.now;
 
   final void Function(String data) _write;
   final Duration _frameInterval;
   final int _maxCharsPerFlush;
   final int _immediateThreshold;
+  final int _highWaterMark;
+  final int _lowWaterMark;
+  final void Function()? _onPause;
+  final void Function()? _onResume;
   final DateTime Function() _now;
 
   final Queue<String> _chunks = Queue<String>();
@@ -27,10 +39,12 @@ class TerminalOutputBatcher {
   int _pendingChars = 0;
   Timer? _timer;
   DateTime? _lastFlushAt;
+  bool _paused = false;
   bool _disposed = false;
 
   int get pendingChars => _pendingChars;
   bool get hasPending => _pendingChars > 0;
+  bool get isPaused => _paused;
 
   void add(String data) {
     if (_disposed || data.isEmpty) return;
@@ -49,6 +63,10 @@ class TerminalOutputBatcher {
 
     _chunks.addLast(data);
     _pendingChars += data.length;
+    if (!_paused && _highWaterMark > 0 && _pendingChars >= _highWaterMark) {
+      _paused = true;
+      _onPause?.call();
+    }
     if (_timer != null) return;
 
     final remaining = lastFlushAt == null
@@ -76,6 +94,14 @@ class TerminalOutputBatcher {
     if (batch.isEmpty) return;
     _lastFlushAt = _now();
     _write(batch);
+    _maybeResume();
+  }
+
+  void _maybeResume() {
+    if (_paused && !_disposed && _pendingChars <= _lowWaterMark) {
+      _paused = false;
+      _onResume?.call();
+    }
   }
 
   String _takeBatch(int budget) {
@@ -161,11 +187,13 @@ class TerminalOutputBatcher {
         _write(batch);
       }
     }
+    _maybeResume();
   }
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _paused = false;
     _timer?.cancel();
     _timer = null;
     _chunks.clear();

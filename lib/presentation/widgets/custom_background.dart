@@ -28,23 +28,50 @@ bool customBackgroundAppliesToTab(AppSettings settings, int tabIndex) =>
     (settings.customBackgroundScope == 'global' || tabIndex == 1);
 
 class CustomBackgroundImage extends StatelessWidget {
-  const CustomBackgroundImage({super.key, required this.settings});
+  const CustomBackgroundImage({
+    super.key,
+    this.settings,
+    this.enabled,
+    this.path,
+    this.opacity,
+    this.alignment,
+  }) : assert(
+          settings != null || path != null,
+          'Provide either settings or explicit path parameters.',
+        );
 
-  final AppSettings settings;
+  final AppSettings? settings;
+  final bool? enabled;
+  final String? path;
+  final double? opacity;
+  final String? alignment;
 
   @override
   Widget build(BuildContext context) {
-    if (!hasCustomBackground(settings)) return const SizedBox.shrink();
+    final s = settings;
+    final isEnabled = enabled ?? (s?.customBackgroundEnabled ?? false);
+    final imagePath = (path ?? s?.customBackgroundPath ?? '').trim();
+    if (!isEnabled || imagePath.isEmpty) return const SizedBox.shrink();
+
+    final effectiveOpacity =
+        (opacity ?? s?.customBackgroundOpacity ?? 1.0).clamp(0.0, 1.0);
+    final effectiveAlignment =
+        alignment ?? s?.customBackgroundAlignment ?? 'center';
+    final media = MediaQuery.maybeOf(context);
+    final cacheWidth = media == null || media.size.width <= 0
+        ? null
+        : (media.size.width * media.devicePixelRatio).round().clamp(320, 2160);
+
     return Positioned.fill(
       child: IgnorePointer(
-        child: Opacity(
-          opacity: settings.customBackgroundOpacity,
+        child: RepaintBoundary(
           child: Image.file(
-            File(settings.customBackgroundPath),
+            File(imagePath),
             fit: BoxFit.cover,
-            alignment: resolveCustomBackgroundAlignment(
-              settings.customBackgroundAlignment,
-            ),
+            alignment: resolveCustomBackgroundAlignment(effectiveAlignment),
+            opacity: AlwaysStoppedAnimation<double>(effectiveOpacity),
+            cacheWidth: cacheWidth,
+            filterQuality: FilterQuality.low,
             gaplessPlayback: true,
             errorBuilder: (_, __, ___) => const SizedBox.shrink(),
           ),
