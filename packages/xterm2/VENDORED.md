@@ -70,7 +70,9 @@ SSH sessions (`lib/src/ui/terminal_theme.dart`, `lib/src/ui/custom_text_edit.dar
   and strict double-width CJK text runs into single `Paragraph` layouts, and
   caches unchanged unhighlighted foreground rows as bounded LRU `ui.Picture`s
   keyed by `BufferLine.version`; `RenderTerminal` reuses a scratch `CellData`
-  for cursor metrics/colors.
+  for cursor metrics/colors and clips Pass 1 around selected segments so colored
+  or keyword-highlighted selected text renders in a single aligned pass with
+  matching `highlightSpans` instead of ghosting over Pass 1.
 
 To upgrade: copy the new release's `lib/`, `LICENSE` and `pubspec.yaml` here and
 re-apply the changes in `lib/src/core/buffer/line.dart`,

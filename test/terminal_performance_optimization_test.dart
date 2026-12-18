@@ -496,4 +496,57 @@ void main() {
       expect(painter.linePictureCacheLength, 2);
     });
   });
+
+  group('Selection ghosting regression', () {
+    testWidgets(
+        'renders selected highlighted and colored rows in a single aligned pass',
+        (tester) async {
+      final terminal = Terminal(maxLines: 500);
+      for (var i = 0; i < 30; i++) {
+        terminal.write(
+          '2026-12-18 12:00:0$i \x1b[31mERROR\x1b[0m 192.168.1.$i worker-$i \x1b[32mok\x1b[0m\r\n',
+        );
+      }
+
+      final decorator = TerminalKeywordDecorator(
+        enabled: true,
+        rules: defaultTerminalHighlightRules,
+      );
+      addTearDown(decorator.dispose);
+
+      final controller = TerminalController();
+      addTearDown(controller.dispose);
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 400,
+              child: TerminalView(
+                terminal,
+                controller: controller,
+                scrollController: scrollController,
+                lineDecorator: decorator,
+                theme: _themeWith(background: const Color(0x00000000)),
+                backgroundOpacity: 0,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Scroll to a fractional pixel offset and select partial + full rows.
+      scrollController.jumpTo(12.4);
+      controller.setSelection(
+        terminal.buffer.createAnchorFromOffset(const CellOffset(8, 5)),
+        terminal.buffer.createAnchorFromOffset(const CellOffset(25, 10)),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
