@@ -66,6 +66,8 @@ class CustomTextEdit extends StatefulWidget {
 
 class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   TextInputConnection? _connection;
+  Size? _lastEditableSize;
+  Rect? _lastCaretRect;
 
   @override
   void initState() {
@@ -135,12 +137,18 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
       return;
     }
 
-    _connection?.setEditableSizeAndTransform(
-      rect.size,
-      Matrix4.translationValues(0, 0, 0),
-    );
+    if (_lastEditableSize != rect.size) {
+      _lastEditableSize = rect.size;
+      _connection?.setEditableSizeAndTransform(
+        rect.size,
+        Matrix4.translationValues(0, 0, 0),
+      );
+    }
 
-    _connection?.setCaretRect(caretRect);
+    if (_lastCaretRect != caretRect) {
+      _lastCaretRect = caretRect;
+      _connection?.setCaretRect(caretRect);
+    }
   }
 
   void _onFocusChange() {
@@ -183,6 +191,8 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
         enableIMEPersonalizedLearning: false,
       );
 
+      _lastEditableSize = null;
+      _lastCaretRect = null;
       _connection = TextInput.attach(this, config);
 
       _connection!.show();
@@ -199,6 +209,8 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
       _connection!.close();
       _connection = null;
     }
+    _lastEditableSize = null;
+    _lastCaretRect = null;
   }
 
   TextEditingValue get _initEditingState => widget.deleteDetection

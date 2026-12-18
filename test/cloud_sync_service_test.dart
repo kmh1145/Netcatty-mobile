@@ -1109,6 +1109,350 @@ void main() {
     await CloudSyncService(repository, client: client)
         .testS3Connection(connection);
   });
+
+  group('forcePull and forcePush', () {
+    test(
+        'forcePull overwrites local edits with cloud v2 backup, preserves local device data, and recovers from corrupt checkpoint',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.webdav,
+        endpoint: 'https://dav.example.com/netcatty',
+        username: 'alice',
+        secret: 'pw',
+      ));
+      await repository.saveMasterPassword('sync-password');
+      await repository.saveSyncVersionCheckpoint(const SyncVersionCheckpoint(
+        target: 'webdav:https://dav.example.com/netcatty/netcatty-vault.json',
+        version: 1,
+        vaultFingerprint: 'corrupt',
+        encryptedBase: {'meta': {}, 'payload': 'not-valid'},
+      ));
+      await repository.savePendingSyncReplica(const {'target': 'stale'});
+
+      final remoteVault = VaultData.fromJson({
+        ..._desktopV2Vault().toJson(),
+        'desktopFlag': {'retained': true},
+      });
+      final remoteFile = await NetcattyCrypto.encrypt(
+        vault: remoteVault,
+        password: 'sync-password',
+        deviceId: 'desktop-device',
+        deviceName: 'Desktop',
+        appVersion: '1.7.0',
+        previousVersion: 6,
+      );
+      var writes = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode(remoteFile.toJson()),
+            200,
+            headers: {'etag': '"v7"'},
+          );
+        }
+        writes++;
+        return http.Response('', 204);
+      });
+
+      final localVault = VaultData.fromJson({
+        'hosts': [
+          {
+            'id': 'host-1',
+            'label': 'LocallyEdited',
+            'lastConnectedAt': 99999,
+          },
+          {
+            'id': 'local-only',
+            'label': 'ShouldBeDiscarded',
+          },
+        ],
+        'keys': <dynamic>[],
+        'snippets': <dynamic>[],
+        'customGroups': ['LocalGroup'],
+        'knownHosts': [
+          {
+            'hostname': 'example.com',
+            'port': 22,
+            'keyType': 'ssh-ed25519',
+            'fingerprint': 'SHA256:local',
+            'acceptedAt': 1234,
+          },
+        ],
+      });
+
+      final service = CloudSyncService(
+        repository,
+        client: client,
+        deviceId: 'mobile-device',
+        appVersion: '1.7.1',
+      );
+      final result = await service.forcePull(localVault);
+
+      expect(writes, 0);
+      expect(result.message, '强制拉取完成');
+      expect(result.vault.hosts.map((h) => h.id).toList(), ['host-1']);
+      expect(result.vault.hosts.single.label, 'Desktop');
+      expect(result.vault.hosts.single.lastConnectedAt, 99999);
+      expect(result.vault.customGroups, isEmpty);
+      expect(result.vault.extras['desktopFlag'], {'retained': true});
+      expect(
+          result.vault.extras['knownHosts'], localVault.extras['knownHosts']);
+      expect(result.vault.extras.containsKey('convergentSync'), isFalse);
+      expect(result.versions.cloudVersion, 7);
+      expect(result.versions.baseVersion, 7);
+      expect(result.versions.hasLocalChanges, isFalse);
+
+      await result.acknowledge!();
+      expect(await repository.loadPendingSyncReplica(), isNull);
+      final checkpoint = await repository.loadSyncVersionCheckpoint();
+      expect(checkpoint?.version, 7);
+    });
+
+    test('forcePull throws when cloud has no backup without losing local vault',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.webdav,
+        endpoint: 'https://dav.example.com/netcatty',
+        username: 'alice',
+        secret: 'pw',
+      ));
+      await repository.saveMasterPassword('sync-password');
+
+      final client = MockClient((request) async => http.Response('', 404));
+      final service = CloudSyncService(repository, client: client);
+      final local = VaultData.empty().copyWith(customGroups: ['KeepMe']);
+
+      await expectLater(
+        service.forcePull(local),
+        throwsA(isA<StateError>()),
+      );
+      expect(local.customGroups, ['KeepMe']);
+    });
+
+    test(
+        'forcePush overwrites conflicting v1 remote directly even with bulk shrink',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.s3,
+        endpoint: 'https://minio.example.com',
+        region: 'us-east-1',
+        bucket: 'netcatty',
+        accessKeyId: 'access',
+        secret: 'secret',
+      ));
+      await repository.saveMasterPassword('sync-password');
+
+      final largeRemote = VaultData.empty().copyWith(
+        hosts: [
+          for (var i = 0; i < 12; i++)
+            HostProfile.create(
+              id: 'remote-$i',
+              label: 'Remote $i',
+              hostname: '10.0.0.$i',
+              username: 'root',
+            ),
+        ],
+        customGroups: ['RemoteOnlyGroup'],
+      );
+      var storedRemote = await NetcattyCrypto.encrypt(
+        vault: largeRemote,
+        password: 'sync-password',
+        deviceId: 'desktop',
+        deviceName: 'Desktop',
+        appVersion: '1.7.0',
+        previousVersion: 9,
+      );
+      var getCount = 0;
+      var putCount = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          getCount++;
+          return http.Response(
+            jsonEncode(storedRemote.toJson()),
+            200,
+            headers: {'etag': '"etag-$getCount"'},
+          );
+        }
+        if (request.method == 'PUT') {
+          putCount++;
+          storedRemote = SyncedVaultFile.fromJson(
+            jsonDecode(request.body) as Map<String, dynamic>,
+          );
+          return http.Response('', 200, headers: {'etag': '"etag-written"'});
+        }
+        fail('Unexpected ${request.method}');
+      });
+
+      final local = VaultData.empty().copyWith(customGroups: ['ForcedLocal']);
+      final service = CloudSyncService(
+        repository,
+        client: client,
+        deviceId: 'mobile-device',
+        appVersion: '1.7.1',
+      );
+      final result = await service.forcePush(local);
+      await result.acknowledge!();
+
+      expect(putCount, 1);
+      expect(result.message, '强制推送完成');
+      expect(result.versions.cloudVersion, 11);
+      expect(storedRemote.meta['version'], 11);
+
+      final decrypted =
+          await NetcattyCrypto.decrypt(storedRemote, 'sync-password');
+      expect(decrypted.hosts, isEmpty);
+      expect(decrypted.customGroups, ['ForcedLocal']);
+      final checkpoint = await repository.loadSyncVersionCheckpoint();
+      expect(checkpoint?.version, 11);
+    });
+
+    test(
+        'forcePush against v2 vault preserves schemaVersion 2 and tombstones remote-only items',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.githubGist,
+        endpoint: '',
+        secret: 'token',
+        resourceId: 'gist-v2',
+      ));
+      await repository.saveMasterPassword('sync-password');
+
+      // Remote has host-1 ('Desktop'), customGroups ['RemoteOnly'], settings {'theme': 'dark'}.
+      final initialRemote = updateConvergentSyncPayload(
+        remote: _desktopV2Vault(),
+        desired: VaultData.fromJson({
+          ..._desktopV2Vault().toJson(legacySyncSnapshot: true),
+          'customGroups': ['RemoteOnly'],
+          'settings': {'theme': 'dark'},
+        }),
+        deviceId: 'desktop-device',
+        timestamp: 200,
+      );
+      var storedRemote = await NetcattyCrypto.encrypt(
+        vault: initialRemote,
+        password: 'sync-password',
+        deviceId: 'desktop-device',
+        deviceName: 'Desktop',
+        appVersion: '1.7.0',
+        previousVersion: 4,
+      );
+
+      final client = MockClient((request) async {
+        if (request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          storedRemote = SyncedVaultFile.fromJson(
+            jsonDecode(
+                    body['files']['netcatty-vault.json']['content'] as String)
+                as Map<String, dynamic>,
+          );
+          return http.Response(
+            jsonEncode({
+              'files': {
+                'netcatty-vault.json': {
+                  'content': jsonEncode(storedRemote.toJson()),
+                  'truncated': false,
+                },
+              },
+            }),
+            200,
+            headers: {'etag': '"rev-patched"'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'files': {
+              'netcatty-vault.json': {
+                'content': jsonEncode(storedRemote.toJson()),
+                'truncated': false,
+              },
+            },
+          }),
+          200,
+          headers: {'etag': '"rev-get"'},
+        );
+      });
+
+      // Local deletes host-1, RemoteOnly group, and settings; adds host-2.
+      final local = VaultData.empty().copyWith(
+        hosts: [
+          HostProfile({'id': 'host-2', 'label': 'MobileOnly'}),
+        ],
+      );
+      final service = CloudSyncService(
+        repository,
+        client: client,
+        deviceId: 'mobile-device',
+        appVersion: '1.7.1',
+      );
+      final result = await service.forcePush(local);
+      await result.acknowledge!();
+
+      expect(storedRemote.meta['syncSchemaVersion'], 2);
+      expect(result.versions.cloudVersion, 6);
+      final decrypted =
+          await NetcattyCrypto.decrypt(storedRemote, 'sync-password');
+      validateConvergentSyncPayload(decrypted);
+      expect(decrypted.hosts.map((h) => h.id).toList(), ['host-2']);
+      expect(decrypted.customGroups, isEmpty);
+      expect(decrypted.extras['settings'], isNull);
+    });
+
+    test('forcePush recovers and overwrites a corrupted remote backup',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.webdav,
+        endpoint: 'https://dav.example.com/netcatty',
+        username: 'alice',
+        secret: 'pw',
+      ));
+      await repository.saveMasterPassword('sync-password');
+
+      String remoteBody = '<<<not json>>>';
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(remoteBody, 200);
+        }
+        if (request.method == 'MOVE') {
+          return http.Response('', 204);
+        }
+        if (request.method == 'PUT') {
+          remoteBody = request.body;
+          return http.Response('', 204);
+        }
+        if (request.method == 'DELETE') {
+          return http.Response('', 204);
+        }
+        fail('Unexpected ${request.method}');
+      });
+
+      final local = VaultData.empty().copyWith(customGroups: ['Recovered']);
+      final service = CloudSyncService(
+        repository,
+        client: client,
+        deviceId: 'mobile-device',
+        appVersion: '1.7.1',
+      );
+      final result = await service.forcePush(local);
+      await result.acknowledge!();
+
+      final stored = SyncedVaultFile.fromJson(
+        jsonDecode(remoteBody) as Map<String, dynamic>,
+      );
+      final decrypted = await NetcattyCrypto.decrypt(stored, 'sync-password');
+      expect(decrypted.customGroups, ['Recovered']);
+      expect(result.versions.cloudVersion, 1);
+    });
+  });
 }
 
 Future<void> _seedCheckpoint(

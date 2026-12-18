@@ -3,6 +3,7 @@ import 'dart:math' show max, min;
 import 'dart:ui';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:xterm2/src/core/buffer/buffer.dart';
 import 'package:xterm2/src/core/buffer/cell_offset.dart';
@@ -187,6 +188,8 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   final TerminalPainter _painter;
 
+  final _cursorCellData = CellData.empty();
+
   var _stickToBottom = true;
 
   Timer? _cursorBlinkTimer;
@@ -220,14 +223,42 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   Buffer? _lastTerminalBuffer;
 
+  bool _editableRectDirty = false;
+
+  bool _editableRectScheduled = false;
+
+  void _scheduleNotifyEditableRect() {
+    if (_onEditableRect == null || !attached || !_focusNode.hasFocus) {
+      return;
+    }
+    _editableRectDirty = true;
+    if (_editableRectScheduled) return;
+    _editableRectScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _editableRectScheduled = false;
+      if (!_editableRectDirty ||
+          !attached ||
+          !hasSize ||
+          !_focusNode.hasFocus) {
+        _editableRectDirty = false;
+        return;
+      }
+      _editableRectDirty = false;
+      _notifyEditableRect();
+    });
+  }
+
   void _onScroll() {
     _stickToBottom = _scrollOffset >= _maxScrollExtent;
-    markNeedsLayout();
-    _notifyEditableRect();
+    markNeedsPaint();
+    _scheduleNotifyEditableRect();
   }
 
   void _onFocusChange() {
     _updateCursorBlinking(force: true);
+    if (_focusNode.hasFocus) {
+      _scheduleNotifyEditableRect();
+    }
     markNeedsPaint();
   }
 
@@ -253,7 +284,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     } else {
       markNeedsPaint();
     }
-    _notifyEditableRect();
+    _scheduleNotifyEditableRect();
   }
 
   void _recordTerminalLayoutState() {
@@ -290,6 +321,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   @override
   void detach() {
+    _editableRectDirty = false;
     _stopCursorBlinking();
     _stopTextBlinking();
     _offset.removeListener(_onScroll);
@@ -817,6 +849,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     );
 
     final selection = _controller.selectionFor(_terminal.buffer);
+    Map<int, BufferSegment>? visibleSelectionSegments;
     if (selection != null) {
       _paintSelection(
         canvas,
@@ -825,6 +858,14 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
         effectFirstLine,
         effectLastLine,
       );
+      for (final segment in selection.toSegments()) {
+        if (segment.line >= lines.length || segment.line > effectLastLine) {
+          break;
+        }
+        if (segment.line < effectFirstLine) continue;
+        (visibleSelectionSegments ??= <int, BufferSegment>{})[segment.line] =
+            segment;
+      }
     }
 
     final cursorType = _terminal.applicationCursorType ?? _cursorType;
@@ -853,24 +894,106 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
       );
     }
 
+    final cellWidth = _painter.cellSize.width;
     var hasBlinkingText = false;
     for (var i = effectFirstLine; i <= effectLastLine; i++) {
       final spans = visibleDecorations == null
           ? null
           : visibleDecorations[i - effectFirstLine];
-      hasBlinkingText = _painter.paintLineForegrounds(
+      final lineY = (i * charHeight + _lineOffset).truncateToDouble();
+      final lineOffset = offset.translate(_padding.left, lineY);
+      final rowCursorCol = switch (shouldPaintBlockCursor &&
+          _focusNode.hasFocus &&
+          i == _terminal.buffer.absoluteCursorY) {
+        true => cursorRenderColumn,
+        false => null,
+      };
+
+      final selSeg = visibleSelectionSegments?[i];
+      if (selSeg == null) {
+        hasBlinkingText = _painter.paintLineForegrounds(
+              canvas,
+              lineOffset,
+              lines[i],
+              blinkVisible: _textBlinkVisible,
+              activeHyperlinkId: _activeHyperlinkId,
+              highlightSpans: spans,
+              cursorColumn: rowCursorCol,
+              cursorForeground: cursorForeground,
+            ) ||
+            hasBlinkingText;
+        continue;
+      }
+
+      final selStart = (selSeg.start ?? 0).clamp(0, _terminal.viewWidth);
+      final selEnd =
+          (selSeg.end ?? _terminal.viewWidth).clamp(0, _terminal.viewWidth);
+      if (selEnd <= selStart) {
+        hasBlinkingText = _painter.paintLineForegrounds(
+              canvas,
+              lineOffset,
+              lines[i],
+              blinkVisible: _textBlinkVisible,
+              activeHyperlinkId: _activeHyperlinkId,
+              highlightSpans: spans,
+              cursorColumn: rowCursorCol,
+              cursorForeground: cursorForeground,
+            ) ||
+            hasBlinkingText;
+        continue;
+      }
+      if (selStart <= 0 && selEnd >= _terminal.viewWidth) {
+        // Entire row is selected; Pass 2 paints it once with contrast.
+        continue;
+      }
+
+      void paintClippedUnselected(double left, double width) {
+        if (width <= 0) return;
+        canvas.save();
+        canvas.clipRect(
+          Rect.fromLTWH(left, offset.dy + lineY, width, charHeight),
+        );
+        hasBlinkingText = _painter.paintLineForegrounds(
+              canvas,
+              lineOffset,
+              lines[i],
+              blinkVisible: _textBlinkVisible,
+              activeHyperlinkId: _activeHyperlinkId,
+              highlightSpans: spans,
+              cursorColumn: rowCursorCol,
+              cursorForeground: cursorForeground,
+            ) ||
+            hasBlinkingText;
+        canvas.restore();
+      }
+
+      if (selStart > 0) {
+        paintClippedUnselected(
+          offset.dx + _padding.left,
+          selStart * cellWidth,
+        );
+      }
+      if (selEnd < _terminal.viewWidth) {
+        final rightLeft = offset.dx + _padding.left + selEnd * cellWidth;
+        final rightEdge = offset.dx + size.width - _padding.right;
+        paintClippedUnselected(
+          rightLeft,
+          max(rightEdge - rightLeft, 0.0),
+        );
+      }
+    }
+
+    if (selection != null) {
+      hasBlinkingText = _paintSelectionForegrounds(
             canvas,
-            offset.translate(
-              _padding.left,
-              (i * charHeight + _lineOffset).truncateToDouble(),
-            ),
-            lines[i],
-            blinkVisible: _textBlinkVisible,
-            activeHyperlinkId: _activeHyperlinkId,
-            highlightSpans: spans,
-            cursorColumn: switch (shouldPaintBlockCursor &&
-                _focusNode.hasFocus &&
-                i == _terminal.buffer.absoluteCursorY) {
+            offset,
+            selection,
+            effectFirstLine,
+            effectLastLine,
+            _painter.selectionForegroundColor,
+            visibleDecorations: visibleDecorations,
+            cursorColumn: switch (
+                shouldPaintBlockCursor && _focusNode.hasFocus) {
               true => cursorRenderColumn,
               false => null,
             },
@@ -879,22 +1002,6 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
           hasBlinkingText;
     }
     _updateTextBlinking(hasBlinkingText);
-
-    if (selection != null) {
-      _paintSelectionForegrounds(
-        canvas,
-        offset,
-        selection,
-        effectFirstLine,
-        effectLastLine,
-        _painter.selectionForegroundColor,
-        cursorColumn: switch (shouldPaintBlockCursor && _focusNode.hasFocus) {
-          true => cursorRenderColumn,
-          false => null,
-        },
-        cursorForeground: cursorForeground,
-      );
-    }
 
     _paintUnderlines(
       canvas,
@@ -970,7 +1077,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   int _cursorRenderColumn() {
     final line = _terminal.buffer.lines[_terminal.buffer.absoluteCursorY];
     final cursorX = _terminal.buffer.cursorX;
-    final cellData = CellData.empty();
+    final cellData = _cursorCellData;
     line.getCellData(cursorX, cellData);
 
     final charWidth = cellData.content >> CellContent.widthShift;
@@ -989,7 +1096,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   int _cursorRenderWidth(int cursorColumn) {
     final line = _terminal.buffer.lines[_terminal.buffer.absoluteCursorY];
-    final cellData = CellData.empty();
+    final cellData = _cursorCellData;
     line.getCellData(cursorColumn, cellData);
 
     final charWidth = cellData.content >> CellContent.widthShift;
@@ -1002,7 +1109,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   ({Color background, Color foreground}) _cursorColors(int cursorColumn) {
     final line = _terminal.buffer.lines[_terminal.buffer.absoluteCursorY];
-    final cellData = CellData.empty();
+    final cellData = _cursorCellData;
     line.getCellData(cursorColumn, cellData);
     return _painter.resolveCursorColors(cellData);
   }
@@ -1076,16 +1183,20 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     }
   }
 
-  void _paintSelectionForegrounds(
+  bool _paintSelectionForegrounds(
     Canvas canvas,
     Offset offset,
     BufferRange selection,
     int firstLine,
     int lastLine,
     Color? foreground, {
+    List<List<TerminalLineHighlightSpan>?>? visibleDecorations,
     int? cursorColumn,
     Color? cursorForeground,
   }) {
+    final charHeight = _painter.cellSize.height;
+    final cellWidth = _painter.cellSize.width;
+    var hasBlinkingText = false;
     for (final segment in selection.toSegments()) {
       if (segment.line >= _terminal.buffer.lines.length) {
         break;
@@ -1099,38 +1210,44 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
         break;
       }
 
-      final start = segment.start ?? 0;
-      final end = segment.end ?? _terminal.viewWidth;
-      final segmentOffset = getSegmentOffset(segment, offset);
+      final start = (segment.start ?? 0).clamp(0, _terminal.viewWidth);
+      final end =
+          (segment.end ?? _terminal.viewWidth).clamp(0, _terminal.viewWidth);
+      if (end <= start) continue;
+      final lineY =
+          (segment.line * charHeight + _lineOffset).truncateToDouble();
+      final spans = visibleDecorations == null
+          ? null
+          : visibleDecorations[segment.line - firstLine];
       canvas.save();
       canvas.clipRect(
         Rect.fromLTWH(
-          segmentOffset.dx,
-          segmentOffset.dy,
-          (end - start) * _painter.cellSize.width,
-          _painter.cellSize.height,
+          offset.dx + _padding.left + start * cellWidth,
+          offset.dy + lineY,
+          (end - start) * cellWidth,
+          charHeight,
         ),
       );
-      _painter.paintLineForegrounds(
-        canvas,
-        offset.translate(
-          _padding.left,
-          segment.line * _painter.cellSize.height + _lineOffset,
-        ),
-        _terminal.buffer.lines[segment.line],
-        blinkVisible: _textBlinkVisible,
-        activeHyperlinkId: _activeHyperlinkId,
-        cursorColumn: switch (
-            segment.line == _terminal.buffer.absoluteCursorY) {
-          true => cursorColumn,
-          false => null,
-        },
-        cursorForeground: cursorForeground,
-        foregroundOverride: foreground,
-        ensureSelectionContrast: true,
-      );
+      hasBlinkingText = _painter.paintLineForegrounds(
+            canvas,
+            offset.translate(_padding.left, lineY),
+            _terminal.buffer.lines[segment.line],
+            blinkVisible: _textBlinkVisible,
+            activeHyperlinkId: _activeHyperlinkId,
+            highlightSpans: spans,
+            cursorColumn: switch (
+                segment.line == _terminal.buffer.absoluteCursorY) {
+              true => cursorColumn,
+              false => null,
+            },
+            cursorForeground: cursorForeground,
+            foregroundOverride: foreground,
+            ensureSelectionContrast: true,
+          ) ||
+          hasBlinkingText;
       canvas.restore();
     }
+    return hasBlinkingText;
   }
 
   void _paintHighlights(
@@ -1234,7 +1351,8 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     return paintOffset +
         Offset(
           _padding.left + start * _painter.cellSize.width,
-          segment.line * _painter.cellSize.height + _lineOffset,
+          (segment.line * _painter.cellSize.height + _lineOffset)
+              .truncateToDouble(),
         );
   }
 }

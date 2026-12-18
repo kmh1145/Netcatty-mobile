@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,12 +8,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:netcatty_mobile/application/app_update_controller.dart';
+import 'package:netcatty_mobile/application/auto_sync_controller.dart';
 import 'package:netcatty_mobile/application/home_navigation.dart';
+import 'package:netcatty_mobile/domain/models/vault.dart';
 import 'package:netcatty_mobile/infrastructure/storage/vault_repository.dart';
+import 'package:netcatty_mobile/infrastructure/sync/cloud_sync_service.dart';
 import 'package:netcatty_mobile/infrastructure/update_check_service.dart';
 import 'package:netcatty_mobile/presentation/home_shell.dart';
 import 'package:netcatty_mobile/presentation/screens/settings_screen.dart';
 import 'package:netcatty_mobile/presentation/theme.dart';
+import 'package:netcatty_mobile/presentation/widgets/apple_controls.dart';
 import 'package:netcatty_mobile/presentation/widgets/home_back_scope.dart';
 import 'package:netcatty_mobile/presentation/widgets/prism_bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,6 +74,7 @@ void main() {
     required Widget child,
     TargetPlatform platform = TargetPlatform.android,
     bool transparentScaffold = false,
+    List<Override> extraOverrides = const [],
   }) async {
     var theme = NetcattyTheme.build(Brightness.dark, NetcattyTheme.defaultId)
         .copyWith(platform: platform);
@@ -85,6 +91,7 @@ void main() {
         vaultRepositoryProvider.overrideWithValue(repository),
         updateCheckServiceProvider.overrideWithValue(updateService),
         currentAppVersionProvider.overrideWith((_) async => '1.6.0'),
+        ...extraOverrides,
       ],
     );
     addTearDown(container.dispose);
@@ -405,5 +412,148 @@ void main() {
         findsOneWidget,
       );
     }
+  });
+
+  testWidgets(
+      'Cloud Sync force pull and force push require confirmation before running',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    installMocks();
+    addTearDown(clearMocks);
+    SharedPreferences.setMockInitialValues({});
+    final repository = await VaultRepository.open();
+    final updateService = createMockUpdateService();
+    addTearDown(updateService.close);
+
+    final changes = StreamController<VaultData>.broadcast();
+    addTearDown(changes.close);
+    var forcePullCalls = 0;
+    var forcePushCalls = 0;
+
+    final autoSync = AutoSyncController(
+      localChanges: changes.stream,
+      loadVault: () async => VaultData.empty(),
+      synchronize: (vault) async => CloudSyncResult(
+        vault: vault,
+        message: '同步完成',
+        versions: const CloudSyncVersions(
+          localVersion: 1,
+          cloudVersion: 1,
+          baseVersion: 1,
+          hasLocalChanges: false,
+        ),
+      ),
+      forcePull: (vault) async {
+        forcePullCalls++;
+        return CloudSyncResult(
+          vault: vault,
+          message: '强制拉取完成',
+          versions: const CloudSyncVersions(
+            localVersion: 2,
+            cloudVersion: 2,
+            baseVersion: 2,
+            hasLocalChanges: false,
+          ),
+        );
+      },
+      forcePush: (vault) async {
+        forcePushCalls++;
+        return CloudSyncResult(
+          vault: vault,
+          message: '强制推送完成',
+          versions: const CloudSyncVersions(
+            localVersion: 3,
+            cloudVersion: 3,
+            baseVersion: 3,
+            hasLocalChanges: false,
+          ),
+        );
+      },
+      applyVault: (_) async {},
+      retryDelays: const [],
+    );
+
+    await pumpSettingsHost(
+      tester,
+      repository: repository,
+      updateService: updateService,
+      extraOverrides: [
+        autoSyncControllerProvider.overrideWith((_) => autoSync),
+      ],
+      child: const SettingsScreen(key: ValueKey('settings-force-sync')),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('settings-sync')));
+    await tester.pumpAndSettle();
+
+    final forcePullButton = find.byKey(const ValueKey('cloud-force-pull'));
+    await tester.scrollUntilVisible(
+      forcePullButton,
+      250,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).last,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(forcePullButton, findsOneWidget);
+    expect(find.byKey(const ValueKey('cloud-force-push')), findsOneWidget);
+
+    // Cancelling Force Pull dialog must not invoke forcePull.
+    await tester.tap(forcePullButton);
+    await tester.pumpAndSettle();
+    expect(find.text('确认强制拉取？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppleAlertDialog),
+        matching: find.text('取消'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(forcePullCalls, 0);
+
+    // Confirming Force Pull invokes forcePull.
+    await tester.tap(forcePullButton);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppleAlertDialog),
+        matching: find.text('强制拉取'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(forcePullCalls, 1);
+
+    // Cancelling Force Push dialog must not invoke forcePush.
+    final forcePushButton = find.byKey(const ValueKey('cloud-force-push'));
+    await tester.tap(forcePushButton);
+    await tester.pumpAndSettle();
+    expect(find.text('确认强制推送？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppleAlertDialog),
+        matching: find.text('取消'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(forcePushCalls, 0);
+
+    // Confirming Force Push invokes forcePush.
+    await tester.tap(forcePushButton);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppleAlertDialog),
+        matching: find.text('强制推送'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(forcePushCalls, 1);
   });
 }

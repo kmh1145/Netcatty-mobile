@@ -105,6 +105,9 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
   int _localOffset = 0;
   int _streamGeneration = 0;
   final StringBuffer _stderrBuffer = StringBuffer();
+  String _cachedFilterQuery = '';
+  int _cachedFilterSourceCount = -1;
+  List<String> _cachedFilteredLines = const [];
 
   @override
   void initState() {
@@ -127,12 +130,51 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
     if (mounted) setState(() {});
   }
 
+  void _invalidateFilterCache() {
+    _cachedFilterSourceCount = -1;
+    _cachedFilteredLines = const [];
+  }
+
+  void _appendLines(Iterable<String> incoming) {
+    final prevLen = _lines.length;
+    _lines.addAll(incoming);
+    if (_lines.length > maxLogViewerLines) {
+      _lines.removeRange(0, _lines.length - maxLogViewerLines);
+      _invalidateFilterCache();
+      return;
+    }
+    if (_cachedFilterQuery.isNotEmpty && _cachedFilterSourceCount == prevLen) {
+      for (var i = prevLen; i < _lines.length; i++) {
+        final line = _lines[i];
+        if (line.toLowerCase().contains(_cachedFilterQuery)) {
+          _cachedFilteredLines.add(line);
+        }
+      }
+      _cachedFilterSourceCount = _lines.length;
+    }
+  }
+
   List<String> get _filteredLines {
     final query = _filterController.text.trim().toLowerCase();
-    if (query.isEmpty) return _lines;
-    return _lines
-        .where((line) => line.toLowerCase().contains(query))
-        .toList(growable: false);
+    if (query.isEmpty) {
+      if (_cachedFilterQuery.isNotEmpty) {
+        _cachedFilterQuery = '';
+        _invalidateFilterCache();
+      }
+      return _lines;
+    }
+    if (query == _cachedFilterQuery &&
+        _cachedFilterSourceCount == _lines.length) {
+      return _cachedFilteredLines;
+    }
+    final filtered = <String>[
+      for (final line in _lines)
+        if (line.toLowerCase().contains(query)) line,
+    ];
+    _cachedFilterQuery = query;
+    _cachedFilterSourceCount = _lines.length;
+    _cachedFilteredLines = filtered;
+    return filtered;
   }
 
   void _stopActiveStream() {
@@ -156,10 +198,7 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
     final parts = combined.split('\n');
     _partialLine = parts.removeLast();
     if (parts.isNotEmpty) {
-      _lines.addAll(parts);
-      if (_lines.length > maxLogViewerLines) {
-        _lines.removeRange(0, _lines.length - maxLogViewerLines);
-      }
+      _appendLines(parts);
     }
     _scheduleFlush();
   }
@@ -186,6 +225,7 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
     if (clearExisting) {
       _lines.clear();
       _partialLine = '';
+      _invalidateFilterCache();
     }
     _stderrBuffer.clear();
     if (mounted) {
@@ -247,11 +287,8 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
         onDone: () async {
           if (!mounted || generation != _streamGeneration) return;
           if (_partialLine.isNotEmpty) {
-            _lines.add(_partialLine);
+            _appendLines([_partialLine]);
             _partialLine = '';
-            if (_lines.length > maxLogViewerLines) {
-              _lines.removeRange(0, _lines.length - maxLogViewerLines);
-            }
           }
           final code = await proc.exitCode;
           if (!mounted || generation != _streamGeneration) return;
@@ -309,6 +346,7 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
           _lines
             ..clear()
             ..addAll(lines);
+          _invalidateFilterCache();
           _loading = false;
         });
         if (_autoScroll) _scrollToBottom();

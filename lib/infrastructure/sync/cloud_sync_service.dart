@@ -108,6 +108,201 @@ class CloudSyncService {
     return synchronize(vault);
   }
 
+  /// Replaces the local vault with the latest encrypted backup from the cloud,
+  /// discarding unsynced local changes while preserving device-local data.
+  Future<CloudSyncResult> forcePull(VaultData local) async {
+    final snapshot = VaultData.fromJson(
+      jsonDecode(jsonEncode(local.toJson())) as Map<String, dynamic>,
+    );
+    final setup = await _setup();
+    final remote = await _download(setup.connection, bypassCache: true);
+    if (remote == null) {
+      throw StateError('云端暂无备份，无法执行强制拉取');
+    }
+    _assertSupportedSyncSchema(remote.file);
+    final downloaded =
+        await NetcattyCrypto.decrypt(remote.file, setup.password);
+    final isV2 = _syncSchema(remote.file) == 2;
+    if (isV2) _validateConvergentPayload(downloaded);
+    if (!isV2 && hasConvergentSyncEnvelope(downloaded)) {
+      throw StateError('云端保险库的同步格式标记无效，已停止写入以保护数据');
+    }
+    await _assertSetupUnchanged(setup.connection, setup.password);
+    final finalVersion = _fileVersion(remote.file);
+    final applied = retainLocalDeviceData(downloaded, snapshot);
+    return CloudSyncResult(
+      vault: applied,
+      message: '强制拉取完成',
+      validateBeforeApply: () =>
+          _assertSetupUnchanged(setup.connection, setup.password),
+      acknowledge: () async {
+        await _assertSetupUnchanged(setup.connection, setup.password);
+        await _saveCheckpoint(
+          downloaded,
+          setup.connection,
+          finalVersion,
+          remote.file,
+        );
+        await repository.clearPendingSyncReplica();
+      },
+      versions: CloudSyncVersions(
+        localVersion: finalVersion,
+        cloudVersion: finalVersion,
+        baseVersion: finalVersion,
+        hasLocalChanges: false,
+      ),
+    );
+  }
+
+  /// Overwrites the remote backup directly from the local vault without
+  /// three-way merging or conflict rejection.
+  Future<CloudSyncResult> forcePush(VaultData local) async {
+    final snapshot = VaultData.fromJson(
+      jsonDecode(jsonEncode(local.toJson())) as Map<String, dynamic>,
+    );
+    var setup = await _setup();
+    final deviceId =
+        _injectedDeviceId ?? await repository.readOrCreateDeviceId();
+    final checkpoint = await repository.loadSyncVersionCheckpoint();
+    final checkpointVersion =
+        checkpoint != null && checkpoint.target == _syncTarget(setup.connection)
+            ? checkpoint.version
+            : 0;
+    final sanitizedLocal = sanitizeVaultForSync(snapshot);
+
+    _RemoteVault? remote;
+    try {
+      remote = await _download(setup.connection, bypassCache: true);
+    } on FormatException {
+      remote = null;
+    } on TypeError {
+      remote = null;
+    }
+    final remoteVersion = remote == null ? 0 : _fileVersion(remote.file);
+    final previousVersion =
+        remoteVersion > checkpointVersion ? remoteVersion : checkpointVersion;
+
+    VaultData? downloaded;
+    var isV2 = false;
+    if (remote != null) {
+      try {
+        _assertSupportedSyncSchema(remote.file);
+        final decrypted =
+            await NetcattyCrypto.decrypt(remote.file, setup.password);
+        if (_syncSchema(remote.file) == 2) {
+          _validateConvergentPayload(decrypted);
+          isV2 = true;
+        }
+        downloaded = decrypted;
+      } on FormatException {
+        // Recover by overwriting an unreadable/wrong-password remote file.
+      } on StateError {
+        // Recover by overwriting an invalid/unsupported remote schema.
+      }
+    }
+
+    late final VaultData outgoing;
+    if (isV2 && downloaded != null) {
+      final candidate = updateConvergentSyncPayload(
+        remote: downloaded,
+        desired: _explicitForcePushTarget(sanitizedLocal),
+        deviceId: deviceId,
+      );
+      final metadata =
+          withSyncReliabilityMeta(candidate, downloaded, deviceId: deviceId);
+      outgoing = metadata.copyWith(extras: {
+        ...metadata.extras,
+        'convergentSync': candidate.extras['convergentSync'],
+      });
+    } else {
+      outgoing = withSyncReliabilityMeta(
+        sanitizedLocal,
+        downloaded,
+        deviceId: deviceId,
+      );
+    }
+
+    await _assertSetupUnchanged(setup.connection, setup.password);
+    final encrypted = await _encrypt(
+      outgoing,
+      setup.password,
+      previousVersion: previousVersion,
+    );
+    await _assertSetupUnchanged(setup.connection, setup.password);
+    final uploaded = await _upload(
+      setup.connection,
+      encrypted,
+      expectedRevision: null,
+    );
+    setup = (connection: uploaded.connection, password: setup.password);
+
+    final verified = await _download(setup.connection, bypassCache: true);
+    if (verified == null) throw const CloudSyncConflictException();
+    _assertSupportedSyncSchema(verified.file);
+    final verifiedVault =
+        await NetcattyCrypto.decrypt(verified.file, setup.password);
+    if (isV2) {
+      if (_syncSchema(verified.file) != 2) {
+        throw const CloudSyncConflictException();
+      }
+      _validateConvergentPayload(verifiedVault);
+      if (!convergentPayloadDominates(verifiedVault, outgoing) ||
+          !cloudSyncPayloadsEqual(outgoing, verifiedVault)) {
+        throw const CloudSyncConflictException();
+      }
+    } else if (!cloudSyncPayloadsEqual(outgoing, verifiedVault)) {
+      throw const CloudSyncConflictException();
+    }
+
+    await _assertSetupUnchanged(setup.connection, setup.password);
+    final finalVersion = _fileVersion(verified.file);
+    final applied = retainLocalDeviceData(verifiedVault, snapshot);
+    return CloudSyncResult(
+      vault: applied,
+      message: '强制推送完成',
+      validateBeforeApply: () =>
+          _assertSetupUnchanged(setup.connection, setup.password),
+      acknowledge: () async {
+        await _assertSetupUnchanged(setup.connection, setup.password);
+        await _saveCheckpoint(
+          verifiedVault,
+          setup.connection,
+          finalVersion,
+          verified.file,
+        );
+        await repository.clearPendingSyncReplica();
+      },
+      versions: CloudSyncVersions(
+        localVersion: finalVersion,
+        cloudVersion: finalVersion,
+        baseVersion: finalVersion,
+        hasLocalChanges: false,
+      ),
+    );
+  }
+
+  VaultData _explicitForcePushTarget(VaultData sanitizedLocal) {
+    final json = sanitizedLocal.toJson(legacySyncSnapshot: true);
+    const collections = <String>[
+      'hosts',
+      'keys',
+      'identities',
+      'proxyProfiles',
+      'snippets',
+      'notes',
+      'portForwardingRules',
+      'groupConfigs',
+      'customGroups',
+      'snippetPackages',
+      'noteGroups',
+    ];
+    for (final key in collections) {
+      json.putIfAbsent(key, () => <dynamic>[]);
+    }
+    json.putIfAbsent('settings', () => <String, dynamic>{});
+    return VaultData.fromJson(json);
+  }
+
   /// Performs the same download, three-way merge and round-trip used by the
   /// desktop client. Both automatic and manual sync call this single path.
   Future<CloudSyncResult> synchronize(VaultData local,
@@ -374,7 +569,10 @@ class CloudSyncService {
     return remote;
   }
 
-  Future<_RemoteVault?> _download(SyncConnection connection) async {
+  Future<_RemoteVault?> _download(
+    SyncConnection connection, {
+    bool bypassCache = false,
+  }) async {
     if (connection.type == SyncProviderType.githubGist &&
         (connection.resourceId == null || connection.resourceId!.isEmpty)) {
       return null;
@@ -398,7 +596,8 @@ class CloudSyncService {
     final gistTarget = connection.type == SyncProviderType.githubGist
         ? _syncTarget(connection)
         : null;
-    final cachedGist = gistTarget == null ? null : _gistCache[gistTarget];
+    final cachedGist =
+        (gistTarget == null || bypassCache) ? null : _gistCache[gistTarget];
     final response = connection.type == SyncProviderType.webdav
         ? await _request(_client.get(
             _webdavUri(connection),

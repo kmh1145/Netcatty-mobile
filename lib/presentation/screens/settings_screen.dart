@@ -1360,6 +1360,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         label: const LText('立即同步'),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('cloud-force-pull'),
+                            onPressed: _busy ? null : _confirmForcePull,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor:
+                                  Theme.of(context).colorScheme.error,
+                              side: BorderSide(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .error
+                                    .withValues(alpha: 0.45),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.cloud_download_outlined,
+                              size: 18,
+                            ),
+                            label: const LText('强制拉取'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('cloud-force-push'),
+                            onPressed: _busy ? null : _confirmForcePush,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor:
+                                  Theme.of(context).colorScheme.error,
+                              side: BorderSide(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .error
+                                    .withValues(alpha: 0.45),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 18,
+                            ),
+                            label: const LText('强制推送'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    LText(
+                      '强制拉取/推送将跳过合并直接覆盖，请谨慎使用',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                     if (_busy)
                       const Padding(
                         padding: EdgeInsets.only(top: 12),
@@ -2199,6 +2263,85 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       );
       if (confirmed == true && mounted) await _sync(confirmShrink: true);
+    } catch (error) {
+      _message('$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirmForcePull() async {
+    final confirmed = await showAppleDialog<bool>(
+      context: context,
+      builder: (context) => AppleAlertDialog(
+        icon: const Icon(Icons.cloud_download_outlined),
+        title: const LText('确认强制拉取？'),
+        destructive: true,
+        content: const LText(
+          '将忽略本地所有未同步的修改，直接从云端拉取完整备份并覆盖本地保险库数据。此操作无法撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const LText('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const LText('强制拉取'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _forcePull();
+  }
+
+  Future<void> _forcePull() => _runExclusiveSync(
+        () => ref.read(autoSyncControllerProvider.notifier).forcePullNow(),
+      );
+
+  Future<void> _confirmForcePush() async {
+    final confirmed = await showAppleDialog<bool>(
+      context: context,
+      builder: (context) => AppleAlertDialog(
+        icon: const Icon(Icons.cloud_upload_outlined),
+        title: const LText('确认强制推送？'),
+        destructive: true,
+        content: const LText(
+          '将跳过合并与冲突检查，直接用当前本地保险库覆盖云端备份，云端独有的更改将被清除。此操作无法撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const LText('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const LText('强制推送'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _forcePush();
+  }
+
+  Future<void> _forcePush() => _runExclusiveSync(
+        () => ref.read(autoSyncControllerProvider.notifier).forcePushNow(),
+      );
+
+  Future<void> _runExclusiveSync(
+    Future<CloudSyncResult> Function() operation,
+  ) async {
+    setState(() => _busy = true);
+    try {
+      await _saveSync();
+      final result = await operation();
+      _syncVersions = result.versions;
+      _syncVersionsError = null;
+      final updatedConnection =
+          await ref.read(vaultRepositoryProvider).loadSyncConnection();
+      resourceId.text = updatedConnection?.resourceId ?? resourceId.text;
+      if (mounted) setState(() {});
+      _message(result.message);
     } catch (error) {
       _message('$error');
     } finally {

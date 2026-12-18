@@ -435,6 +435,24 @@ const englishTranslations = <String, String>{
   '拉取并合并': 'Pull & merge',
   '上传': 'Upload',
   '立即同步': 'Sync now',
+  '强制拉取': 'Force pull',
+  '强制推送': 'Force push',
+  '确认强制拉取？': 'Force pull from cloud?',
+  '将忽略本地所有未同步的修改，直接从云端拉取完整备份并覆盖本地保险库数据。此操作无法撤销。':
+      'All unsynced local changes will be discarded and overwritten with the full cloud backup. This cannot be undone.',
+  '确认强制推送？': 'Force push to cloud?',
+  '将跳过合并与冲突检查，直接用当前本地保险库覆盖云端备份，云端独有的更改将被清除。此操作无法撤销。':
+      'Merge and conflict checks will be skipped, and the cloud backup will be overwritten with your current local vault. Cloud-only changes will be lost. This cannot be undone.',
+  '强制拉取/推送将跳过合并直接覆盖，请谨慎使用':
+      'Force pull and force push skip merging and overwrite directly. Use with caution.',
+  '强制拉取完成': 'Force pull complete',
+  '强制推送完成': 'Force push complete',
+  '强制推送完成；推送期间的本地修改已保留，待下次同步':
+      'Force push complete; local edits made during upload were kept for the next sync',
+  '云端暂无备份，无法执行强制拉取': 'No cloud backup found. Unable to force pull',
+  '当前同步控制器不支持强制拉取': 'Force pull is not supported by this sync controller',
+  '当前同步控制器不支持强制推送': 'Force push is not supported by this sync controller',
+  '同步控制器已释放': 'Sync controller has been disposed',
   '本地版本': 'Local version',
   '云端版本': 'Cloud version',
   '待同步': 'Pending',

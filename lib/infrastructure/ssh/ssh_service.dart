@@ -8,6 +8,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../domain/models/host.dart';
 import '../../domain/models/server_stats.dart';
+import '../terminal/terminal_output_batcher.dart';
 import 'host_auth_resolver.dart';
 import 'rsa_key_pair_variants.dart';
 import 'server_monitor_service.dart';
@@ -89,6 +90,8 @@ class ActiveTerminalSession {
     required this.keyboardInteractive,
     TerminalInputController? input,
     this.outputSink,
+    this.outputBatcher,
+    this.outputSubscriptions = const [],
     this.sshClients = const [],
     this.sshSession,
     this.telnetSocket,
@@ -101,6 +104,8 @@ class ActiveTerminalSession {
   final KeyboardInteractiveHandler? keyboardInteractive;
   final TerminalInputController input;
   final TerminalOutputSink? outputSink;
+  final TerminalOutputBatcher? outputBatcher;
+  final List<StreamSubscription<dynamic>> outputSubscriptions;
   final List<SSHClient> sshClients;
   final SSHSession? sshSession;
   final Socket? telnetSocket;
@@ -143,6 +148,10 @@ class ActiveTerminalSession {
   }
 
   void abort() {
+    outputBatcher?.dispose();
+    for (final sub in outputSubscriptions) {
+      unawaited(sub.cancel());
+    }
     monitor?.stop();
     processMonitor?.stop();
     networkMonitor?.stop();
@@ -155,6 +164,10 @@ class ActiveTerminalSession {
   }
 
   Future<void> close() async {
+    outputBatcher?.dispose();
+    for (final sub in outputSubscriptions) {
+      unawaited(sub.cancel());
+    }
     monitor?.stop();
     processMonitor?.stop();
     networkMonitor?.stop();
@@ -232,6 +245,9 @@ class SshService {
         pending: pending,
       );
       final clients = opened.clients;
+      TerminalOutputBatcher? outputBatcher;
+      StreamSubscription<String>? stdoutSub;
+      StreamSubscription<String>? stderrSub;
       try {
         final client = clients.last;
         final SSHSession session;
@@ -252,6 +268,18 @@ class SshService {
           );
         }
         final output = terminal ?? Terminal(maxLines: 10000);
+        final batcher = TerminalOutputBatcher(
+          output.write,
+          onPause: () {
+            stdoutSub?.pause();
+            stderrSub?.pause();
+          },
+          onResume: () {
+            stdoutSub?.resume();
+            stderrSub?.resume();
+          },
+        );
+        outputBatcher = batcher;
         final input = TerminalInputController();
         final sink = bindTerminalOutput(
           input,
@@ -263,12 +291,13 @@ class SshService {
         };
         // Decode as a stream: a multi-byte character (CJK text, emoji, box
         // drawing) split across two SSH packets used to render as U+FFFD.
-        const Utf8Decoder(allowMalformed: true)
+        stdoutSub = const Utf8Decoder(allowMalformed: true)
             .bind(session.stdout)
-            .listen(output.write);
-        const Utf8Decoder(allowMalformed: true)
+            .listen(batcher.add);
+        stderrSub = const Utf8Decoder(allowMalformed: true)
             .bind(session.stderr)
-            .listen(output.write);
+            .listen(batcher.add);
+        unawaited(session.done.whenComplete(batcher.flushAll));
         final startup = targetHost.startupCommand;
         if (startup != null && startup.isNotEmpty) {
           session.write(Uint8List.fromList(utf8.encode('$startup\n')));
@@ -281,12 +310,17 @@ class SshService {
           keyboardInteractive: keyboardInteractive,
           input: input,
           outputSink: sink,
+          outputBatcher: batcher,
+          outputSubscriptions: [stdoutSub, stderrSub],
           sshClients: clients,
           sshSession: session,
         );
         _bindOsc7Directory(output, activeSession);
         return activeSession;
       } catch (_) {
+        outputBatcher?.dispose();
+        unawaited(stdoutSub?.cancel());
+        unawaited(stderrSub?.cancel());
         for (final client in clients.reversed) {
           client.close();
         }
@@ -724,6 +758,12 @@ class SshService {
     pending.telnetSocket = socket;
     pending.throwIfCancelled();
     final terminal = existingTerminal ?? Terminal(maxLines: 10000);
+    StreamSubscription<Uint8List>? socketSub;
+    final outputBatcher = TerminalOutputBatcher(
+      terminal.write,
+      onPause: () => socketSub?.pause(),
+      onResume: () => socketSub?.resume(),
+    );
     final input = TerminalInputController();
     final sink = bindTerminalOutput(
       input,
@@ -732,13 +772,16 @@ class SshService {
     terminal.onOutput = sink.write;
     final telnet = TelnetStreamFilter();
     final text = const Utf8Decoder(allowMalformed: true)
-        .startChunkedConversion(_TextCallbackSink(terminal.write));
-    socket.listen(
+        .startChunkedConversion(_TextCallbackSink(outputBatcher.add));
+    socketSub = socket.listen(
       (bytes) {
         final visible = telnet.process(bytes, socket.add);
         if (visible.isNotEmpty) text.add(visible);
       },
-      onDone: text.close,
+      onDone: () {
+        text.close();
+        outputBatcher.flushAll();
+      },
     );
     final activeSession = ActiveTerminalSession(
       id: sessionId,
@@ -748,6 +791,8 @@ class SshService {
       keyboardInteractive: keyboardInteractive,
       input: input,
       outputSink: sink,
+      outputBatcher: outputBatcher,
+      outputSubscriptions: [socketSub],
       telnetSocket: socket,
     );
     _bindOsc7Directory(terminal, activeSession);

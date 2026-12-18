@@ -23,13 +23,41 @@ class HostProbeController extends StateNotifier<Map<String, HostProbeResult>> {
     this._service, {
     this.maxConcurrent = 6,
     this.cacheTtl = const Duration(seconds: 30),
+    this.batchInterval = const Duration(milliseconds: 80),
   }) : super(const {});
 
   final HostProbeService _service;
   final int maxConcurrent;
   final Duration cacheTtl;
+  final Duration batchInterval;
 
   int _generation = 0;
+  final Map<String, HostProbeResult> _pendingUpdates =
+      <String, HostProbeResult>{};
+  Timer? _flushTimer;
+
+  void _flushPendingUpdates() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (!mounted || _pendingUpdates.isEmpty) {
+      _pendingUpdates.clear();
+      return;
+    }
+    state = Map<String, HostProbeResult>.unmodifiable({
+      ...state,
+      ..._pendingUpdates,
+    });
+    _pendingUpdates.clear();
+  }
+
+  void _queueResultUpdate(String hostId, HostProbeResult result) {
+    _pendingUpdates[hostId] = result;
+    if (batchInterval <= Duration.zero) {
+      _flushPendingUpdates();
+      return;
+    }
+    _flushTimer ??= Timer(batchInterval, _flushPendingUpdates);
+  }
 
   Future<void> probeHosts(
     List<HostProfile> hosts, {
@@ -59,6 +87,11 @@ class HostProbeController extends StateNotifier<Map<String, HostProbeResult>> {
     if (queue.isEmpty) return;
 
     final token = force ? ++_generation : _generation;
+    if (force) {
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      _pendingUpdates.clear();
+    }
     final nextState = Map<String, HostProbeResult>.of(state);
     if (force) {
       // Clear stale probing markers from superseded runs.
@@ -89,20 +122,23 @@ class HostProbeController extends StateNotifier<Map<String, HostProbeResult>> {
           timeout: timeout,
         );
         if (!mounted || token != _generation) return;
-        state = Map<String, HostProbeResult>.unmodifiable({
-          ...state,
-          host.id: result,
-        });
+        _queueResultUpdate(host.id, result);
       }
     }
 
     await Future.wait([
       for (var i = 0; i < workerCount; i++) worker(),
     ]);
+    if (mounted && token == _generation) {
+      _flushPendingUpdates();
+    }
   }
 
   void cancelAll() {
     _generation++;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pendingUpdates.clear();
     if (!mounted) return;
     final hasProbing =
         state.values.any((value) => value.status == HostProbeStatus.probing);
@@ -127,6 +163,17 @@ class HostProbeController extends StateNotifier<Map<String, HostProbeResult>> {
 
   void clear() {
     _generation++;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pendingUpdates.clear();
     if (mounted) state = const {};
+  }
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pendingUpdates.clear();
+    super.dispose();
   }
 }

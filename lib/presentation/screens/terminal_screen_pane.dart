@@ -354,6 +354,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   late TerminalKeywordDecorator _keywordDecorator;
   late TerminalSearchController _searchController;
   late CompositeTerminalLineDecorator _lineDecorator;
+  final ValueNotifier<int> _scrollOverlayTick = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -370,6 +371,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
       searchController: _searchController,
     );
     widget.session.terminal.addListener(_onTerminalChanged);
+    _scrollController.addListener(_onScrollOverlayTick);
     _focusNode.addListener(_onFocusChanged);
     widget.keyboard?.attach(this, _showKeyboard, focused: _focusNode.hasFocus);
     widget.searchBridge?.attach(
@@ -462,6 +464,8 @@ class _TerminalPaneState extends State<_TerminalPane> {
   @override
   void dispose() {
     widget.session.terminal.removeListener(_onTerminalChanged);
+    _scrollController.removeListener(_onScrollOverlayTick);
+    _scrollOverlayTick.dispose();
     widget.keyboard?.detach(this);
     widget.autocompleteBridge?.detach(this);
     widget.searchBridge?.detach(this);
@@ -484,6 +488,20 @@ class _TerminalPaneState extends State<_TerminalPane> {
     widget.keyboard?.report(this, _focusNode.hasFocus);
     if (_focusNode.hasFocus) {
       widget.onActivate?.call();
+    }
+  }
+
+  void _onScrollOverlayTick() {
+    final hasSelection =
+        _controller.selectionFor(widget.session.terminal.buffer) != null;
+    final acState = _autocompleteController?.state;
+    final hasAutocompleteOverlay = !widget.pictureInPicture &&
+        !_alternateScreen &&
+        acState != null &&
+        (acState.hasGhostText ||
+            (acState.popupVisible && acState.suggestions.isNotEmpty));
+    if (hasSelection || hasAutocompleteOverlay) {
+      _scrollOverlayTick.value++;
     }
   }
 
@@ -592,7 +610,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
       child: AnimatedBuilder(
         animation: Listenable.merge([
           _controller,
-          _scrollController,
+          _scrollOverlayTick,
           _searchController,
           if (_autocompleteController != null) _autocompleteController!,
         ]),

@@ -90,7 +90,7 @@ class TerminalKeywordDecorator extends ChangeNotifier
     updateRules(enabled: enabled, rules: rules);
   }
 
-  static const _maxCacheEntries = 256;
+  static const _maxCacheEntries = 512;
   static const _maxSpansPerLine = 64;
 
   bool _enabled = false;
@@ -164,38 +164,7 @@ class TerminalKeywordDecorator extends ChangeNotifier
       return existing.spans;
     }
 
-    final extracted = _extractLineWithColumns(line, buffer.viewWidth);
-    List<TerminalLineHighlightSpan>? spans;
-    if (extracted.text.isNotEmpty) {
-      final found = <TerminalLineHighlightSpan>[];
-      for (final rule in _compiled) {
-        for (final match in rule.regex.allMatches(extracted.text)) {
-          if (match.end <= match.start) continue;
-          if (match.start >= extracted.charStartCols.length ||
-              match.end - 1 >= extracted.charEndCols.length) {
-            continue;
-          }
-          final startCol = extracted.charStartCols[match.start];
-          final endCol = extracted.charEndCols[match.end - 1];
-          if (endCol <= startCol) continue;
-          found.add(
-            TerminalLineHighlightSpan(
-              start: startCol,
-              end: endCol,
-              foregroundColor: rule.foregroundColor,
-              backgroundColor: rule.backgroundColor,
-              bold: rule.bold,
-              priority: 0,
-            ),
-          );
-          if (found.length >= _maxSpansPerLine) break;
-        }
-        if (found.length >= _maxSpansPerLine) break;
-      }
-      if (found.isNotEmpty) {
-        spans = List<TerminalLineHighlightSpan>.unmodifiable(found);
-      }
-    }
+    var spans = _evaluateHighlightSpans(line, buffer.viewWidth);
 
     if (_cache.length >= _maxCacheEntries) {
       _cache.remove(_cache.keys.first);
@@ -206,6 +175,89 @@ class TerminalKeywordDecorator extends ChangeNotifier
       spans: spans,
     );
     return spans;
+  }
+
+  List<TerminalLineHighlightSpan>? _evaluateHighlightSpans(
+    BufferLine line,
+    int viewWidth,
+  ) {
+    final end = line.getTrimmedLength(viewWidth);
+    if (end <= 0) return null;
+
+    if (!line.hasCombiningCharacters) {
+      var simple = true;
+      var prevWidth = 1;
+      for (var col = 0; col < end; col++) {
+        final width = line.getWidth(col);
+        final codePoint = line.getCodePoint(col);
+        if (width == 2 ||
+            (width == 0 && prevWidth == 2) ||
+            codePoint > 0xFFFF) {
+          simple = false;
+          break;
+        }
+        prevWidth = width;
+      }
+      if (simple) {
+        final buffer = StringBuffer();
+        for (var col = 0; col < end; col++) {
+          final codePoint = line.getCodePoint(col);
+          buffer.writeCharCode(codePoint == 0 ? 0x20 : codePoint);
+        }
+        return _matchHighlightSpans(buffer.toString());
+      }
+    }
+
+    final extracted = _extractLineWithColumns(line, viewWidth);
+    if (extracted.text.isEmpty) return null;
+    return _matchHighlightSpans(
+      extracted.text,
+      charStartCols: extracted.charStartCols,
+      charEndCols: extracted.charEndCols,
+    );
+  }
+
+  List<TerminalLineHighlightSpan>? _matchHighlightSpans(
+    String text, {
+    List<int>? charStartCols,
+    List<int>? charEndCols,
+  }) {
+    if (text.isEmpty) return null;
+    final found = <TerminalLineHighlightSpan>[];
+    for (final rule in _compiled) {
+      for (final match in rule.regex.allMatches(text)) {
+        if (match.end <= match.start) continue;
+        final int startCol;
+        final int endCol;
+        if (charStartCols != null && charEndCols != null) {
+          if (match.start >= charStartCols.length ||
+              match.end - 1 >= charEndCols.length) {
+            continue;
+          }
+          startCol = charStartCols[match.start];
+          endCol = charEndCols[match.end - 1];
+        } else {
+          startCol = match.start;
+          endCol = match.end;
+        }
+        if (endCol <= startCol) continue;
+        found.add(
+          TerminalLineHighlightSpan(
+            start: startCol,
+            end: endCol,
+            foregroundColor: rule.foregroundColor,
+            backgroundColor: rule.backgroundColor,
+            bold: rule.bold,
+            priority: 0,
+          ),
+        );
+        if (found.length >= _maxSpansPerLine) break;
+      }
+      if (found.length >= _maxSpansPerLine) break;
+    }
+    return found.isEmpty
+        ? null
+        : List<TerminalLineHighlightSpan>.unmodifiable(found);
   }
 
   @override

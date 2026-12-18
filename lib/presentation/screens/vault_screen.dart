@@ -139,8 +139,17 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(vaultControllerProvider);
-    final settings = ref.watch(settingsControllerProvider);
-    final probeResults = ref.watch(hostProbeControllerProvider);
+    final settings = ref.watch(
+      settingsControllerProvider.select(
+        (value) => (
+          serverViewMode: value.serverViewMode,
+          hostSortMode: value.hostSortMode,
+          hostOrder: value.hostOrder,
+          hostProbeEnabled: value.hostProbeEnabled,
+          language: value.language,
+        ),
+      ),
+    );
     final connectedHostIds = ref
         .watch(
           sessionControllerProvider.select(
@@ -221,11 +230,19 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                     } else if (value == 'probe') {
                       _scheduleProbe(force: true);
                     } else if (value.startsWith('sort:')) {
+                      final currentSettings =
+                          ref.read(settingsControllerProvider);
                       notifier.update(
-                        settings.copyWith(hostSortMode: value.substring(5)),
+                        currentSettings.copyWith(
+                          hostSortMode: value.substring(5),
+                        ),
                       );
                     } else {
-                      notifier.update(settings.copyWith(serverViewMode: value));
+                      final currentSettings =
+                          ref.read(settingsControllerProvider);
+                      notifier.update(
+                        currentSettings.copyWith(serverViewMode: value),
+                      );
                     }
                   },
                   itemBuilder: (_) => [
@@ -388,7 +405,6 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                                 host: hosts[index],
                                 connected:
                                     connectedHostIds.contains(hosts[index].id),
-                                probeResult: probeResults[hosts[index].id],
                                 onTap: () => _onHostTap(hosts[index]),
                                 onLongPress: (item) =>
                                     _onHostLongPress(hosts[index], item),
@@ -399,7 +415,6 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                               hosts: hosts,
                               bottomPadding: listBottom,
                               connectedHostIds: connectedHostIds,
-                              probeResults: probeResults,
                               onTap: _onHostTap,
                               onLongPress: _onHostLongPress,
                               onEdit: _editHost,
@@ -414,7 +429,6 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                                 host: hosts[index],
                                 connected:
                                     connectedHostIds.contains(hosts[index].id),
-                                probeResult: probeResults[hosts[index].id],
                                 onTap: () => _onHostTap(hosts[index]),
                                 onLongPress: (item) =>
                                     _onHostLongPress(hosts[index], item),
@@ -978,14 +992,12 @@ class _HostTree extends StatelessWidget {
     required this.onLongPress,
     required this.onEdit,
     this.connectedHostIds = const {},
-    this.probeResults = const {},
     this.bottomPadding = 12,
   });
 
   final double bottomPadding;
   final List<HostProfile> hosts;
   final Set<String> connectedHostIds;
-  final Map<String, HostProbeResult> probeResults;
   final ValueChanged<HostProfile> onTap;
   final void Function(HostProfile host, BuildContext item) onLongPress;
   final ValueChanged<HostProfile> onEdit;
@@ -1047,11 +1059,7 @@ class _HostTree extends StatelessWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (probeResults[host.id] != null)
-                          _HostProbeBadge(
-                            hostId: host.id,
-                            result: probeResults[host.id]!,
-                          ),
+                        _HostProbeBadge(hostId: host.id),
                         IconButton(
                           tooltip: localized('编辑'),
                           onPressed: () => onEdit(host),
@@ -1121,11 +1129,9 @@ class _HostCard extends StatelessWidget {
     required this.onLongPress,
     required this.onEdit,
     this.connected = false,
-    this.probeResult,
   });
   final HostProfile host;
   final bool connected;
-  final HostProbeResult? probeResult;
   final VoidCallback onTap;
 
   /// Receives the item's context, to anchor the context menu.
@@ -1156,15 +1162,12 @@ class _HostCard extends StatelessWidget {
                 Row(
                   children: [
                     _HostIcon(host: host, size: 32, connected: connected),
-                    if (probeResult != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: _HostProbeBadge(
-                          hostId: host.id,
-                          result: probeResult!,
-                        ),
+                    Flexible(
+                      child: _HostProbeBadge(
+                        hostId: host.id,
+                        leadingSpacing: 6,
                       ),
-                    ],
+                    ),
                     const Spacer(),
                     if (host.pinned) const Icon(Icons.push_pin, size: 14),
                     IconButton(
@@ -1219,11 +1222,9 @@ class _HostTile extends StatelessWidget {
     required this.onLongPress,
     required this.onEdit,
     this.connected = false,
-    this.probeResult,
   });
   final HostProfile host;
   final bool connected;
-  final HostProbeResult? probeResult;
   final VoidCallback onTap;
 
   /// Receives the item's context, to anchor the context menu.
@@ -1252,8 +1253,7 @@ class _HostTile extends StatelessWidget {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (probeResult != null)
-                _HostProbeBadge(hostId: host.id, result: probeResult!),
+              _HostProbeBadge(hostId: host.id),
               IconButton(
                 onPressed: onEdit,
                 icon: const Icon(Icons.more_vert),
@@ -1264,11 +1264,14 @@ class _HostTile extends StatelessWidget {
       );
 }
 
-class _HostProbeBadge extends StatelessWidget {
-  const _HostProbeBadge({required this.hostId, required this.result});
+class _HostProbeBadge extends ConsumerWidget {
+  const _HostProbeBadge({
+    required this.hostId,
+    this.leadingSpacing = 0,
+  });
 
   final String hostId;
-  final HostProbeResult result;
+  final double leadingSpacing;
 
   static String _proxiedNoteLabel(String? note) {
     if (note == 'jump') {
@@ -1281,7 +1284,13 @@ class _HostProbeBadge extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final result = ref.watch(
+      hostProbeControllerProvider.select((results) => results[hostId]),
+    );
+    if (result == null || result.status == HostProbeStatus.idle) {
+      return const SizedBox.shrink();
+    }
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final (Color color, String label) = switch (result.status) {
       HostProbeStatus.online => () {
@@ -1301,8 +1310,7 @@ class _HostProbeBadge extends StatelessWidget {
       HostProbeStatus.probing => (muted, '…'),
       HostProbeStatus.idle => (muted, ''),
     };
-    if (result.status == HostProbeStatus.idle) return const SizedBox.shrink();
-    return Container(
+    final badge = Container(
       key: ValueKey('host-probe-badge-$hostId'),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
@@ -1334,6 +1342,13 @@ class _HostProbeBadge extends StatelessWidget {
         ],
       ),
     );
+    if (leadingSpacing > 0) {
+      return Padding(
+        padding: EdgeInsets.only(left: leadingSpacing),
+        child: badge,
+      );
+    }
+    return badge;
   }
 }
 
