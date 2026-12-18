@@ -196,7 +196,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               quality: glassQuality ?? prism.LiquidGlassQuality.standard,
               child: prism.LiquidGlassHost(
                 enabled: glassQuality != null,
-                minSnapshotInterval: const Duration(milliseconds: 50),
                 child: scaffold,
               ),
             ),

@@ -46,12 +46,10 @@ class LiquidGlassHost extends StatelessWidget {
   const LiquidGlassHost({
     super.key,
     required this.enabled,
-    this.minSnapshotInterval = Duration.zero,
     required this.child,
   });
 
   final bool enabled;
-  final Duration minSnapshotInterval;
   final Widget child;
 
   @visibleForTesting
@@ -76,7 +74,6 @@ class LiquidGlassHost extends StatelessWidget {
       enabled: enabled,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       quality: LiquidGlassScope.qualityOf(context),
-      minSnapshotInterval: minSnapshotInterval,
       child: child,
     );
   }
@@ -283,14 +280,12 @@ class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
     required this.enabled,
     required this.devicePixelRatio,
     required this.quality,
-    this.minSnapshotInterval = Duration.zero,
     super.child,
   });
 
   final bool enabled;
   final double devicePixelRatio;
   final LiquidGlassQuality quality;
-  final Duration minSnapshotInterval;
 
   @override
   _RenderLiquidGlassHost createRenderObject(BuildContext context) {
@@ -298,7 +293,6 @@ class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
       enabled: enabled,
       devicePixelRatio: devicePixelRatio,
       quality: quality,
-      minSnapshotInterval: minSnapshotInterval,
     );
   }
 
@@ -310,8 +304,7 @@ class _LiquidGlassHostBox extends SingleChildRenderObjectWidget {
     renderObject
       ..enabled = enabled
       ..devicePixelRatio = devicePixelRatio
-      ..quality = quality
-      ..minSnapshotInterval = minSnapshotInterval;
+      ..quality = quality;
   }
 }
 
@@ -320,11 +313,9 @@ class _RenderLiquidGlassHost extends RenderProxyBox {
     required bool enabled,
     required double devicePixelRatio,
     required LiquidGlassQuality quality,
-    Duration minSnapshotInterval = Duration.zero,
   }) : _enabled = enabled,
        _devicePixelRatio = devicePixelRatio,
-       _quality = quality,
-       _minSnapshotInterval = minSnapshotInterval;
+       _quality = quality;
 
   final _layer = LayerHandle<_LiquidGlassHostLayer>();
 
@@ -356,15 +347,6 @@ class _RenderLiquidGlassHost extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  Duration _minSnapshotInterval;
-  set minSnapshotInterval(Duration value) {
-    if (value == _minSnapshotInterval) {
-      return;
-    }
-    _minSnapshotInterval = value;
-    markNeedsPaint();
-  }
-
   @override
   bool get alwaysNeedsCompositing => _enabled;
 
@@ -379,7 +361,6 @@ class _RenderLiquidGlassHost extends RenderProxyBox {
     layer
       ..devicePixelRatio = _devicePixelRatio
       ..quality = _quality
-      ..minSnapshotInterval = _minSnapshotInterval
       ..bounds = offset & size;
     context.pushLayer(layer, super.paint, offset);
   }
@@ -404,12 +385,9 @@ class _LiquidGlassHostLayer extends ContainerLayer {
 
   double devicePixelRatio = 1;
   LiquidGlassQuality quality = LiquidGlassQuality.ultra;
-  Duration minSnapshotInterval = Duration.zero;
   Rect bounds = Rect.zero;
 
   final _atlases = <({ui.Image image, List<_Band> bands})>[];
-  final _lastSnapshotAt = <int, DateTime>{};
-  Timer? _deferredRefreshTimer;
 
   // A pane that leaves the tree but lives on, as under a route that covers it,
   // would hold the atlas it last drew from until it painted again.
@@ -433,17 +411,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
   }
 
   @override
-  void detach() {
-    _deferredRefreshTimer?.cancel();
-    _deferredRefreshTimer = null;
-    super.detach();
-  }
-
-  @override
   void dispose() {
-    _deferredRefreshTimer?.cancel();
-    _deferredRefreshTimer = null;
-    _lastSnapshotAt.clear();
     for (final pane in _panes) {
       pane._dropCaptured();
     }
@@ -453,21 +421,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     }
     _atlases.clear();
     super.dispose();
-  }
-
-  void _scheduleDeferredRefresh(Duration delay) {
-    if (!attached || (_deferredRefreshTimer?.isActive ?? false)) {
-      return;
-    }
-    final effectiveDelay = delay.inMilliseconds >= 1
-        ? delay
-        : const Duration(milliseconds: 1);
-    _deferredRefreshTimer = Timer(effectiveDelay, () {
-      _deferredRefreshTimer = null;
-      if (!attached) return;
-      markNeedsAddToScene();
-      SchedulerBinding.instance.scheduleFrame();
-    });
   }
 
   /// A pane over one painted before it in the same root, but for one of its
@@ -767,24 +720,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       }
       return (atlas: previous.image, taken: false, kept: 0);
     }
-    if (minSnapshotInterval > Duration.zero &&
-        previous != null &&
-        previous.image.width == size.width &&
-        previous.image.height == size.height &&
-        last.length == bands.length &&
-        bands.indexed.every((band) => band.$2.rect == last[band.$1].rect)) {
-      final lastAt = _lastSnapshotAt[level];
-      if (lastAt != null) {
-        final elapsed = DateTime.now().difference(lastAt);
-        if (elapsed < minSnapshotInterval) {
-          for (final picture in pictures) {
-            picture.dispose();
-          }
-          _scheduleDeferredRefresh(minSnapshotInterval - elapsed);
-          return (atlas: previous.image, taken: false, kept: 0);
-        }
-      }
-    }
     // Skia keeps what an image was drawn from for as long as the image lives,
     // so a capture copied from the last would hold every one before it.
     final carry =
@@ -841,7 +776,6 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     final picture = recorder.endRecording();
     final image = picture.toImageSync(size.width.toInt(), size.height.toInt());
     picture.dispose();
-    _lastSnapshotAt[level] = DateTime.now();
     if (previous == null) {
       _atlases.add((image: image, bands: bands));
     } else {

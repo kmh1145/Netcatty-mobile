@@ -11,7 +11,6 @@ import 'package:netcatty_mobile/infrastructure/ssh/host_probe_service.dart';
 import 'package:netcatty_mobile/infrastructure/terminal/terminal_output_batcher.dart';
 import 'package:netcatty_mobile/infrastructure/terminal/terminal_search_and_highlight.dart';
 import 'package:netcatty_mobile/presentation/widgets/custom_background.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:xterm2/src/ui/painter.dart';
 import 'package:xterm2/xterm.dart';
 
@@ -387,51 +386,6 @@ void main() {
         ),
         findsOneWidget,
       );
-    });
-  });
-
-  group('LiquidGlassHost snapshot throttling', () {
-    testWidgets('accepts minSnapshotInterval and cleans up timers on unmount',
-        (tester) async {
-      final repaintTick = ValueNotifier<int>(0);
-      addTearDown(repaintTick.dispose);
-
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: prism.LiquidGlassScope(
-            enabled: true,
-            quality: prism.LiquidGlassQuality.standard,
-            child: prism.LiquidGlassHost(
-              enabled: true,
-              minSnapshotInterval: const Duration(milliseconds: 50),
-              child: ValueListenableBuilder<int>(
-                valueListenable: repaintTick,
-                builder: (_, value, __) => Stack(
-                  children: [
-                    Text('tick $value'),
-                    const prism.LiquidGlass(
-                      style: prism.LiquidGlassStyle(tint: Color(0x66FFFFFF)),
-                      child: SizedBox(width: 80, height: 32),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      repaintTick.value = 1;
-      await tester.pump(const Duration(milliseconds: 10));
-      repaintTick.value = 2;
-      await tester.pump(const Duration(milliseconds: 10));
-
-      // Unmount while deferred refresh timer may be active.
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 80));
-      expect(tester.takeException(), isNull);
     });
   });
 

@@ -59,20 +59,25 @@ final autoSyncControllerProvider =
     synchronize: service.synchronize,
     synchronizeConfirmed: (vault) =>
         service.synchronize(vault, overrideShrink: true),
+    forcePull: service.forcePull,
+    forcePush: service.forcePush,
     applyVault: (vault) => vaultController.replace(vault, remote: true),
   );
 });
 
 /// Shared manual/automatic coordinator with a ten-second
 /// debounce after local edits, a startup/foreground refresh, and a periodic
-/// remote check while the app is alive. Every operation still goes through
-/// [CloudSyncService.synchronize], preserving its version and conflict guards.
+/// remote check while the app is alive. Regular sync goes through
+/// [CloudSyncService.synchronize], while explicit destructive operations run
+/// exclusively through [forcePullNow] and [forcePushNow].
 class AutoSyncController extends StateNotifier<AutoSyncState> {
   AutoSyncController({
     required Stream<VaultData> localChanges,
     required AutoSyncVaultLoader loadVault,
     required AutoSyncOperation synchronize,
     AutoSyncOperation? synchronizeConfirmed,
+    AutoSyncOperation? forcePull,
+    AutoSyncOperation? forcePush,
     required AutoSyncVaultApplier applyVault,
     this.changeDebounce = autoSyncChangeDebounce,
     this.remoteInterval = autoSyncRemoteInterval,
@@ -85,6 +90,8 @@ class AutoSyncController extends StateNotifier<AutoSyncState> {
   })  : _loadVault = loadVault,
         _synchronize = synchronize,
         _synchronizeConfirmed = synchronizeConfirmed,
+        _forcePull = forcePull,
+        _forcePush = forcePush,
         _applyVault = applyVault,
         super(const AutoSyncState()) {
     _localChangesSubscription = localChanges.listen(_onLocalChange);
@@ -93,6 +100,8 @@ class AutoSyncController extends StateNotifier<AutoSyncState> {
   final AutoSyncVaultLoader _loadVault;
   final AutoSyncOperation _synchronize;
   final AutoSyncOperation? _synchronizeConfirmed;
+  final AutoSyncOperation? _forcePull;
+  final AutoSyncOperation? _forcePush;
   final AutoSyncVaultApplier _applyVault;
   final Duration changeDebounce;
   final Duration remoteInterval;
@@ -106,7 +115,9 @@ class AutoSyncController extends StateNotifier<AutoSyncState> {
   bool _running = false;
   Future<CloudSyncResult>? _activeSync;
   bool _queued = false;
+  int _exclusiveWaiting = 0;
   int _retryIndex = 0;
+  bool _disposed = false;
 
   void setEnabled(bool enabled) {
     if (state.enabled == enabled) return;
@@ -154,8 +165,159 @@ class AutoSyncController extends StateNotifier<AutoSyncState> {
   }
 
   /// Manual sync joins an existing run; it never starts a competing writer.
-  Future<CloudSyncResult> synchronizeNow({bool confirmShrink = false}) =>
-      _activeSync ??= _runSync(confirmShrink: confirmShrink);
+  Future<CloudSyncResult> synchronizeNow({bool confirmShrink = false}) {
+    final existing = _activeSync;
+    if (existing != null) return existing;
+    late final Future<CloudSyncResult> future;
+    future = _runSync(confirmShrink: confirmShrink).whenComplete(() {
+      if (identical(_activeSync, future)) _activeSync = null;
+    });
+    _activeSync = future;
+    return future;
+  }
+
+  /// Forcibly replaces the local vault with the cloud backup after any
+  /// in-flight sync finishes, discarding unsynced local changes.
+  Future<CloudSyncResult> forcePullNow() {
+    final operation = _forcePull;
+    if (operation == null) {
+      return Future<CloudSyncResult>.error(
+        StateError('当前同步控制器不支持强制拉取'),
+      );
+    }
+    return _enqueueExclusive(() => _runForcePull(operation));
+  }
+
+  /// Forcibly overwrites the cloud backup with the current local vault after
+  /// any in-flight sync finishes, bypassing merge and conflict checks.
+  Future<CloudSyncResult> forcePushNow() {
+    final operation = _forcePush;
+    if (operation == null) {
+      return Future<CloudSyncResult>.error(
+        StateError('当前同步控制器不支持强制推送'),
+      );
+    }
+    return _enqueueExclusive(() => _runForcePush(operation));
+  }
+
+  Future<CloudSyncResult> _enqueueExclusive(
+    Future<CloudSyncResult> Function() run,
+  ) {
+    _changeTimer?.cancel();
+    _retryTimer?.cancel();
+    _queued = false;
+    _exclusiveWaiting++;
+    final previous = _activeSync;
+    late final Future<CloudSyncResult> future;
+    future = (() async {
+      if (previous != null) {
+        await previous.then<void>((_) {},
+            onError: (Object _, StackTrace __) {});
+      }
+      if (_disposed) {
+        throw StateError('同步控制器已释放');
+      }
+      return await run();
+    })()
+        .whenComplete(() {
+      _exclusiveWaiting--;
+      if (identical(_activeSync, future)) _activeSync = null;
+    });
+    _activeSync = future;
+    return future;
+  }
+
+  Future<CloudSyncResult> _runForcePull(AutoSyncOperation operation) async {
+    _running = true;
+    _queued = false;
+    _changeTimer?.cancel();
+    _retryTimer?.cancel();
+    _pendingLocalVault = null;
+    if (mounted) state = state.copyWith(syncing: true, clearError: true);
+    try {
+      final local = VaultData.fromJson(
+        jsonDecode(jsonEncode((await _loadVault()).toJson()))
+            as Map<String, dynamic>,
+      );
+      final result = await operation(local);
+      final applied = await _retainLatestDeviceLocalData(result.vault, local);
+      await result.validateBeforeApply?.call();
+      await _applyVault(applied);
+      await result.acknowledge?.call();
+      _pendingLocalVault = null;
+      _queued = false;
+      _retryIndex = 0;
+      if (mounted) {
+        state = state.copyWith(
+          syncing: false,
+          lastSyncedAt: DateTime.now(),
+          clearError: true,
+        );
+      }
+      return CloudSyncResult(
+        vault: applied,
+        message: result.message,
+        versions: result.versions,
+      );
+    } on Object catch (error) {
+      if (mounted) state = state.copyWith(syncing: false, lastError: error);
+      rethrow;
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<CloudSyncResult> _runForcePush(AutoSyncOperation operation) async {
+    _running = true;
+    _queued = false;
+    _changeTimer?.cancel();
+    _retryTimer?.cancel();
+    _pendingLocalVault = null;
+    if (mounted) state = state.copyWith(syncing: true, clearError: true);
+    try {
+      final local = VaultData.fromJson(
+        jsonDecode(jsonEncode((await _loadVault()).toJson()))
+            as Map<String, dynamic>,
+      );
+      final result = await operation(local);
+      await result.validateBeforeApply?.call();
+      await result.acknowledge?.call();
+      final hasInFlightEdits = _pendingLocalVault != null;
+      if (hasInFlightEdits) {
+        _queued = true;
+        _pendingLocalVault = null;
+      }
+      _retryIndex = 0;
+      if (mounted) {
+        state = state.copyWith(
+          syncing: false,
+          lastSyncedAt: DateTime.now(),
+          clearError: true,
+        );
+      }
+      return CloudSyncResult(
+        vault: hasInFlightEdits ? await _loadVault() : result.vault,
+        message:
+            hasInFlightEdits ? '强制推送完成；推送期间的本地修改已保留，待下次同步' : result.message,
+        versions: CloudSyncVersions(
+          localVersion:
+              result.versions.localVersion + (hasInFlightEdits ? 1 : 0),
+          cloudVersion: result.versions.cloudVersion,
+          baseVersion: result.versions.baseVersion,
+          hasLocalChanges: hasInFlightEdits,
+        ),
+      );
+    } on Object catch (error) {
+      if (mounted) state = state.copyWith(syncing: false, lastError: error);
+      rethrow;
+    } finally {
+      _running = false;
+      if (_queued && state.enabled && _exclusiveWaiting == 0) {
+        _queued = false;
+        _scheduleSync(changeDebounce);
+      }
+    }
+  }
 
   Future<CloudSyncResult> _runSync({required bool confirmShrink}) async {
     _running = true;
@@ -232,8 +394,7 @@ class AutoSyncController extends StateNotifier<AutoSyncState> {
       rethrow;
     } finally {
       _running = false;
-      _activeSync = null;
-      if (_queued && state.enabled) {
+      if (_queued && state.enabled && _exclusiveWaiting == 0) {
         _queued = false;
         _scheduleSync(changeDebounce);
       }
@@ -264,6 +425,7 @@ class AutoSyncController extends StateNotifier<AutoSyncState> {
 
   @override
   void dispose() {
+    _disposed = true;
     _changeTimer?.cancel();
     _periodicTimer?.cancel();
     _retryTimer?.cancel();

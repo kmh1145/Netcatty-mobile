@@ -280,6 +280,132 @@ void main() {
     controller.dispose();
     await changes.close();
   });
+
+  test(
+      'forcePullNow waits for active sync, discards local edits without rebasing, and acknowledges',
+      () async {
+    final changes = StreamController<VaultData>.broadcast(sync: true);
+    final activeSync = Completer<CloudSyncResult>();
+    var current = _vaultWithSnippet('local-edit');
+    VaultData? appliedVault;
+    var acknowledged = false;
+    var forcePullStarted = false;
+
+    final controller = AutoSyncController(
+      localChanges: changes.stream,
+      loadVault: () async => current,
+      synchronize: (_) => activeSync.future,
+      forcePull: (_) async {
+        forcePullStarted = true;
+        return CloudSyncResult(
+          vault: _vaultWithSnippet('cloud-backup'),
+          message: '强制拉取完成',
+          versions: const CloudSyncVersions(
+            localVersion: 5,
+            cloudVersion: 5,
+            baseVersion: 5,
+            hasLocalChanges: false,
+          ),
+          acknowledge: () async => acknowledged = true,
+        );
+      },
+      applyVault: (vault) async {
+        current = vault;
+        appliedVault = vault;
+      },
+      retryDelays: const [],
+    );
+
+    final inFlight = controller.synchronizeNow();
+    await Future<void>.delayed(Duration.zero);
+    final pullFuture = controller.forcePullNow();
+    await Future<void>.delayed(Duration.zero);
+    expect(forcePullStarted, isFalse);
+
+    // An edit emitted while forcePullNow is running/queued must not override the pull.
+    current = _vaultWithSnippet('unsynced-edit');
+    changes.add(current);
+
+    activeSync.complete(CloudSyncResult(
+      vault: _vaultWithSnippet('initial'),
+      message: 'ok',
+      versions: versions,
+    ));
+    await inFlight;
+    final result = await pullFuture;
+
+    expect(forcePullStarted, isTrue);
+    expect(result.message, '强制拉取完成');
+    expect(appliedVault?.snippets.single.label, 'cloud-backup');
+    expect(current.snippets.single.label, 'cloud-backup');
+    expect(acknowledged, isTrue);
+
+    controller.dispose();
+    await changes.close();
+  });
+
+  test(
+      'forcePushNow waits for active sync, avoids applyVault, and keeps edits made mid-upload',
+      () async {
+    final changes = StreamController<VaultData>.broadcast(sync: true);
+    final activeSync = Completer<CloudSyncResult>();
+    final pushUpload = Completer<CloudSyncResult>();
+    var current = _vaultWithSnippet('before-push');
+    var applyCount = 0;
+    var acknowledged = false;
+
+    final controller = AutoSyncController(
+      localChanges: changes.stream,
+      loadVault: () async => current,
+      synchronize: (_) => activeSync.future,
+      forcePush: (_) => pushUpload.future,
+      applyVault: (vault) async {
+        applyCount++;
+        current = vault;
+      },
+      retryDelays: const [],
+    );
+
+    final inFlight = controller.synchronizeNow();
+    await Future<void>.delayed(Duration.zero);
+    final pushFuture = controller.forcePushNow();
+
+    activeSync.complete(CloudSyncResult(
+      vault: current,
+      message: 'ok',
+      versions: versions,
+    ));
+    await inFlight;
+    await Future<void>.delayed(Duration.zero);
+
+    final applyBeforePush = applyCount;
+    // Edit occurs while force push network request is in flight.
+    current = _vaultWithSnippet('during-push-edit');
+    changes.add(current);
+
+    pushUpload.complete(CloudSyncResult(
+      vault: _vaultWithSnippet('before-push'),
+      message: '强制推送完成',
+      versions: const CloudSyncVersions(
+        localVersion: 8,
+        cloudVersion: 8,
+        baseVersion: 8,
+        hasLocalChanges: false,
+      ),
+      acknowledge: () async => acknowledged = true,
+    ));
+
+    final result = await pushFuture;
+    expect(applyCount, applyBeforePush);
+    expect(acknowledged, isTrue);
+    expect(current.snippets.single.label, 'during-push-edit');
+    expect(result.versions.hasLocalChanges, isTrue);
+    expect(result.versions.localVersion, 9);
+    expect(result.message, '强制推送完成；推送期间的本地修改已保留，待下次同步');
+
+    controller.dispose();
+    await changes.close();
+  });
 }
 
 VaultData _vaultWithSnippet(String name) => VaultData.empty().copyWith(
