@@ -1453,6 +1453,161 @@ void main() {
       expect(result.versions.cloudVersion, 1);
     });
   });
+
+  group('local pendingSyncReplica fast encryption', () {
+    test('v2 pendingSyncReplica uses RAW-KEY (no PBKDF2) and recovers cleanly',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.githubGist,
+        endpoint: '',
+        username: 'octocat',
+        secret: 'token',
+        resourceId: 'gist-raw',
+      ));
+      await repository.saveMasterPassword('sync-password');
+      var file = await NetcattyCrypto.encrypt(
+        vault: _desktopV2Vault(),
+        password: 'sync-password',
+        deviceId: 'pc',
+        deviceName: 'PC',
+        appVersion: 'test',
+      );
+      await _seedCheckpoint(repository, file, 'github:gist-raw');
+      var writes = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'PATCH') {
+          writes++;
+          final json = jsonDecode(request.body) as Map;
+          file = SyncedVaultFile.fromJson(
+              jsonDecode(json['files']['netcatty-vault.json']['content'])
+                  as Map<String, dynamic>);
+          throw http.ClientException('response lost');
+        }
+        return http.Response(
+          jsonEncode({
+            'files': {
+              'netcatty-vault.json': {
+                'content': jsonEncode(file.toJson()),
+                'truncated': false,
+              }
+            }
+          }),
+          200,
+          headers: {'etag': '"rev-$writes"'},
+        );
+      });
+      final local = _desktopV2Vault().copyWith(customGroups: ['FastReplica']);
+      final service = CloudSyncService(
+        repository,
+        client: client,
+        deviceId: 'phone',
+        appVersion: 'test',
+      );
+      await expectLater(
+        service.synchronize(local),
+        throwsA(isA<http.ClientException>()),
+      );
+      final pending = await repository.loadPendingSyncReplica();
+      expect(pending, isNotNull);
+      final meta = (pending!['file'] as Map)['meta'] as Map;
+      expect(meta['kdf'], 'RAW-KEY');
+
+      final recovered = await service.synchronize(local);
+      expect(writes, 1);
+      expect(recovered.vault.customGroups, ['FastReplica']);
+      await recovered.acknowledge!();
+      expect(await repository.loadPendingSyncReplica(), isNull);
+    });
+
+    test('legacy PBKDF2 pendingSyncReplica remains readable on upgrade',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = await VaultRepository.open();
+      await repository.saveSyncConnection(const SyncConnection(
+        type: SyncProviderType.githubGist,
+        endpoint: '',
+        username: 'octocat',
+        secret: 'token',
+        resourceId: 'gist-legacy',
+      ));
+      await repository.saveMasterPassword('sync-password');
+      final remoteVault = _desktopV2Vault();
+      var file = await NetcattyCrypto.encrypt(
+        vault: remoteVault,
+        password: 'sync-password',
+        deviceId: 'pc',
+        deviceName: 'PC',
+        appVersion: 'test',
+      );
+      await _seedCheckpoint(repository, file, 'github:gist-legacy');
+      final replica = applyConvergentLocalChanges(
+        replica: remoteVault,
+        baseline: remoteVault,
+        local: remoteVault.copyWith(customGroups: ['LegacyPending']),
+        deviceId: 'phone',
+      );
+      final legacyBundle = await NetcattyCrypto.encrypt(
+        vault: VaultData.empty().copyWith(extras: {
+          'replica': replica.toJson(),
+          'baseline': remoteVault.toJson(),
+        }),
+        password: 'sync-password',
+        deviceId: 'phone',
+        deviceName: 'Phone',
+        appVersion: 'test',
+      );
+      await repository.savePendingSyncReplica({
+        'target': 'github:gist-legacy',
+        'file': legacyBundle.toJson(),
+      });
+      final client = MockClient((request) async {
+        if (request.method == 'PATCH') {
+          final json = jsonDecode(request.body) as Map;
+          file = SyncedVaultFile.fromJson(
+              jsonDecode(json['files']['netcatty-vault.json']['content'])
+                  as Map<String, dynamic>);
+          return http.Response(
+            jsonEncode({
+              'files': {
+                'netcatty-vault.json': {
+                  'content': jsonEncode(file.toJson()),
+                  'truncated': false,
+                }
+              }
+            }),
+            200,
+            headers: {'etag': '"rev-2"'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'files': {
+              'netcatty-vault.json': {
+                'content': jsonEncode(file.toJson()),
+                'truncated': false,
+              }
+            }
+          }),
+          200,
+          headers: {'etag': '"rev-1"'},
+        );
+      });
+      final service = CloudSyncService(
+        repository,
+        client: client,
+        deviceId: 'phone',
+        appVersion: 'test',
+      );
+      final result = await service.synchronize(
+        remoteVault.copyWith(customGroups: ['LegacyPending']),
+      );
+      expect(result.vault.customGroups, ['LegacyPending']);
+      await result.acknowledge!();
+      expect(await repository.loadPendingSyncReplica(), isNull);
+    });
+  });
 }
 
 Future<void> _seedCheckpoint(

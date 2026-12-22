@@ -37,6 +37,13 @@ ServerProcess _byPid(ProcessSnapshot snapshot, int pid) =>
 
 class _FakeService extends ServerProcessService {
   final sent = <String>[];
+  int polls = 0;
+
+  @override
+  Future<ProcessSnapshot> poll(ActiveTerminalSession session) async {
+    polls++;
+    return parse(_first);
+  }
 
   @override
   Future<void> signal(
@@ -256,5 +263,34 @@ F 3 2 I 0 0 -20 kworker/u2:0 (events)
     expect(titleLeft, greaterThanOrEqualTo(backRect.right - 1.0));
     expect(titleLeft, lessThan(120.0));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ProcessMonitor.setPaused stops and resumes polling',
+      (tester) async {
+    final session = ActiveTerminalSession(
+      id: 'proc-pause',
+      host: HostProfile({'id': 'proc-pause', 'label': 'PauseTest'}),
+      terminal: Terminal(),
+      verifyHostKey: (_, __, ___) async => true,
+      keyboardInteractive: null,
+    );
+    final service = _FakeService();
+    final monitor = ProcessMonitor(session, service: service);
+    void listener() {}
+    monitor.addListener(listener);
+    await tester.pump();
+    expect(service.polls, 1);
+
+    monitor.setPaused(true);
+    await tester.pump(ProcessMonitor.interval * 3);
+    expect(service.polls, 1);
+
+    monitor.setPaused(false);
+    await tester.pump();
+    expect(service.polls, 2);
+
+    monitor.removeListener(listener);
+    monitor.dispose();
+    await session.close();
   });
 }

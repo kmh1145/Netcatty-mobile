@@ -135,4 +135,43 @@ void main() {
     expect(find.byKey(const ValueKey('network-copy-address')), findsOneWidget);
     expect(find.textContaining('5.6.7.8:60000'), findsOneWidget);
   });
+
+  testWidgets('NetworkMonitor.setPaused stops and resumes polling',
+      (tester) async {
+    final session = ActiveTerminalSession(
+      id: 'net-pause',
+      host: HostProfile({'id': 'net-pause', 'label': 'NetPause'}),
+      terminal: Terminal(),
+      verifyHostKey: (_, __, ___) async => true,
+      keyboardInteractive: null,
+    );
+    final service = _FakeNetworkService();
+    final monitor = NetworkMonitor(session, service: service);
+    void listener() {}
+    monitor.addListener(listener);
+    await tester.pump();
+    expect(service.polls, 1);
+
+    monitor.setPaused(true);
+    await tester.pump(NetworkMonitor.interval * 3);
+    expect(service.polls, 1);
+
+    monitor.setPaused(false);
+    await tester.pump();
+    expect(service.polls, 2);
+
+    monitor.removeListener(listener);
+    monitor.dispose();
+    await session.close();
+  });
+}
+
+class _FakeNetworkService extends ServerNetworkService {
+  int polls = 0;
+
+  @override
+  Future<NetworkSnapshot> poll(ActiveTerminalSession session) async {
+    polls++;
+    return parse(_sample);
+  }
 }

@@ -1,4 +1,10 @@
 const englishTranslations = <String, String>{
+  '本地同步恢复副本已损坏': 'Local sync recovery bundle is corrupted',
+  '无法读取保险库': 'Unable to read vault',
+  '本地保险库数据可能已损坏，已暂停写入以防覆盖原有数据。':
+      'Local vault data may be corrupted; writes are paused to avoid overwriting existing data.',
+  '重试读取': 'Retry loading',
+  '从备份恢复': 'Restore from backup',
   '私钥为桌面端加密占位符，移动端无法解密；请在桌面端重新同步或在移动端重新导入':
       'Private key is a desktop encrypted placeholder and cannot be decrypted on mobile; resync from desktop or re-import the key on mobile',
   '找不到关联的 SSH 私钥，请在主机设置中重新选择或导入私钥':

@@ -61,20 +61,11 @@ Future<bool> verifyHostKeyWithVault({
       ) ??
       false;
   if (!accepted) return false;
-  final record = {
-    'hostname': host.hostname,
-    'port': host.port,
-    'keyType': algorithm,
-    'fingerprint': fingerprint,
-    'acceptedAt': DateTime.now().millisecondsSinceEpoch,
-  };
-  if (index < 0) {
-    entries.add(record);
-  } else {
-    entries[index] = record;
-  }
-  await ref.read(vaultControllerProvider.notifier).replace(
-        vault.copyWith(extras: {...vault.extras, 'knownHosts': entries}),
+  await ref.read(vaultControllerProvider.notifier).recordKnownHost(
+        hostname: host.hostname,
+        port: host.port,
+        algorithm: algorithm,
+        fingerprint: fingerprint,
       );
   return true;
 }

@@ -20,15 +20,29 @@ class ProcessMonitor extends ChangeNotifier {
   Object? error;
   bool polling = false;
   bool _stopped = false;
+  bool _paused = false;
   Timer? _timer;
 
   static const interval = Duration(seconds: 3);
+
+  void setPaused(bool paused) {
+    if (_paused == paused || _stopped) return;
+    _paused = paused;
+    if (paused) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    if (hasListeners && !polling) {
+      unawaited(refresh());
+    }
+  }
 
   @override
   void addListener(VoidCallback listener) {
     final wasWatched = hasListeners;
     super.addListener(listener);
-    if (!wasWatched && !_stopped) {
+    if (!wasWatched && !_stopped && !_paused) {
       _timer?.cancel();
       _timer = null;
       unawaited(refresh());
@@ -45,7 +59,7 @@ class ProcessMonitor extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    if (_stopped || polling) return;
+    if (_stopped || _paused || polling) return;
     if (!session.connected) {
       stop();
       return;
@@ -63,8 +77,9 @@ class ProcessMonitor extends ChangeNotifier {
       if (!_stopped) {
         notifyListeners();
         _timer?.cancel();
-        _timer =
-            hasListeners ? Timer(interval, () => unawaited(refresh())) : null;
+        _timer = hasListeners && !_paused
+            ? Timer(interval, () => unawaited(refresh()))
+            : null;
       }
     }
   }

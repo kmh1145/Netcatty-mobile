@@ -84,6 +84,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       );
       expect(cmd, contains('mktemp'));
       expect(cmd, contains('crontab -'));
+      expect(cmd, contains(r'{ s=$?; rm -f "$bak" "$new"; exit $s; }'));
 
       const rawSystem = '''
 __NETCATTY_CRON_FILE__:/etc/crontab

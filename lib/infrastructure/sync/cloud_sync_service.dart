@@ -335,10 +335,14 @@ class CloudSyncService {
     VaultData? pendingBaseline;
     final pending = await repository.loadPendingSyncReplica();
     if (pending != null && pending['target'] == _syncTarget(setup.connection)) {
-      final bundle = await NetcattyCrypto.decrypt(
-          SyncedVaultFile.fromJson(
-              Map<String, dynamic>.from(pending['file'] as Map)),
-          setup.password);
+      final recoveryFile = SyncedVaultFile.fromJson(
+          Map<String, dynamic>.from(pending['file'] as Map));
+      final bundle = recoveryFile.meta['kdf'] == 'RAW-KEY'
+          ? await NetcattyCrypto.decryptWithRawKey(
+              recoveryFile,
+              await repository.readOrCreateLocalReplicaKey(),
+            )
+          : await NetcattyCrypto.decrypt(recoveryFile, setup.password);
       candidate = VaultData.fromJson(
           Map<String, dynamic>.from(bundle.extras['replica'] as Map));
       pendingBaseline = VaultData.fromJson(
@@ -429,12 +433,20 @@ class CloudSyncService {
           if (isV2) {
             // Persist before sending: interrupted uploads retain their original
             // dots and local baseline instead of inventing fresh writes on retry.
-            final recovery = await _encrypt(
-                VaultData.empty().copyWith(extras: {
-                  'replica': outgoing.toJson(),
-                  'baseline': local.toJson(),
-                }),
-                setup.password);
+            // Use a device-local random AES-256 key to skip a redundant 600k
+            // PBKDF2 derivation on every sync write.
+            final appVersion = _injectedAppVersion ??
+                (await PackageInfo.fromPlatform()).version;
+            final recovery = await NetcattyCrypto.encryptWithRawKey(
+              vault: VaultData.empty().copyWith(extras: {
+                'replica': outgoing.toJson(),
+                'baseline': local.toJson(),
+              }),
+              key: await repository.readOrCreateLocalReplicaKey(),
+              deviceId: deviceId,
+              deviceName: 'Netcatty Mobile',
+              appVersion: appVersion,
+            );
             await repository.savePendingSyncReplica({
               'target': _syncTarget(setup.connection),
               'file': recovery.toJson(),
@@ -582,8 +594,9 @@ class CloudSyncService {
         S3SyncClient(client: _client).getVault(connection),
       );
       if (response == null) return null;
-      final bytes = utf8.encode(response.body);
-      if (bytes.length > maxResponseBytes) {
+      final byteLength =
+          response.byteLength ?? utf8.encode(response.body).length;
+      if (byteLength > maxResponseBytes) {
         throw StateError(
           '云端保险库超过 ${maxResponseBytes ~/ (1024 * 1024)} MB 限制',
         );

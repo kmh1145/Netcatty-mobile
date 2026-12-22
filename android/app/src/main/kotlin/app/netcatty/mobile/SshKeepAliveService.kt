@@ -122,10 +122,15 @@ class SshKeepAliveService : Service() {
                 }
         }
         if (wifiLock?.isHeld != true) {
-            @Suppress("DEPRECATION")
+            val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
             wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
                 .createWifiLock(
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    wifiMode,
                     "$packageName:ssh-wifi",
                 ).apply {
                     setReferenceCounted(false)

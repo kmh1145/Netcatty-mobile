@@ -45,6 +45,7 @@ class SessionState {
     this.pendingConnections = const [],
     this.activePendingId,
     this.error,
+    this.backgroundKeepAliveExhausted = false,
   });
 
   static const _notProvided = Object();
@@ -54,6 +55,7 @@ class SessionState {
   final List<PendingTerminalConnection> pendingConnections;
   final String? activePendingId;
   final Object? error;
+  final bool backgroundKeepAliveExhausted;
 
   ActiveTerminalSession? get active => sessions.isEmpty
       ? null
@@ -74,6 +76,7 @@ class SessionState {
     List<PendingTerminalConnection>? pendingConnections,
     Object? activePendingId = _notProvided,
     Object? error = _notProvided,
+    bool? backgroundKeepAliveExhausted,
   }) =>
       SessionState(
         sessions: sessions ?? this.sessions,
@@ -83,6 +86,8 @@ class SessionState {
             ? this.activePendingId
             : activePendingId as String?,
         error: identical(error, _notProvided) ? this.error : error,
+        backgroundKeepAliveExhausted:
+            backgroundKeepAliveExhausted ?? this.backgroundKeepAliveExhausted,
       );
 }
 
@@ -121,6 +126,7 @@ class SessionController extends StateNotifier<SessionState> {
   String? lastCommandFor(String sessionId) => _lastCommands[sessionId];
 
   static const _backgroundMaintenanceInterval = Duration(seconds: 8);
+  static const _maxBackgroundReconnectAttempts = 20;
   static const _backgroundReconnectDelays = <Duration>[
     Duration(seconds: 1),
     Duration(seconds: 2),
@@ -186,8 +192,10 @@ class SessionController extends StateNotifier<SessionState> {
             .toList(growable: false),
         activePendingId: wasSelected ? null : state.activePendingId,
         error: null,
+        backgroundKeepAliveExhausted: false,
       );
       _watchSession(session);
+      _syncMonitorStates();
       _ensureBackgroundMaintenance();
       if (connectionHost.data['_ephemeralTerminal'] == true) {
         session.systemInfo = connectionHost.systemInfo;
@@ -308,8 +316,12 @@ class SessionController extends StateNotifier<SessionState> {
             error: null,
           );
           _watchSession(replacement);
+          _syncMonitorStates();
           _backgroundReconnectAttempt = 0;
           _nextBackgroundReconnect = null;
+          if (state.backgroundKeepAliveExhausted) {
+            state = state.copyWith(backgroundKeepAliveExhausted: false);
+          }
           unawaited(_detectSystem(replacement, old.host));
         } catch (error) {
           old.terminal.write('\r\n\x1b[31m恢复连接失败：$error\x1b[0m\r\n');
@@ -349,12 +361,21 @@ class SessionController extends StateNotifier<SessionState> {
     };
   }
 
+  void _syncMonitorStates() {
+    final activeId = state.active?.id;
+    for (final session in state.sessions) {
+      final pauseStats = _backgrounded ||
+          (session.id != activeId && !(session.monitor?.isWatched ?? false));
+      session.monitor?.setPaused(pauseStats);
+      session.processMonitor?.setPaused(_backgrounded);
+      session.networkMonitor?.setPaused(_backgrounded);
+    }
+  }
+
   void setBackgrounded(bool backgrounded) {
     if (_backgrounded == backgrounded) return;
     _backgrounded = backgrounded;
-    for (final session in state.sessions) {
-      session.monitor?.setPaused(backgrounded);
-    }
+    _syncMonitorStates();
     if (backgrounded) {
       _ensureBackgroundMaintenance();
       unawaited(_maintainBackgroundConnections());
@@ -364,6 +385,9 @@ class SessionController extends StateNotifier<SessionState> {
     _backgroundMaintenanceTimer = null;
     _backgroundReconnectAttempt = 0;
     _nextBackgroundReconnect = null;
+    if (state.backgroundKeepAliveExhausted) {
+      state = state.copyWith(backgroundKeepAliveExhausted: false);
+    }
     unawaited(reconnectDisconnected());
   }
 
@@ -409,9 +433,23 @@ class SessionController extends StateNotifier<SessionState> {
         )];
         _backgroundReconnectAttempt++;
         _nextBackgroundReconnect = DateTime.now().add(delay);
+        final allDisconnected = !state.sessions.any(
+          (session) => session.connected && !session.closedByUser,
+        );
+        if (allDisconnected &&
+            _backgroundReconnectAttempt >= _maxBackgroundReconnectAttempts) {
+          _backgroundMaintenanceTimer?.cancel();
+          _backgroundMaintenanceTimer = null;
+          if (mounted) {
+            state = state.copyWith(backgroundKeepAliveExhausted: true);
+          }
+        }
       } else {
         _backgroundReconnectAttempt = 0;
         _nextBackgroundReconnect = null;
+        if (mounted && state.backgroundKeepAliveExhausted) {
+          state = state.copyWith(backgroundKeepAliveExhausted: false);
+        }
       }
     } finally {
       _backgroundMaintenanceRunning = false;
@@ -420,6 +458,8 @@ class SessionController extends StateNotifier<SessionState> {
 
   void _markDisconnected(ActiveTerminalSession session) {
     session.monitor?.stop();
+    session.processMonitor?.stop();
+    session.networkMonitor?.stop();
     if (session.closedByUser || !session.connected) return;
     session.connected = false;
     session.terminal.write(
@@ -463,6 +503,7 @@ class SessionController extends StateNotifier<SessionState> {
     if (index < 0 || index >= state.tabCount) return;
     if (index < state.sessions.length) {
       state = state.copyWith(activeIndex: index, activePendingId: null);
+      _syncMonitorStates();
       return;
     }
     final pending = state.pendingConnections[index - state.sessions.length];
@@ -540,6 +581,11 @@ class SessionController extends StateNotifier<SessionState> {
     if (sessions.isEmpty) {
       _backgroundMaintenanceTimer?.cancel();
       _backgroundMaintenanceTimer = null;
+      if (state.backgroundKeepAliveExhausted) {
+        state = state.copyWith(backgroundKeepAliveExhausted: false);
+      }
+    } else {
+      _syncMonitorStates();
     }
   }
 
@@ -565,6 +611,8 @@ class SessionController extends StateNotifier<SessionState> {
   void dispose() {
     for (final session in state.sessions) {
       session.monitor?.stop();
+      session.processMonitor?.stop();
+      session.networkMonitor?.stop();
     }
     _backgroundMaintenanceTimer?.cancel();
     super.dispose();

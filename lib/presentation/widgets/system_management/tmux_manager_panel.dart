@@ -28,41 +28,90 @@ class TmuxManagerPanel extends StatefulWidget {
   State<TmuxManagerPanel> createState() => _TmuxManagerPanelState();
 }
 
-class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
+class _TmuxManagerPanelState extends State<TmuxManagerPanel>
+    with WidgetsBindingObserver {
   final _search = TextEditingController();
   Timer? _timer;
   String _version = '';
   List<TmuxSessionInfo> _sessions = const [];
   bool _loading = true;
   bool _refreshing = false;
+  bool _paused = false;
+  bool _tmuxMissing = false;
   Object? _error;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _search.addListener(_rebuild);
     _refresh();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+    _startTimer();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _stopTimer();
     _search
       ..removeListener(_rebuild)
       ..dispose();
     super.dispose();
   }
 
+  void _startTimer() {
+    if (_paused || _tmuxMissing || _timer != null) return;
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _paused = false;
+      if (!_tmuxMissing) {
+        _startTimer();
+        unawaited(_refresh());
+      }
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _paused = true;
+      _stopTimer();
+    }
+  }
+
   void _rebuild() {
     if (mounted) setState(() {});
   }
 
-  Future<void> _refresh() async {
-    if (_refreshing || !widget.session.connected) return;
+  bool _looksLikeTmuxMissing(Object error) {
+    if (error is RemoteCommandException && error.exitCode == 127) return true;
+    final text = error.toString().toLowerCase();
+    return text.contains('tmux') &&
+        (text.contains('not found') ||
+            text.contains('command not found') ||
+            text.contains('未安装') ||
+            text.contains('no such file'));
+  }
+
+  Future<void> _refresh({bool manual = false}) async {
+    if (manual) {
+      _tmuxMissing = false;
+      _startTimer();
+    }
+    if (_refreshing || _paused || _tmuxMissing || !widget.session.connected) {
+      return;
+    }
     _refreshing = true;
     try {
-      final version = await widget.service.tmuxVersion(widget.session);
+      final version = _version.isEmpty
+          ? await widget.service.tmuxVersion(widget.session)
+          : _version;
       final sessions = await widget.service.listTmuxSessions(widget.session);
       if (!mounted) return;
       setState(() {
@@ -72,6 +121,10 @@ class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
         _error = null;
       });
     } catch (error) {
+      if (_looksLikeTmuxMissing(error)) {
+        _tmuxMissing = true;
+        _stopTimer();
+      }
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -260,7 +313,7 @@ class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
               LText('${_sessions.length} 个 session'),
               IconButton(
                 tooltip: localized('刷新'),
-                onPressed: _loading ? null : _refresh,
+                onPressed: _loading ? null : () => _refresh(manual: true),
                 icon: const Icon(Icons.refresh),
               ),
             ],
@@ -271,7 +324,9 @@ class _TmuxManagerPanelState extends State<TmuxManagerPanel> {
           MaterialBanner(
             content: LText('tmux 读取失败：$_error'),
             actions: [
-              TextButton(onPressed: _refresh, child: const LText('重试')),
+              TextButton(
+                  onPressed: () => _refresh(manual: true),
+                  child: const LText('重试')),
             ],
           ),
         Expanded(

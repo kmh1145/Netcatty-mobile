@@ -334,4 +334,97 @@ void main() {
         isTrue);
     controller.dispose();
   });
+
+  testWidgets(
+      'CodeTextController caches spans across repeated builds and invalidates on change',
+      (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (c) {
+      context = c;
+      return const SizedBox();
+    })));
+    final controller =
+        CodeTextController(text: 'const a = "hello";\n', filename: 'a.js');
+    final first =
+        controller.buildTextSpan(context: context, withComposing: false);
+    // Caret/selection change with identical text reuses exact cached children.
+    controller.selection = const TextSelection.collapsed(offset: 3);
+    final second =
+        controller.buildTextSpan(context: context, withComposing: false);
+    expect(identical(first.children, second.children), isTrue);
+
+    controller.dark = false;
+    final light =
+        controller.buildTextSpan(context: context, withComposing: false);
+    expect(identical(first.children, light.children), isFalse);
+
+    controller.text = 'const b = "world";\n';
+    final edited =
+        controller.buildTextSpan(context: context, withComposing: false);
+    expect(identical(light.children, edited.children), isFalse);
+    expect(edited.toPlainText(), 'const b = "world";\n');
+    controller.dispose();
+  });
+
+  testWidgets('RenderEditorLineNumbers viewport-culls large files and scrolls',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = await VaultRepository.open();
+    await tester.binding.setSurfaceSize(const Size(390, 500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final content =
+        List.generate(300, (i) => 'line ${i + 1} value = ${i * 2}').join('\n');
+    await tester.pumpWidget(ProviderScope(
+      overrides: [vaultRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp(
+        home: SftpEditor(
+          name: 'big.txt',
+          content: content,
+          onSave: (_) async {},
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final gutter = tester.renderObject<RenderEditorLineNumbers>(
+      find.byType(EditorLineNumbers),
+    );
+    expect(gutter.lineOffsets.length, lessThan(120));
+    expect(gutter.lineOffsets.containsKey(1), isTrue);
+    expect(gutter.lineOffsets.containsKey(300), isFalse);
+
+    final scrollable = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('editor-zoom-area')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    expect(gutter.lineOffsets.length, lessThan(120));
+    expect(gutter.lineOffsets.containsKey(300), isTrue);
+    expect(gutter.lineOffsets.containsKey(1), isFalse);
+  });
+
+  test('editorLongestLineWidth matches exact width on >100-line mixed text',
+      () {
+    const style = TextStyle(fontFamily: 'monospace', fontSize: 14, height: 1.5);
+    final lines = List.generate(
+      120,
+      (i) => i == 77 ? '中文测试 wide line ' * 5 : 'short line $i',
+    );
+    final text = lines.join('\n');
+    final optimized = editorLongestLineWidth(text, style, TextScaler.noScaling);
+    final exactPainter = TextPainter(
+      text: TextSpan(text: lines[77], style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+      maxLines: 1,
+    )..layout();
+    expect(optimized, closeTo(exactPainter.width, 0.01));
+    exactPainter.dispose();
+  });
 }

@@ -95,11 +95,12 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
         // Android 12+ can reject a service first started after the app is hidden.
         // A disconnected tab also keeps it alive so recovery retains CPU time.
         (value) =>
-            value.sessions.isNotEmpty ||
-            value.pendingConnections.any(
-              (connection) =>
-                  connection.phase == PendingConnectionPhase.connecting,
-            ),
+            !value.backgroundKeepAliveExhausted &&
+            (value.sessions.isNotEmpty ||
+                value.pendingConnections.any(
+                  (connection) =>
+                      connection.phase == PendingConnectionPhase.connecting,
+                )),
       ),
       (previous, next) => ConnectionPlatformService.setActive(next),
     );

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
@@ -241,6 +242,11 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
       return;
     }
 
+    if (widget.tailRunner == null && widget.service.isLocal) {
+      await _startServiceLocalTail(generation);
+      return;
+    }
+
     LogTailStreamRunner? runner = widget.tailRunner;
     if (runner == null) {
       final service = widget.service;
@@ -374,6 +380,85 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
               await raf.close();
             }
           } catch (_) {/* Best effort local tail poll. */}
+        });
+      }
+    } catch (error) {
+      if (!mounted || generation != _streamGeneration) return;
+      setState(() {
+        _loading = false;
+        _error = error;
+      });
+    }
+  }
+
+  Future<void> _startServiceLocalTail(int generation) async {
+    try {
+      final length =
+          await widget.service.fileSize(widget.entry.path) ?? widget.entry.size;
+      const maxInitialReadBytes = 256 * 1024;
+      final start =
+          length > maxInitialReadBytes ? length - maxInitialReadBytes : 0;
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in widget.service.readStream(
+        widget.entry.path,
+        startOffset: start,
+      )) {
+        if (!mounted || generation != _streamGeneration) return;
+        builder.add(chunk);
+      }
+      final bytes = builder.takeBytes();
+      _localOffset = start + bytes.length;
+      final decoded = utf8.decode(bytes, allowMalformed: true);
+      var lines = const LineSplitter().convert(decoded);
+      if (start > 0 && lines.isNotEmpty) {
+        // Drop potentially cut first partial line when seeking from middle.
+        lines = lines.sublist(1);
+      }
+      if (lines.length > _tailLines) {
+        lines = lines.sublist(lines.length - _tailLines);
+      }
+      if (!mounted || generation != _streamGeneration) return;
+      setState(() {
+        _lines
+          ..clear()
+          ..addAll(lines);
+        _invalidateFilterCache();
+        _loading = false;
+      });
+      if (_autoScroll) _scrollToBottom();
+      if (_follow) {
+        var polling = false;
+        _localPollTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+          if (polling || !mounted || generation != _streamGeneration) return;
+          polling = true;
+          try {
+            final newLength = await widget.service.fileSize(widget.entry.path);
+            if (!mounted || generation != _streamGeneration) return;
+            if (newLength == null) return;
+            if (newLength < _localOffset) {
+              // File rotated or truncated.
+              _localOffset = 0;
+            }
+            if (newLength > _localOffset) {
+              final deltaBuilder = BytesBuilder(copy: false);
+              await for (final chunk in widget.service.readStream(
+                widget.entry.path,
+                startOffset: _localOffset,
+              )) {
+                if (!mounted || generation != _streamGeneration) return;
+                deltaBuilder.add(chunk);
+              }
+              final delta = deltaBuilder.takeBytes();
+              _localOffset += delta.length;
+              if (delta.isNotEmpty) {
+                _appendTextChunk(utf8.decode(delta, allowMalformed: true));
+              }
+            }
+          } catch (_) {
+            /* Best effort local tail poll. */
+          } finally {
+            polling = false;
+          }
         });
       }
     } catch (error) {

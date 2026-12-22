@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:netcatty_mobile/application/settings_controller.dart';
 import 'package:netcatty_mobile/application/vault_controller.dart';
 import 'package:netcatty_mobile/domain/models/host.dart';
 import 'package:netcatty_mobile/infrastructure/storage/vault_repository.dart';
+import 'package:netcatty_mobile/presentation/screens/vault_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -315,5 +319,248 @@ void main() {
     expect(stored.data['distro'], 'debian');
     expect(stored.data['updatedAt'], 1);
     expect(localChanges, 0);
+  });
+
+  test('concurrent upsertHost and upsertSnippet preserve both edits', () async {
+    const secureStorageChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (_) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, null);
+    });
+    SharedPreferences.setMockInitialValues({
+      'netcatty_mobile_vault_v1': jsonEncode({
+        'hosts': [
+          {
+            'id': 'host-1',
+            'label': 'Before',
+            'hostname': '192.0.2.10',
+            'username': 'root',
+          },
+        ],
+        'keys': const [],
+        'snippets': const [],
+        'customGroups': const [],
+      }),
+    });
+    final repository = await VaultRepository.open();
+    final controller = VaultController(repository);
+    await controller.load();
+
+    final host = controller.state.data!.hosts.single;
+    await Future.wait([
+      controller.upsertHost(host.copyWith(label: 'After')),
+      controller.upsertSnippet(CommandSnippet({
+        'id': 'snippet-1',
+        'label': 'Status',
+        'command': 'uptime',
+      })),
+    ]);
+
+    final data = controller.state.data!;
+    expect(data.hosts.single.label, 'After');
+    expect(data.snippets.single.id, 'snippet-1');
+  });
+
+  test(
+      'recordKnownHost preserves concurrent host edit and emits no localChanges',
+      () async {
+    const secureStorageChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (_) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, null);
+    });
+    SharedPreferences.setMockInitialValues({
+      'netcatty_mobile_vault_v1': jsonEncode({
+        'hosts': [
+          {
+            'id': 'host-1',
+            'label': 'Original',
+            'hostname': '192.0.2.10',
+            'username': 'root',
+          },
+        ],
+        'keys': const [],
+        'snippets': const [],
+        'customGroups': const [],
+      }),
+    });
+    final repository = await VaultRepository.open();
+    final controller = VaultController(repository);
+    await controller.load();
+
+    var localChanges = 0;
+    final sub = repository.localChanges.listen((_) => localChanges++);
+    addTearDown(sub.cancel);
+
+    final host = controller.state.data!.hosts.single;
+    await controller.upsertHost(host.copyWith(label: 'Edited During Dialog'));
+    await Future<void>.delayed(Duration.zero);
+    final beforeKnownHost = localChanges;
+
+    await controller.recordKnownHost(
+      hostname: '192.0.2.10',
+      port: 22,
+      algorithm: 'ssh-ed25519',
+      fingerprint: 'SHA256:abc',
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.state.data!.hosts.single.label, 'Edited During Dialog');
+    final known = controller.state.data!.extras['knownHosts'] as List;
+    expect(known, hasLength(1));
+    expect((known.single as Map)['fingerprint'], 'SHA256:abc');
+    expect(localChanges, beforeKnownHost);
+  });
+
+  test(
+      'saveVault writes new secrets before committing JSON and deletes orphan secrets only afterwards',
+      () async {
+    const secureStorageChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final events = <String>[];
+    SharedPreferences.setMockInitialValues({
+      'netcatty_mobile_vault_v1': jsonEncode({
+        'hosts': [
+          {
+            'id': 'host-1',
+            'label': 'Old',
+            'hostname': '192.0.2.1',
+            'username': 'root',
+          },
+        ],
+        'keys': const [],
+        'snippets': const [],
+        'customGroups': const [],
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (call) async {
+      final key = (call.arguments as Map?)?['key']?.toString() ?? '';
+      if (call.method == 'readAll') {
+        return <String, String>{'host.host-1.password': 'old-pass'};
+      }
+      if (call.method == 'write') {
+        events.add('write:$key');
+      } else if (call.method == 'delete') {
+        final storedNow = prefs.getString('netcatty_mobile_vault_v1') ?? '';
+        final hasNew = storedNow.contains('host-2');
+        events.add('delete:$key:jsonCommitted=$hasNew');
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, null);
+    });
+    final repository = await VaultRepository.open();
+    final loaded = await repository.loadVault();
+    final next = loaded.copyWith(
+      hosts: [
+        HostProfile({
+          'id': 'host-2',
+          'label': 'New',
+          'hostname': '192.0.2.2',
+          'username': 'root',
+          'password': 'new-pass',
+        }),
+      ],
+    );
+    await repository.saveVault(next);
+
+    final writeIdx = events.indexOf('write:host.host-2.password');
+    final deleteEntry =
+        events.firstWhere((e) => e.startsWith('delete:host.host-1.password'));
+    final deleteIdx = events.indexOf(deleteEntry);
+    expect(writeIdx, greaterThanOrEqualTo(0));
+    expect(deleteIdx, greaterThan(writeIdx));
+    expect(deleteEntry, endsWith('jsonCommitted=true'));
+    expect(repository.hasVaultBackup, isTrue);
+  });
+
+  testWidgets(
+      'corrupted vault blocks writes, shows error state in VaultScreen, and restores from backup',
+      (tester) async {
+    const secureStorageChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (_) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, null);
+    });
+    final backupJson = jsonEncode({
+      'hosts': [
+        {
+          'id': 'host-backup',
+          'label': 'Recovered server',
+          'hostname': '192.0.2.99',
+          'username': 'root',
+        },
+      ],
+      'keys': const [],
+      'snippets': const [],
+      'customGroups': const [],
+    });
+    SharedPreferences.setMockInitialValues({
+      'netcatty_mobile_vault_v1': '{broken-json',
+      'netcatty_mobile_vault_v1_bak': backupJson,
+    });
+    final repository = await VaultRepository.open();
+    final controller = VaultController(repository);
+    await controller.load();
+
+    expect(controller.state.error, isNotNull);
+    expect(controller.state.data, isNull);
+    await expectLater(
+      controller.upsertSnippet(CommandSnippet({
+        'id': 's1',
+        'label': 'Test',
+        'command': 'ls',
+      })),
+      throwsA(anything),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          vaultRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VaultScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('无法读取保险库'), findsOneWidget);
+    expect(find.byKey(const ValueKey('vault-restore-backup')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('vault-restore-backup')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('无法读取保险库'), findsNothing);
+    expect(find.text('Recovered server'), findsOneWidget);
+  });
+
+  test('concurrent SettingsController toggles retain both changes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = await VaultRepository.open();
+    final controller = SettingsController(repository);
+
+    await Future.wait([
+      controller.updateHostTapConnects(false),
+      controller.updateTerminalTapToKeyboard(false),
+    ]);
+
+    expect(controller.state.hostTapConnects, isFalse);
+    expect(controller.state.terminalTapToKeyboard, isFalse);
+    final reloaded = await repository.loadSettings();
+    expect(reloaded.hostTapConnects, isFalse);
+    expect(reloaded.terminalTapToKeyboard, isFalse);
   });
 }

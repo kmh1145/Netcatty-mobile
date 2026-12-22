@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +13,7 @@ import '../../domain/models/vault.dart';
 import 'background_image_service.dart';
 import '../ai/ai_workspace.dart';
 import '../ssh/host_auth_resolver.dart';
+import '../sync/netcatty_crypto.dart';
 
 final vaultRepositoryProvider = Provider<VaultRepository>(
   (ref) => throw StateError('VaultRepository has not been initialized'),
@@ -34,13 +36,16 @@ class VaultRepository {
   );
 
   static const _vaultKey = 'netcatty_mobile_vault_v1';
+  static const _vaultBackupKey = 'netcatty_mobile_vault_v1_bak';
   static const _settingsKey = 'netcatty_mobile_settings_v1';
   static const _syncKey = 'netcatty_mobile_sync_v1';
   static const _syncVersionKey = 'netcatty_mobile_sync_version_v1';
   static const _syncReplicaKey = 'netcatty_mobile_pending_sync_v2';
   static const _masterPasswordKey = 'netcatty.mobile.sync.masterPassword';
+  static const _localReplicaKey = 'netcatty.mobile.sync.localReplicaKey';
   static const _aiApiKey = 'netcatty.mobile.ai.apiKey';
   static const _deviceIdKey = 'netcatty_mobile_device_id_v1';
+  Uint8List? _cachedLocalReplicaKey;
 
   final SharedPreferences _preferences;
   SharedPreferences get preferences => _preferences;
@@ -146,9 +151,13 @@ class VaultRepository {
     // has nothing to hydrate and skips the keychain entirely.
     if (!hasSecrets) _persistedSecrets = <String, String>{};
     final all = hasSecrets ? await _readAllVaultSecrets() : null;
-    Future<String?> read(String key) {
-      if (all != null) return Future.value(all[key]);
-      return _secureStorage.read(key: key);
+    Future<String?> read(String key) async {
+      if (all != null) return all[key];
+      try {
+        return await _secureStorage.read(key: key);
+      } on Object {
+        return null;
+      }
     }
 
     await Future.wait([
@@ -284,14 +293,86 @@ class VaultRepository {
     vault.extras['groupConfigs'] = hydrated;
   }
 
+  bool get hasVaultBackup =>
+      _preferences.getString(_vaultBackupKey)?.isNotEmpty == true;
+
+  Future<VaultData> restoreVaultFromBackup() async {
+    final backupRaw = _preferences.getString(_vaultBackupKey);
+    if (backupRaw == null || backupRaw.isEmpty) {
+      throw StateError('No vault backup available');
+    }
+    // Validate JSON structure before overwriting the active vault key.
+    VaultData.fromJson(jsonDecode(backupRaw) as Map<String, dynamic>);
+    await _preferences.setString(_vaultKey, backupRaw);
+    _cachedVault = null;
+    _vaultSecretsLoaded = false;
+    return loadVault();
+  }
+
   Future<void> saveVault(VaultData vault, {bool remote = false}) async {
     final activeLoad = _vaultLoad;
     if (activeLoad != null) await activeLoad;
     final previousRaw = _preferences.getString(_vaultKey);
+    VaultData? previous;
     if (previousRaw != null) {
-      final previous = VaultData.fromJson(
-        jsonDecode(previousRaw) as Map<String, dynamic>,
+      try {
+        previous = VaultData.fromJson(
+          jsonDecode(previousRaw) as Map<String, dynamic>,
+        );
+      } on Object {
+        previous = null;
+      }
+    }
+    // 1. Write all current/new secrets first so a failure never leaves the
+    //    active vault referencing deleted keychain entries.
+    for (final host in vault.hosts) {
+      await _writeSecret('host.${host.id}.password', host.password);
+      await _writeSecret(
+        'host.${host.id}.telnetPassword',
+        host.data['telnetPassword']?.toString(),
       );
+      final proxy = host.proxyConfig;
+      await _writeSecret('host.${host.id}.proxyPassword', proxy?.password);
+    }
+    for (final key in vault.keys) {
+      await _writeSecret('key.${key.id}.private', key.privateKey);
+      await _writeSecret('key.${key.id}.passphrase', key.passphrase);
+    }
+    for (final profile in vault.proxyProfiles) {
+      final config = profile.config;
+      await _writeSecret('proxy.${profile.id}.password', config?.password);
+    }
+    for (final identity in vaultIdentitiesOf(vault)) {
+      final id = identity['id']?.toString() ?? '';
+      if (id.isNotEmpty) {
+        await _writeSecret(
+          'identity.$id.password',
+          identity['password']?.toString(),
+        );
+      }
+    }
+    for (final config in vaultGroupConfigsOf(vault)) {
+      final path = config['path']?.toString() ?? '';
+      if (path.isNotEmpty) {
+        final prefix = _groupSecretPrefix(path);
+        await _writeSecret(
+          '$prefix.password',
+          config['password']?.toString(),
+        );
+        await _writeSecret(
+          '$prefix.telnetPassword',
+          config['telnetPassword']?.toString(),
+        );
+      }
+    }
+    // 2. Back up the previous valid JSON, then commit the new vault JSON.
+    if (previousRaw != null && previous != null) {
+      await _preferences.setString(_vaultBackupKey, previousRaw);
+    }
+    final sanitized = _withoutSecrets(vault);
+    await _preferences.setString(_vaultKey, jsonEncode(sanitized.toJson()));
+    // 3. Delete orphan secrets only after the new vault JSON is persisted.
+    if (previous != null) {
       final hostIds = vault.hosts.map((value) => value.id).toSet();
       final keyIds = vault.keys.map((value) => value.id).toSet();
       final proxyIds = vault.proxyProfiles.map((value) => value.id).toSet();
@@ -336,48 +417,6 @@ class VaultRepository {
         }
       }
     }
-    for (final host in vault.hosts) {
-      await _writeSecret('host.${host.id}.password', host.password);
-      await _writeSecret(
-        'host.${host.id}.telnetPassword',
-        host.data['telnetPassword']?.toString(),
-      );
-      final proxy = host.proxyConfig;
-      await _writeSecret('host.${host.id}.proxyPassword', proxy?.password);
-    }
-    for (final key in vault.keys) {
-      await _writeSecret('key.${key.id}.private', key.privateKey);
-      await _writeSecret('key.${key.id}.passphrase', key.passphrase);
-    }
-    for (final profile in vault.proxyProfiles) {
-      final config = profile.config;
-      await _writeSecret('proxy.${profile.id}.password', config?.password);
-    }
-    for (final identity in vaultIdentitiesOf(vault)) {
-      final id = identity['id']?.toString() ?? '';
-      if (id.isNotEmpty) {
-        await _writeSecret(
-          'identity.$id.password',
-          identity['password']?.toString(),
-        );
-      }
-    }
-    for (final config in vaultGroupConfigsOf(vault)) {
-      final path = config['path']?.toString() ?? '';
-      if (path.isNotEmpty) {
-        final prefix = _groupSecretPrefix(path);
-        await _writeSecret(
-          '$prefix.password',
-          config['password']?.toString(),
-        );
-        await _writeSecret(
-          '$prefix.telnetPassword',
-          config['telnetPassword']?.toString(),
-        );
-      }
-    }
-    final sanitized = _withoutSecrets(vault);
-    await _preferences.setString(_vaultKey, jsonEncode(sanitized.toJson()));
     _cachedVault = vault;
     _vaultSecretsLoaded = true;
     _changes.add(VaultChange(
@@ -389,13 +428,20 @@ class VaultRepository {
   /// Persists fields that never contain credentials without touching the
   /// platform keychain. This is intentionally limited to controller paths that
   /// only change snippets or other known non-secret metadata.
-  Future<void> saveVaultMetadata(VaultData vault) async {
+  Future<void> saveVaultMetadata(VaultData vault, {bool remote = false}) async {
     final previousCache = _cachedVault;
     _cachedVault = vault;
     try {
+      final previousRaw = _preferences.getString(_vaultKey);
+      if (previousRaw != null && previousRaw.isNotEmpty) {
+        await _preferences.setString(_vaultBackupKey, previousRaw);
+      }
       final sanitized = _withoutSecrets(vault);
       await _preferences.setString(_vaultKey, jsonEncode(sanitized.toJson()));
-      _changes.add(VaultChange(vault, VaultChangeOrigin.local));
+      _changes.add(VaultChange(
+        vault,
+        remote ? VaultChangeOrigin.remote : VaultChangeOrigin.local,
+      ));
     } on Object {
       if (identical(_cachedVault, vault)) _cachedVault = previousCache;
       rethrow;
@@ -572,6 +618,34 @@ class VaultRepository {
 
   Future<void> clearPendingSyncReplica() =>
       _preferences.remove(_syncReplicaKey);
+
+  Future<Uint8List> readOrCreateLocalReplicaKey() async {
+    final cached = _cachedLocalReplicaKey;
+    if (cached != null) return cached;
+    try {
+      final stored = await _secureStorage.read(key: _localReplicaKey);
+      if (stored != null && stored.isNotEmpty) {
+        final decoded = base64Decode(stored);
+        if (decoded.length == 32) {
+          _cachedLocalReplicaKey = decoded;
+          return decoded;
+        }
+      }
+    } on Object {
+      // Regenerate below if unreadable.
+    }
+    final created = NetcattyCrypto.generateRawKey();
+    try {
+      await _secureStorage.write(
+        key: _localReplicaKey,
+        value: base64Encode(created),
+      );
+    } on Object {
+      // Keep usable in memory if platform secure storage is unavailable.
+    }
+    _cachedLocalReplicaKey = created;
+    return created;
+  }
 
   Future<String?> readMasterPassword() =>
       _secureStorage.read(key: _masterPasswordKey);

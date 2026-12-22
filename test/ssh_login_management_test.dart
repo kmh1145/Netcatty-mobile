@@ -116,6 +116,8 @@ Match User anon
       );
       expect(cmd, contains('00-netcatty-mobile.conf'));
       expect(cmd, contains('sshd -t'));
+      expect(cmd, contains(r'cp -p /etc/ssh/sshd_config "$bak_m"'));
+      expect(cmd, isNot(contains('chmod 644 /etc/ssh/sshd_config ')));
       expect(cmd, contains(r'cp "$bak_m" /etc/ssh/sshd_config'));
     });
 
