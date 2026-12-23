@@ -163,6 +163,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
         .toSet();
     final viewMode = settings.serverViewMode;
     final vault = state.data;
+    final controller = ref.read(vaultControllerProvider.notifier);
+    final vaultLoadError = state.error != null && vault == null;
     final groups = vault?.customGroups ?? const <String>[];
     final selectedGroup = groups.contains(_group) ? _group : null;
     if (_group != null && selectedGroup == null) {
@@ -297,7 +299,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                 GlassIconButton(
                   key: const ValueKey('vault-add-host'),
                   tooltip: localized('添加主机'),
-                  onPressed: () => _editHost(),
+                  onPressed: vaultLoadError ? null : () => _editHost(),
                   icon: const Icon(Icons.add),
                 ),
               ],
@@ -362,81 +364,108 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
           Expanded(
             child: state.loading && vault == null
                 ? const Center(child: CircularProgressIndicator())
-                : hosts.isEmpty
+                : vaultLoadError
                     ? EmptyState(
-                        icon: Icons.dns_outlined,
-                        title: '还没有服务器',
-                        subtitle: '添加 SSH 或 Telnet 连接，云同步后也会出现在这里。',
-                        action: ApplePress(
-                          child: FilledButton.icon(
-                            onPressed: () => _editHost(),
-                            icon: const Icon(Icons.add),
-                            label: const LText('添加主机'),
-                          ),
+                        icon: Icons.error_outline,
+                        title: '无法读取保险库',
+                        subtitle: '本地保险库数据可能已损坏，已暂停写入以防覆盖原有数据。',
+                        action: Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              key: const ValueKey('vault-retry-load'),
+                              onPressed: () => controller.load(),
+                              icon: const Icon(Icons.refresh),
+                              label: const LText('重试读取'),
+                            ),
+                            if (controller.hasBackup)
+                              OutlinedButton.icon(
+                                key: const ValueKey('vault-restore-backup'),
+                                onPressed: () => controller.restoreFromBackup(),
+                                icon: const Icon(Icons.restore),
+                                label: const LText('从备份恢复'),
+                              ),
+                          ],
                         ),
                       )
-                    : RefreshIndicator(
-                        onRefresh: () async {
-                          await ref
-                              .read(vaultControllerProvider.notifier)
-                              .load();
-                          if (settings.hostProbeEnabled) {
-                            _scheduleProbe(force: true);
-                          }
-                        },
-                        child: switch (viewMode) {
-                          'grid' => GridView.builder(
-                              padding:
-                                  EdgeInsets.fromLTRB(12, 8, 12, listBottom),
-                              gridDelegate:
-                                  SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 230,
-                                mainAxisExtent: _HostCard.extent(
-                                  context,
-                                  withGroup: hosts.any(
-                                    (host) => host.group?.isNotEmpty == true,
+                    : hosts.isEmpty
+                        ? EmptyState(
+                            icon: Icons.dns_outlined,
+                            title: '还没有服务器',
+                            subtitle: '添加 SSH 或 Telnet 连接，云同步后也会出现在这里。',
+                            action: ApplePress(
+                              child: FilledButton.icon(
+                                onPressed: () => _editHost(),
+                                icon: const Icon(Icons.add),
+                                label: const LText('添加主机'),
+                              ),
+                            ),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: () async {
+                              await ref
+                                  .read(vaultControllerProvider.notifier)
+                                  .load();
+                              if (settings.hostProbeEnabled) {
+                                _scheduleProbe(force: true);
+                              }
+                            },
+                            child: switch (viewMode) {
+                              'grid' => GridView.builder(
+                                  padding: EdgeInsets.fromLTRB(
+                                      12, 8, 12, listBottom),
+                                  gridDelegate:
+                                      SliverGridDelegateWithMaxCrossAxisExtent(
+                                    maxCrossAxisExtent: 230,
+                                    mainAxisExtent: _HostCard.extent(
+                                      context,
+                                      withGroup: hosts.any(
+                                        (host) =>
+                                            host.group?.isNotEmpty == true,
+                                      ),
+                                    ),
+                                    crossAxisSpacing: 8,
+                                    mainAxisSpacing: 8,
+                                  ),
+                                  itemCount: hosts.length,
+                                  itemBuilder: (_, index) => _HostCard(
+                                    host: hosts[index],
+                                    connected: connectedHostIds
+                                        .contains(hosts[index].id),
+                                    onTap: () => _onHostTap(hosts[index]),
+                                    onLongPress: (item) =>
+                                        _onHostLongPress(hosts[index], item),
+                                    onEdit: () => _editHost(hosts[index]),
                                   ),
                                 ),
-                                crossAxisSpacing: 8,
-                                mainAxisSpacing: 8,
-                              ),
-                              itemCount: hosts.length,
-                              itemBuilder: (_, index) => _HostCard(
-                                host: hosts[index],
-                                connected:
-                                    connectedHostIds.contains(hosts[index].id),
-                                onTap: () => _onHostTap(hosts[index]),
-                                onLongPress: (item) =>
-                                    _onHostLongPress(hosts[index], item),
-                                onEdit: () => _editHost(hosts[index]),
-                              ),
-                            ),
-                          'tree' => _HostTree(
-                              hosts: hosts,
-                              bottomPadding: listBottom,
-                              connectedHostIds: connectedHostIds,
-                              onTap: _onHostTap,
-                              onLongPress: _onHostLongPress,
-                              onEdit: _editHost,
-                            ),
-                          _ => ListView.separated(
-                              padding:
-                                  EdgeInsets.fromLTRB(12, 8, 12, listBottom),
-                              itemCount: hosts.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 6),
-                              itemBuilder: (_, index) => _HostTile(
-                                host: hosts[index],
-                                connected:
-                                    connectedHostIds.contains(hosts[index].id),
-                                onTap: () => _onHostTap(hosts[index]),
-                                onLongPress: (item) =>
-                                    _onHostLongPress(hosts[index], item),
-                                onEdit: () => _editHost(hosts[index]),
-                              ),
-                            ),
-                        },
-                      ),
+                              'tree' => _HostTree(
+                                  hosts: hosts,
+                                  bottomPadding: listBottom,
+                                  connectedHostIds: connectedHostIds,
+                                  onTap: _onHostTap,
+                                  onLongPress: _onHostLongPress,
+                                  onEdit: _editHost,
+                                ),
+                              _ => ListView.separated(
+                                  padding: EdgeInsets.fromLTRB(
+                                      12, 8, 12, listBottom),
+                                  itemCount: hosts.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 6),
+                                  itemBuilder: (_, index) => _HostTile(
+                                    host: hosts[index],
+                                    connected: connectedHostIds
+                                        .contains(hosts[index].id),
+                                    onTap: () => _onHostTap(hosts[index]),
+                                    onLongPress: (item) =>
+                                        _onHostLongPress(hosts[index], item),
+                                    onEdit: () => _editHost(hosts[index]),
+                                  ),
+                                ),
+                            },
+                          ),
           ),
         ],
       ),
@@ -865,23 +894,9 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
     if (_passphrasesToSave.isEmpty) return;
     final pending = Map<String, String>.of(_passphrasesToSave);
     _passphrasesToSave.clear();
-    final controller = ref.read(vaultControllerProvider.notifier);
-    final vault = await controller.ready();
-    await controller.replace(
-      vault.copyWith(
-        keys: [
-          for (final key in vault.keys)
-            if (pending.containsKey(key.id))
-              SshKeyProfile({
-                ...key.data,
-                'passphrase': pending[key.id],
-                'savePassphrase': true,
-              })
-            else
-              key,
-        ],
-      ),
-    );
+    await ref
+        .read(vaultControllerProvider.notifier)
+        .saveKeyPassphrases(pending);
   }
 
   Future<void> _editHost([HostProfile? host]) async {

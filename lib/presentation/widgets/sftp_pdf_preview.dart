@@ -97,6 +97,7 @@ class _SftpPdfPreviewState extends State<SftpPdfPreview> {
       TransferCancellationToken();
 
   File? _file;
+  bool _isTemporaryFile = false;
   String? _docId;
   int _pageCount = 0;
   int _currentPage = 0;
@@ -121,7 +122,7 @@ class _SftpPdfPreviewState extends State<SftpPdfPreview> {
       widget.client.closeDocument(docId);
     }
     final cached = _file;
-    if (cached != null && !widget.service.isLocal) {
+    if (cached != null && _isTemporaryFile) {
       try {
         if (cached.existsSync()) cached.deleteSync();
       } catch (_) {/* Best effort cleanup. */}
@@ -137,7 +138,7 @@ class _SftpPdfPreviewState extends State<SftpPdfPreview> {
       _loadedBytes = 0;
     });
     try {
-      final file = await materializePreviewFile(
+      final materialized = await materializePreviewFileWithOwnership(
         widget.service,
         widget.entry,
         maxBytes: maxPdfPreviewBytes,
@@ -146,10 +147,18 @@ class _SftpPdfPreviewState extends State<SftpPdfPreview> {
           if (mounted) setState(() => _loadedBytes = bytes);
         },
       );
-      if (!mounted) return;
-      _file = file;
+      if (!mounted) {
+        if (materialized.isTemporary) {
+          try {
+            if (materialized.file.existsSync()) materialized.file.deleteSync();
+          } catch (_) {/* Best effort cleanup. */}
+        }
+        return;
+      }
+      _file = materialized.file;
+      _isTemporaryFile = materialized.isTemporary;
       try {
-        final opened = await widget.client.openDocument(file.path);
+        final opened = await widget.client.openDocument(materialized.file.path);
         if (!mounted) {
           await widget.client.closeDocument(opened.docId);
           return;

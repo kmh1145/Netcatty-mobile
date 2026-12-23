@@ -94,6 +94,28 @@ void main() {
     expect(mergeConvergentPayloads(joined, joined).toJson(), joined.toJson());
   });
 
+  test('v2 nested settings mutations do not cross-contaminate via shallow copy',
+      () {
+    final base = _desktopV2Vault();
+    final sourceMap = <String, dynamic>{
+      'ai': {
+        'tags': ['a', 'b'],
+      },
+    };
+    final updated = applyConvergentLocalChanges(
+      replica: base,
+      baseline: base,
+      local: base.copyWith(extras: {'settings': sourceMap}),
+      deviceId: 'phone',
+      timestamp: 200,
+    );
+    ((sourceMap['ai'] as Map)['tags'] as List).add('mutated');
+    expect(
+      ((updated.extras['settings'] as Map)['ai'] as Map)['tags'],
+      ['a', 'b'],
+    );
+  });
+
   test('v2 unchanged old snapshot never revives a remotely deleted host', () {
     final base = _desktopV2Vault();
     final deleted = updateConvergentSyncPayload(

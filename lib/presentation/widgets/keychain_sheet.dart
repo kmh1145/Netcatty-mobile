@@ -142,9 +142,7 @@ class KeychainSheet extends ConsumerWidget {
       builder: (_) => const _GenerateSshKeyDialog(),
     );
     if (created == null) return;
-    final controller = ref.read(vaultControllerProvider.notifier);
-    final vault = await controller.ready();
-    await controller.replace(vault.copyWith(keys: [...vault.keys, created]));
+    await ref.read(vaultControllerProvider.notifier).upsertKey(created);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: LText('已生成密钥「${created.label}」')),
@@ -189,13 +187,7 @@ class KeychainSheet extends ConsumerWidget {
         ) ??
         false;
     if (!confirmed) return;
-    final controller = ref.read(vaultControllerProvider.notifier);
-    final current = await controller.ready();
-    await controller.replace(
-      current.copyWith(
-        keys: current.keys.where((value) => value.id != key.id).toList(),
-      ),
-    );
+    await ref.read(vaultControllerProvider.notifier).deleteKey(key.id);
   }
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
@@ -271,9 +263,7 @@ class KeychainSheet extends ConsumerWidget {
     label.dispose();
     passphrase.dispose();
     if (key != null) {
-      final controller = ref.read(vaultControllerProvider.notifier);
-      final vault = await controller.ready();
-      await controller.replace(vault.copyWith(keys: [...vault.keys, key]));
+      await ref.read(vaultControllerProvider.notifier).upsertKey(key);
     }
   }
 }

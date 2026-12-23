@@ -1370,8 +1370,8 @@ class SystemManagementService {
     final process = await client.execute(command);
     if (stdinText != null) {
       process.stdin.add(Uint8List.fromList(utf8.encode(stdinText)));
-      await process.stdin.close();
     }
+    await process.stdin.close();
     try {
       final values = await Future.wait<String>([
         utf8.decoder.bind(process.stdout).join(),
@@ -1640,7 +1640,7 @@ class SystemManagementService {
   }
 
   Future<String> _readRawUserCrontab(ActiveTerminalSession session) async {
-    final result = await _executeCronCommand(
+    final result = await _executeSession(
       session,
       'crontab -l 2>&1 || true',
     );
@@ -1710,7 +1710,7 @@ class SystemManagementService {
     String content,
   ) async {
     final cmd = buildAtomicCrontabInstallCommand(content);
-    await _executeCronCommand(session, cmd);
+    await _executeSession(session, cmd);
   }
 
   static bool _looksLikeEmptyCrontab(String output) {
@@ -1896,7 +1896,7 @@ class SystemManagementService {
         '(base64 -d 2>/dev/null || base64 -D) > "\$new" && '
         'crontab - < "\$new" && '
         'rm -f "\$bak" "\$new" || '
-        '{ s=\$?; rm -f "\$new"; exit \$s; }';
+        '{ s=\$?; rm -f "\$bak" "\$new"; exit \$s; }';
   }
 
   // ---------------------------------------------------------------------------
@@ -3099,9 +3099,8 @@ class SystemManagementService {
 
     return 'bak_m=\$(mktemp /tmp/netcatty-sshd-bak.XXXXXX) && '
         'bak_d=\$(mktemp /tmp/netcatty-sshdd-bak.XXXXXX) && '
-        'cp /etc/ssh/sshd_config "\$bak_m" && '
+        'cp -p /etc/ssh/sshd_config "\$bak_m" && '
         'printf %s ${shellQuote(mainB64)} | (base64 -d 2>/dev/null || base64 -D) > /etc/ssh/sshd_config && '
-        'chmod 644 /etc/ssh/sshd_config && '
         '$dropInApply'
         '(sshd -t 2>&1 || /usr/sbin/sshd -t 2>&1) && '
         '(systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null || '
@@ -3154,9 +3153,12 @@ class SystemManagementService {
           ),
         _ServicePrivilege.sudoPassword => _executeSession(
             session,
-            wrapInSh
-                ? "sudo -S -p '' sh -c ${shellQuote(command)}"
-                : "sudo -S -p '' $command",
+            () {
+              final sudoFlag = extra.isNotEmpty ? "-k -S -p ''" : "-S -p ''";
+              return wrapInSh
+                  ? 'sudo $sudoFlag sh -c ${shellQuote(command)}'
+                  : 'sudo $sudoFlag $command';
+            }(),
             stdinText: '${sudoPasswords[session.id] ?? ''}\n$extra',
           ),
       };

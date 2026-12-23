@@ -71,6 +71,91 @@ class NetcattyCrypto {
     );
   }
 
+  static Uint8List generateRawKey() => _randomBytes(32);
+
+  /// Encrypts [vault] directly with a 256-bit device-local key (no PBKDF2).
+  /// Intended for local crash-recovery bundles that never leave the device.
+  static Future<SyncedVaultFile> encryptWithRawKey({
+    required VaultData vault,
+    required Uint8List key,
+    required String deviceId,
+    required String deviceName,
+    required String appVersion,
+    int previousVersion = 0,
+  }) async {
+    if (key.length != 32) {
+      throw const FormatException('Raw encryption key must be 32 bytes');
+    }
+    final iv = _randomBytes(ivLength);
+    final convergent = vault.extras['convergentSync'];
+    final isConvergentV2 = convergent is Map &&
+        convergent['schemaVersion'] == 2 &&
+        convergent['encoding'] == 'materialized-winner-v1';
+    final payload = await Isolate.run(() async {
+      final cleartext = utf8.encode(jsonEncode(vault.toJson(
+        legacySyncSnapshot: !isConvergentV2,
+      )));
+      final box = await AesGcm.with256bits().encrypt(
+        cleartext,
+        secretKey: SecretKey(key),
+        nonce: iv,
+      );
+      return base64Encode([...box.cipherText, ...box.mac.bytes]);
+    });
+    return SyncedVaultFile(
+      meta: {
+        'version': previousVersion + 1,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        'deviceId': deviceId,
+        'deviceName': deviceName,
+        'appVersion': appVersion,
+        'iv': base64Encode(iv),
+        'algorithm': 'AES-256-GCM',
+        'kdf': 'RAW-KEY',
+        if (isConvergentV2) 'syncSchemaVersion': 2,
+      },
+      payload: payload,
+    );
+  }
+
+  /// Decrypts a local bundle encrypted with [encryptWithRawKey].
+  static Future<VaultData> decryptWithRawKey(
+    SyncedVaultFile file,
+    Uint8List key,
+  ) async {
+    if (file.meta['algorithm'] != 'AES-256-GCM' ||
+        file.meta['kdf'] != 'RAW-KEY') {
+      throw const FormatException('Unsupported Netcatty raw encryption format');
+    }
+    if (key.length != 32) {
+      throw const FormatException('Raw decryption key must be 32 bytes');
+    }
+    final iv = base64Decode(file.meta['iv'] as String);
+    final payload = file.payload;
+    return Isolate.run(() async {
+      final body = base64Decode(payload);
+      if (body.length <= tagLength) {
+        throw const FormatException('Encrypted payload is truncated');
+      }
+      final box = SecretBox(
+        body.sublist(0, body.length - tagLength),
+        nonce: iv,
+        mac: Mac(body.sublist(body.length - tagLength)),
+      );
+      try {
+        final cleartext = await AesGcm.with256bits().decrypt(
+          box,
+          secretKey: SecretKey(key),
+        );
+        return VaultData.fromJson(
+          jsonDecode(utf8.decode(cleartext)) as Map<String, dynamic>,
+        );
+      } on SecretBoxAuthenticationError {
+        throw const FormatException('本地同步恢复副本已损坏');
+      }
+    });
+  }
+
   static Future<SyncedVaultFile> encrypt({
     required VaultData vault,
     required String password,

@@ -113,6 +113,9 @@ void main() {
         'last reboot | head',
         'sudo fdisk -l /dev/sda',
         'free -m &>/dev/null',
+        "yq '.a' f.yml",
+        "sed -n '1,20p' /etc/hosts",
+        "sed 's/^[[:space:]]*//'",
       ]) {
         expect(classifyCommand(command), CommandRisk.readOnly, reason: command);
       }
@@ -133,6 +136,12 @@ void main() {
         'some-unknown-tool --flag',
         r'echo $(touch /tmp/x)',
         "awk '{system(\"id\")}' /etc/passwd",
+        'env -S "touch /tmp/x"',
+        "yq -i '.a = 1' f.yml",
+        "sed 's/.*/id/e'",
+        "sed 's#a#b#w /tmp/x'",
+        'curl --output=/tmp/x https://example.com',
+        'openssl x509 -in a.pem -keyout /tmp/k',
       ]) {
         expect(classifyCommand(command), CommandRisk.change, reason: command);
       }
@@ -158,6 +167,14 @@ void main() {
         'echo x > /etc/passwd',
         'fdisk /dev/sdb',
         'passwd root',
+        'env -S "rm -rf /tmp/x"',
+        '/bin/rm -rf /data',
+        'doas rm -rf /data',
+        'timeout 10 rm -rf /data',
+        'xargs rm -rf',
+        'find /data -delete',
+        'docker-compose down -v',
+        'busybox rm -rf /tmp/a',
       ]) {
         expect(classifyCommand(command), CommandRisk.dangerous,
             reason: command);

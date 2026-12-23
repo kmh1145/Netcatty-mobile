@@ -108,6 +108,22 @@ void main() {
     expect(parser.parse('').networkRxBytesTotal, isNull);
   });
 
+  test(
+      'stats command normalizes /proc/net/dev columns and filters virtual nics',
+      () {
+    expect(serverMonitorStatsCommand, contains('/proc/net/snmp'));
+    expect(serverMonitorStatsCommand, contains(r'gsub(/:/, \" \")'));
+    expect(serverMonitorStatsCommand, contains(r'rx+=\$2; tx+=\$10'));
+    expect(serverMonitorStatsCommand, contains('lo|veth|docker'));
+    // Body inside `sh -c '...'` must contain no stray single quotes.
+    final start =
+        serverMonitorStatsCommand.indexOf("sh -c '") + "sh -c '".length;
+    final end = serverMonitorStatsCommand.lastIndexOf("'");
+    expect(end, greaterThan(start));
+    expect(
+        serverMonitorStatsCommand.substring(start, end), isNot(contains("'")));
+  });
+
   testWidgets(
       'sampler starts immediately, avoids overlapping requests and stops',
       (tester) async {

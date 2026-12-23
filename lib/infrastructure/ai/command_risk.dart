@@ -11,8 +11,9 @@ CommandRisk classifyCommand(String command) {
   if (_dangerous.any((pattern) => pattern.hasMatch(text))) {
     return CommandRisk.dangerous;
   }
-  if (_redirectsToFile(text)) return CommandRisk.change;
   final segments = _segments(text);
+  if (segments.any(_dangerousSegment)) return CommandRisk.dangerous;
+  if (_redirectsToFile(text)) return CommandRisk.change;
   if (segments.isEmpty) return CommandRisk.change;
   for (final words in segments) {
     if (!_readOnlySegment(words)) return CommandRisk.change;
@@ -166,6 +167,227 @@ List<List<String>> _segments(String text) {
 
 final _assignment = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*=');
 
+bool _envUsesSplitString(List<String> args) {
+  for (final arg in args) {
+    if (arg == '--') break;
+    if (!arg.startsWith('-')) break;
+    if (arg == '-S' ||
+        arg.startsWith('--split-string') ||
+        (!arg.startsWith('--') && RegExp(r'^-[a-zA-Z]*S').hasMatch(arg))) {
+      return true;
+    }
+    if (arg == '-u' || arg == '-C') continue;
+  }
+  return false;
+}
+
+String? _extractEnvSplitString(List<String> args) {
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--') break;
+    if (!arg.startsWith('-')) break;
+    if (arg == '-S') {
+      return i + 1 < args.length ? args[i + 1] : null;
+    }
+    if (arg.startsWith('--split-string=')) {
+      return arg.substring('--split-string='.length);
+    }
+    if (arg == '--split-string') {
+      return i + 1 < args.length ? args[i + 1] : null;
+    }
+    if (!arg.startsWith('--') && RegExp(r'^-[a-zA-Z]*S').hasMatch(arg)) {
+      final idx = arg.indexOf('S');
+      if (idx + 1 < arg.length) return arg.substring(idx + 1);
+      return i + 1 < args.length ? args[i + 1] : null;
+    }
+    if (arg == '-u' || arg == '-C') i++;
+  }
+  return null;
+}
+
+bool _dangerousSegment(List<String> input) {
+  var words = input.where((word) => word.isNotEmpty).toList();
+  while (words.isNotEmpty) {
+    final first = words.first;
+    final base = first.split('/').last;
+    if (_assignment.hasMatch(first)) {
+      words = words.sublist(1);
+    } else if (base == 'sudo' || base == 'doas') {
+      words = _skipOptions(words.sublist(1),
+          withValue: const {'-u', '-g', '-h', '-p', '-C', '-D', '-U'});
+    } else if (base == 'env') {
+      final rest = words.sublist(1);
+      final splitCmd = _extractEnvSplitString(rest);
+      if (splitCmd != null && splitCmd.trim().isNotEmpty) {
+        final splitSegments = _segments(splitCmd);
+        if (_dangerous.any((p) => p.hasMatch(splitCmd)) ||
+            splitSegments.any(_dangerousSegment)) {
+          return true;
+        }
+      }
+      words = _skipOptions(rest, withValue: const {'-u', '-C', '-S'});
+    } else if (base == 'timeout') {
+      words = _skipOptions(words.sublist(1),
+          withValue: const {'-s', '-k', '--signal', '--kill-after'});
+      if (words.isNotEmpty) words = words.sublist(1);
+    } else if (base == 'nice' || base == 'ionice' || base == 'stdbuf') {
+      words = _skipOptions(words.sublist(1),
+          withValue: const {'-n', '-c', '-p', '-o', '-e', '-i'});
+    } else if (base == 'time' ||
+        base == 'nohup' ||
+        base == 'busybox' ||
+        base == 'command' && words.length > 1 && !words[1].startsWith('-')) {
+      words = words.sublist(1);
+    } else {
+      break;
+    }
+  }
+  if (words.isEmpty) return false;
+  final name = words.first.split('/').last;
+  final args = words.sublist(1);
+
+  if (name == 'xargs') {
+    return _dangerousSegment(_skipOptions(args,
+        withValue: const {'-n', '-I', '-P', '-d', '-L', '-s', '-a', '-E'}));
+  }
+  if (name == 'rm' || name == 'shred' || name == 'unlink') return true;
+  if (name == 'find' && args.contains('-delete')) return true;
+  if (name == 'docker-compose') {
+    return _composeDownWithVolumes(args);
+  }
+  if (name == 'docker' || name == 'podman') {
+    final pos = args.where((a) => !a.startsWith('-')).toList();
+    if (pos.isEmpty) return false;
+    final sub = pos.first;
+    final sub2 = pos.length > 1 ? pos[1] : null;
+    if (sub == 'compose') return _composeDownWithVolumes(args.sublist(1));
+    if (sub == 'system' && sub2 == 'prune') return true;
+    if (sub == 'volume' && (sub2 == 'rm' || sub2 == 'prune')) return true;
+    if (sub == 'image' && sub2 == 'prune') return true;
+    if (sub == 'container' && sub2 == 'prune') return true;
+    if (sub == 'rm' || sub == 'rmi') {
+      final hasForce = args.any((a) =>
+          a == '-f' ||
+          a == '--force' ||
+          (!a.startsWith('--') && RegExp(r'^-[a-zA-Z]*f').hasMatch(a)));
+      if (hasForce) return true;
+    }
+  }
+  return false;
+}
+
+bool _composeDownWithVolumes(List<String> args) {
+  final downIndex = args.indexOf('down');
+  if (downIndex < 0) return false;
+  final downArgs = args.sublist(downIndex + 1);
+  return downArgs.any((a) =>
+      a == '-v' ||
+      a == '--volumes' ||
+      (!a.startsWith('--') && RegExp(r'^-[a-zA-Z]*v').hasMatch(a)));
+}
+
+bool _sedWritesOrExecutes(List<String> args) {
+  final scripts = <String>[];
+  var hasExplicitScript = false;
+  var endOfOptions = false;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (!endOfOptions && arg == '--') {
+      endOfOptions = true;
+      continue;
+    }
+    if (!endOfOptions && arg.startsWith('-')) {
+      if (arg == '-e' || arg == '--expression') {
+        hasExplicitScript = true;
+        if (i + 1 < args.length) scripts.add(args[++i]);
+        continue;
+      }
+      if (arg.startsWith('--expression=')) {
+        hasExplicitScript = true;
+        scripts.add(arg.substring('--expression='.length));
+        continue;
+      }
+      if (!arg.startsWith('--') && RegExp(r'^-[a-zA-Z]*e').hasMatch(arg)) {
+        hasExplicitScript = true;
+        final idx = arg.indexOf('e');
+        if (idx + 1 < arg.length) {
+          scripts.add(arg.substring(idx + 1));
+        } else if (i + 1 < args.length) {
+          scripts.add(args[++i]);
+        }
+        continue;
+      }
+      if (arg == '-f' || arg == '--file') {
+        hasExplicitScript = true;
+        if (i + 1 < args.length) i++;
+        continue;
+      }
+      continue;
+    }
+    if (!hasExplicitScript) {
+      scripts.add(arg);
+      hasExplicitScript = true;
+    }
+  }
+  final standaloneWE = RegExp(r'(^|;)\s*(\d+|\$)?\s*[we](\s|$)');
+  for (final script in scripts) {
+    if (standaloneWE.hasMatch(script)) return true;
+    if (_sedSubstitutionHasFlag(script, const {'w', 'e'})) return true;
+  }
+  return false;
+}
+
+bool _sedSubstitutionHasFlag(String script, Set<String> forbidden) {
+  var i = 0;
+  while (i < script.length) {
+    final ch = script[i];
+    if (ch == ' ' || ch == '\t' || ch == ';') {
+      i++;
+      continue;
+    }
+    if (ch == 's' && i + 1 < script.length) {
+      final prevIsStart = i == 0 ||
+          '; \t\n{}'.contains(script[i - 1]) ||
+          _isSedAddrChar(script[i - 1]);
+      if (prevIsStart) {
+        final delim = script[i + 1];
+        if (delim == ' ' || delim == '\t' || delim == '\n') {
+          i++;
+          continue;
+        }
+        var delimCount = 0;
+        var j = i + 2;
+        while (j < script.length && delimCount < 2) {
+          if (script[j] == r'\') {
+            j += 2;
+            continue;
+          }
+          if (script[j] == delim) delimCount++;
+          j++;
+        }
+        if (delimCount == 2) {
+          while (j < script.length && !';\n}'.contains(script[j])) {
+            final f = script[j];
+            if (f == ' ' || f == '\t') {
+              // e.g. `w /tmp/out` stops after `w`
+              break;
+            }
+            if (forbidden.contains(f)) return true;
+            j++;
+          }
+          i = j;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return false;
+}
+
+bool _isSedAddrChar(String c) =>
+    c == r'$' || (c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57);
+
 bool _readOnlySegment(List<String> input) {
   var words = input.where((word) => word.isNotEmpty).toList();
   // Leading variable assignments and harmless wrappers.
@@ -177,8 +399,9 @@ bool _readOnlySegment(List<String> input) {
       words = _skipOptions(words.sublist(1),
           withValue: const {'-u', '-g', '-h', '-p', '-C', '-D', '-U'});
     } else if (first == 'env') {
-      words =
-          _skipOptions(words.sublist(1), withValue: const {'-u', '-C', '-S'});
+      final rest = words.sublist(1);
+      if (_envUsesSplitString(rest)) return false;
+      words = _skipOptions(rest, withValue: const {'-u', '-C'});
     } else if (first == 'timeout') {
       words = _skipOptions(words.sublist(1),
           withValue: const {'-s', '-k', '--signal', '--kill-after'});
@@ -206,8 +429,13 @@ bool _readOnlySegment(List<String> input) {
             arg == '-i' ||
             arg.startsWith('-i') ||
             arg.startsWith('--in-place') ||
-            RegExp(r'^-[a-zA-Z]*i').hasMatch(arg)) &&
-        !has(RegExp(r'(^|;)\s*w\s|/w\s')),
+            (!arg.startsWith('--') && RegExp(r'^-[a-zA-Z]*i').hasMatch(arg))) &&
+        !_sedWritesOrExecutes(args),
+    'yq' => !args.any((arg) =>
+        arg == '-i' ||
+        arg == '--inplace' ||
+        arg.startsWith('--inplace=') ||
+        (!arg.startsWith('--') && RegExp(r'^-[a-zA-Z]*i').hasMatch(arg))),
     'awk' || 'gawk' || 'mawk' || 'nawk' => !has('system(') &&
         !has(RegExp(r'print[f]?\s*[^;]*>')) &&
         !hasAny(['-i', '--inplace']),
@@ -516,7 +744,11 @@ bool _readOnlySegment(List<String> input) {
           'asn1parse',
           'list'
         }.contains(sub) &&
-        !hasAny(['-out']),
+        !args.any((arg) =>
+            arg == '-out' ||
+            arg == '-keyout' ||
+            arg.startsWith('-out=') ||
+            arg.startsWith('-keyout=')),
     'curl' => !hasAny([
           '-o',
           '--output',
@@ -541,7 +773,14 @@ bool _readOnlySegment(List<String> input) {
         ]) &&
         !args.any((arg) =>
             arg.startsWith('--data') ||
-            RegExp(r'^-[a-zA-Z]*[oOdFT]').hasMatch(arg) &&
+            arg.startsWith('--output=') ||
+            arg.startsWith('--upload-file=') ||
+            arg.startsWith('--config=') ||
+            arg.startsWith('--cookie-jar=') ||
+            arg.startsWith('--dump-header=') ||
+            arg.startsWith('--form=') ||
+            arg.startsWith('--form-string=') ||
+            RegExp(r'^-[a-zA-Z]*[oOdFTcDK]').hasMatch(arg) &&
                 !arg.startsWith('--')) &&
         !_curlMethodWrites(args),
     // Only prints to stdout or checks the URL; anything else writes a file.
@@ -893,7 +1132,6 @@ const _alwaysReadOnly = {
   'ldd',
   'tree',
   'jq',
-  'yq',
   'zcat',
   'bzcat',
   'xzcat',

@@ -30,6 +30,8 @@ class SessionMonitor extends ChangeNotifier {
   /// cost battery and competed with the terminal on mobile links.
   static const idleInterval = Duration(seconds: 15);
 
+  bool get isWatched => hasListeners;
+
   void start() {
     if (_started || _stopped) return;
     _started = true;
@@ -309,6 +311,9 @@ fi
  '
 ''';
 
+@visibleForTesting
+const String serverMonitorStatsCommand = _statsCommand;
+
 const _statsCommand = r'''LC_ALL=C sh -c '
 platform=$(uname -s 2>/dev/null || echo Linux)
 echo "PLATFORM=$platform"
@@ -339,12 +344,14 @@ if [ -r /proc/cpuinfo ]; then
   echo "CPU_MODEL=$(grep -m1 -E "^(model name|Hardware|Processor)[[:space:]]*:" /proc/cpuinfo | cut -d: -f2- | sed "s/^[[:space:]]*//")"
   echo "CPU_MHZ=$(grep -m1 "^cpu MHz" /proc/cpuinfo | cut -d: -f2- | tr -d " ")"
 fi
-if command -v ss >/dev/null 2>&1; then
+if [ -r /proc/net/snmp ]; then
+  awk "/^Tcp:/{if(f){print \"CONNECTIONS=\" (\$10+0); exit} f=1}" /proc/net/snmp 2>/dev/null
+elif command -v ss >/dev/null 2>&1; then
   count=$(ss -Htn state established 2>/dev/null | wc -l); echo "CONNECTIONS=$count"
 elif [ -r /proc/net/tcp ]; then
   awk "FNR>1 && \$4==\"01\" {n++} END {print \"CONNECTIONS=\" n+0}" /proc/net/tcp /proc/net/tcp6 2>/dev/null
 fi
-if [ -r /proc/net/dev ]; then set -- $(awk -F"[: ]+" "NR>2 {rx+=\$3; tx+=\$11} END {printf \"%.0f %.0f\\n\",rx,tx}" /proc/net/dev); else set -- 0 0; fi; echo "NET=$1 $2"
+if [ -r /proc/net/dev ]; then set -- $(awk "NR>2 {sub(/^[ \t]+/, \"\"); gsub(/:/, \" \"); if (\$1 !~ /^(lo|veth|docker|br-|virbr|cni|flannel|cali)/) {rx+=\$2; tx+=\$10}} END {printf \"%.0f %.0f\\n\", rx+0, tx+0}" /proc/net/dev); else set -- 0 0; fi; echo "NET=$1 $2"
 if [ -r /proc/uptime ]; then echo "UPTIME=$(cut -d. -f1 /proc/uptime)"; else echo "UPTIME=0"; fi
 if [ -r /proc/loadavg ]; then set -- $(cat /proc/loadavg); echo "LOAD=$1 $2 $3"; else set -- $(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}"); echo "LOAD=${1:-0} ${2:-0} ${3:-0}"; fi
  '

@@ -53,7 +53,7 @@ class VaultController extends StateNotifier<VaultState> {
       if (mounted) state = VaultState(data: data);
     } catch (error) {
       if (mounted) {
-        state = VaultState(data: state.data ?? VaultData.empty(), error: error);
+        state = VaultState(data: state.data, error: error);
       }
     } finally {
       if (identical(_activeLoad, operation)) _activeLoad = null;
@@ -71,6 +71,13 @@ class VaultController extends StateNotifier<VaultState> {
     state = VaultState(data: loaded);
     return loaded;
   }
+
+  bool get hasBackup => repository.hasVaultBackup;
+
+  Future<void> restoreFromBackup() => _serialized(() async {
+        final restored = await repository.restoreVaultFromBackup();
+        if (mounted) state = VaultState(data: restored);
+      });
 
   Future<void> replace(VaultData vault, {bool remote = false}) =>
       _serialized(() => _save(vault, remote: remote));
@@ -158,30 +165,112 @@ class VaultController extends StateNotifier<VaultState> {
     return groups.toSet().toList(growable: false);
   }
 
-  Future<void> upsertSnippet(CommandSnippet snippet) async {
-    final vault =
-        state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
-    final snippets = [...vault.snippets];
-    final index = snippets.indexWhere((value) => value.id == snippet.id);
-    if (index < 0) {
-      snippets.add(snippet);
-    } else {
-      snippets[index] = snippet;
-    }
-    await _replaceMetadata(vault.copyWith(snippets: snippets));
-  }
+  Future<void> upsertKey(SshKeyProfile key) => _serialized(() async {
+        final vault = await ready();
+        final keys = [...vault.keys];
+        final index = keys.indexWhere((value) => value.id == key.id);
+        if (index < 0) {
+          keys.add(key);
+        } else {
+          keys[index] = key;
+        }
+        await _save(vault.copyWith(keys: keys));
+      });
 
-  Future<void> deleteSnippet(String id) async {
-    final vault =
-        state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
-    await _replaceMetadata(
-      vault.copyWith(
-        snippets: vault.snippets
-            .where((value) => value.id != id)
-            .toList(growable: false),
-      ),
-    );
-  }
+  Future<void> deleteKey(String id) => _serialized(() async {
+        final vault = await ready();
+        await _save(
+          vault.copyWith(
+            keys: vault.keys.where((value) => value.id != id).toList(),
+          ),
+        );
+      });
+
+  Future<void> saveKeyPassphrases(Map<String, String> passphrases) =>
+      _serialized(() async {
+        if (passphrases.isEmpty) return;
+        final vault = await ready();
+        await _save(
+          vault.copyWith(
+            keys: [
+              for (final key in vault.keys)
+                if (passphrases.containsKey(key.id))
+                  SshKeyProfile({
+                    ...key.data,
+                    'passphrase': passphrases[key.id],
+                    'savePassphrase': true,
+                  })
+                else
+                  key,
+            ],
+          ),
+        );
+      });
+
+  /// Persists an accepted SSH host key fingerprint as device-local metadata
+  /// inside the serialized queue so concurrent edits are never overwritten
+  /// and no cloud upload is scheduled.
+  Future<void> recordKnownHost({
+    required String hostname,
+    required int port,
+    required String algorithm,
+    required String fingerprint,
+  }) =>
+      _serialized(() async {
+        final vault = await ready();
+        final entries = (vault.extras['knownHosts'] as List? ?? const [])
+            .whereType<Map>()
+            .map((value) => Map<String, dynamic>.from(value))
+            .toList();
+        final index = entries.indexWhere(
+          (value) =>
+              value['hostname'] == hostname &&
+              ((value['port'] as num?)?.toInt() ?? 22) == port,
+        );
+        final record = {
+          'hostname': hostname,
+          'port': port,
+          'keyType': algorithm,
+          'fingerprint': fingerprint,
+          'acceptedAt': DateTime.now().millisecondsSinceEpoch,
+        };
+        if (index < 0) {
+          entries.add(record);
+        } else {
+          entries[index] = record;
+        }
+        await _save(
+          vault.copyWith(extras: {...vault.extras, 'knownHosts': entries}),
+          remote: true,
+        );
+      });
+
+  Future<void> upsertSnippet(CommandSnippet snippet) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final snippets = [...vault.snippets];
+        final index = snippets.indexWhere((value) => value.id == snippet.id);
+        if (index < 0) {
+          snippets.add(snippet);
+        } else {
+          snippets[index] = snippet;
+        }
+        await _replaceMetadata(vault.copyWith(snippets: snippets));
+      });
+
+  Future<void> deleteSnippet(String id) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        await _replaceMetadata(
+          vault.copyWith(
+            snippets: vault.snippets
+                .where((value) => value.id != id)
+                .toList(growable: false),
+          ),
+        );
+      });
 
   Future<void> _replaceMetadata(VaultData vault) async {
     final previous = state;
@@ -216,7 +305,9 @@ class VaultController extends StateNotifier<VaultState> {
         if (unchanged) return;
         final hosts = [...vault.hosts];
         hosts[index] = HostProfile({...current.data, ...fields});
-        await _save(vault.copyWith(hosts: hosts), remote: true);
+        final next = vault.copyWith(hosts: hosts);
+        await repository.saveVaultMetadata(next, remote: true);
+        if (mounted) state = VaultState(data: next);
       });
 
   Future<void> markConnected(HostProfile host) =>
@@ -237,6 +328,7 @@ class VaultController extends StateNotifier<VaultState> {
     final next = vault.copyWith(hosts: hosts);
     // Connection recency is device-local telemetry in desktop Netcatty. Do
     // not schedule a cloud write just because a terminal was opened.
-    await _save(next, remote: true);
+    await repository.saveVaultMetadata(next, remote: true);
+    if (mounted) state = VaultState(data: next);
   }
 }

@@ -1226,4 +1226,15 @@ List<dynamic> _list(Object? value) => value is List ? value : const [];
 Map<String, dynamic> _copyMap(Map<String, dynamic> value) =>
     Map<String, dynamic>.from(_deepCopy(value) as Map);
 
-Object? _deepCopy(Object? value) => jsonDecode(jsonEncode(value));
+Object? _deepCopy(Object? value) {
+  if (value is Map) {
+    return <String, dynamic>{
+      for (final entry in value.entries)
+        entry.key.toString(): _deepCopy(entry.value),
+    };
+  }
+  if (value is List) {
+    return value.map(_deepCopy).toList(growable: true);
+  }
+  return value;
+}

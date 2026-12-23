@@ -12,10 +12,12 @@ class S3ObjectResponse {
   const S3ObjectResponse({
     required this.body,
     required this.revision,
+    this.byteLength,
   });
 
   final String body;
   final String? revision;
+  final int? byteLength;
 }
 
 /// Minimal S3 object client matching desktop Netcatty's S3 configuration.
@@ -39,6 +41,7 @@ class S3SyncClient {
     return S3ObjectResponse(
       body: response.body,
       revision: response.headers['etag'],
+      byteLength: response.bodyBytes.length,
     );
   }
 

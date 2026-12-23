@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'ssh_service.dart';
@@ -416,25 +417,25 @@ class SftpService extends FileTransferService {
             SftpFileOpenMode.truncate
         : SftpFileOpenMode.create | SftpFileOpenMode.write;
     final file = await (await _sftp).open(path, mode: mode);
+    var writeFailed = false;
     try {
-      if (Platform.isIOS) {
-        await _writeSftpStreamWithLimitedConcurrency(
-          file,
-          stream,
-          startOffset: startOffset,
-          onProgress: onProgress,
-        );
-      } else {
-        await file
-            .write(
-              stream,
-              offset: startOffset,
-              onProgress: onProgress,
-            )
-            .done;
-      }
+      await _writeSftpStreamWithLimitedConcurrency(
+        file,
+        stream,
+        startOffset: startOffset,
+        onProgress: onProgress,
+      );
+    } catch (_) {
+      writeFailed = true;
+      rethrow;
     } finally {
-      await file.close();
+      if (writeFailed) {
+        try {
+          await file.close();
+        } catch (_) {/* Keep the original write/cancel error. */}
+      } else {
+        await file.close();
+      }
     }
   }
 
@@ -850,8 +851,9 @@ Stream<Uint8List> trackTransferProgress(
   }
 }
 
-Future<void> _writeSftpStreamWithLimitedConcurrency(
-  SftpFile file,
+@visibleForTesting
+Future<void> writeSftpStreamWithLimitedConcurrency(
+  Future<void> Function(Uint8List chunk, int offset) writeChunk,
   Stream<Uint8List> stream, {
   int startOffset = 0,
   TransferProgressCallback? onProgress,
@@ -864,22 +866,54 @@ Future<void> _writeSftpStreamWithLimitedConcurrency(
 
   Future<void> flushBatch() async {
     if (batch.isEmpty) return;
-    final completed = await Future.wait(batch);
+    final currentBatch = batch;
+    batch = <Future<int>>[];
+    final completed = await Future.wait(currentBatch);
     acknowledged += completed.fold(0, (total, value) => total + value);
     onProgress?.call(acknowledged);
-    batch = <Future<int>>[];
   }
 
-  await for (final chunk in _splitByteChunks(stream, maxChunkSize)) {
-    final writeOffset = offset;
-    offset += chunk.length;
-    batch.add(
-      file.writeBytes(chunk, offset: writeOffset).then((_) => chunk.length),
-    );
-    if (batch.length >= maxPendingWrites) await flushBatch();
+  try {
+    await for (final chunk in _splitByteChunks(stream, maxChunkSize)) {
+      final writeOffset = offset;
+      offset += chunk.length;
+      final writeFuture =
+          writeChunk(chunk, writeOffset).then((_) => chunk.length);
+      // Mark handled immediately so an early failure does not escape as an
+      // unhandled zone error before flushBatch()/catch observes it.
+      unawaited(
+        writeFuture.then<void>((_) {}, onError: (Object _, StackTrace __) {}),
+      );
+      batch.add(writeFuture);
+      if (batch.length >= maxPendingWrites) await flushBatch();
+    }
+    await flushBatch();
+  } catch (_) {
+    if (batch.isNotEmpty) {
+      await Future.wait(
+        batch.map(
+          (f) => f.then<void>((_) {}, onError: (Object _, StackTrace __) {}),
+        ),
+      );
+    }
+    rethrow;
   }
-  await flushBatch();
 }
+
+Future<void> _writeSftpStreamWithLimitedConcurrency(
+  SftpFile file,
+  Stream<Uint8List> stream, {
+  int startOffset = 0,
+  TransferProgressCallback? onProgress,
+  int maxPendingWrites = 8,
+}) =>
+    writeSftpStreamWithLimitedConcurrency(
+      (chunk, offset) => file.writeBytes(chunk, offset: offset),
+      stream,
+      startOffset: startOffset,
+      onProgress: onProgress,
+      maxPendingWrites: maxPendingWrites,
+    );
 
 Stream<Uint8List> _splitByteChunks(
   Stream<Uint8List> source,

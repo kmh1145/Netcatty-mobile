@@ -241,7 +241,239 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'SftpLogViewer streams from local SAF-like service and polls updates',
+        (tester) async {
+      final safService = _FakeSafLocalService(
+        files: {
+          '/logs/app.log': Uint8List.fromList(utf8.encode('line1\nline2\n')),
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SftpLogViewer(
+            service: safService,
+            entry: const RemoteEntry(
+              name: 'app.log',
+              path: '/logs/app.log',
+              isDirectory: false,
+              size: 12,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('line1'), findsOneWidget);
+      expect(find.text('line2'), findsOneWidget);
+      expect(find.textContaining('不支持流式日志查看'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('sftp-log-follow-toggle')));
+      await tester.pump();
+      await tester.pump();
+      safService.files['/logs/app.log'] =
+          Uint8List.fromList(utf8.encode('line1\nline2\nline3\n'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('line3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'SAF-like preview copies into temp dir with isTemporary=true and deletes on dispose',
+        (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync('netcatty_saf_prev');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      const pathProviderChannel =
+          MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProviderChannel, (call) async {
+        if (call.method == 'getTemporaryDirectory') return tempDir.path;
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProviderChannel, null);
+      });
+
+      final safService = _FakeSafLocalService(
+        files: {
+          '/img/pic.png': Uint8List.fromList([1, 2, 3, 4]),
+        },
+      );
+      final entry = const RemoteEntry(
+        name: 'pic.png',
+        path: '/img/pic.png',
+        isDirectory: false,
+        size: 4,
+      );
+
+      final direct = await tester.runAsync(
+        () => materializePreviewFileWithOwnership(
+          safService,
+          entry,
+        ),
+      );
+      expect(direct, isNotNull);
+      expect(direct!.isTemporary, isTrue);
+      expect(direct.file.existsSync(), isTrue);
+      direct.file.deleteSync();
+
+      File? previewFile;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SftpImagePreview(
+            service: safService,
+            entry: entry,
+            imageBuilder: (_, file) {
+              previewFile = file;
+              return Text('IMG:${file.path}');
+            },
+          ),
+        ),
+      );
+      for (var i = 0; i < 40 && previewFile == null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(
+              const Duration(milliseconds: 25),
+            ));
+        await tester.pump();
+      }
+      expect(previewFile, isNotNull);
+      expect(previewFile!.existsSync(), isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => Future<void>.delayed(
+            const Duration(milliseconds: 50),
+          ));
+      expect(previewFile!.existsSync(), isFalse);
+    });
   });
+
+  group('writeSftpStreamWithLimitedConcurrency', () {
+    test('uploads all chunks and reports progress', () async {
+      final writes = <(int, int)>[];
+      final progress = <int>[];
+      final data =
+          Uint8List.fromList(List<int>.generate(40000, (i) => i % 251));
+      await writeSftpStreamWithLimitedConcurrency(
+        (chunk, offset) async {
+          writes.add((offset, chunk.length));
+        },
+        Stream.value(data),
+        startOffset: 100,
+        onProgress: progress.add,
+      );
+      final totalWritten = writes.fold<int>(0, (sum, w) => sum + w.$2);
+      expect(totalWritten, 40000);
+      expect(writes.first.$1, 100);
+      expect(progress.last, 40000);
+    });
+
+    test('propagates cancellation promptly without hanging', () async {
+      final token = TransferCancellationToken();
+      final controller = StreamController<Uint8List>();
+      var calls = 0;
+      final future = writeSftpStreamWithLimitedConcurrency(
+        (chunk, offset) async {
+          calls++;
+          if (calls == 1) token.cancel();
+        },
+        cancelOnDemand(controller.stream, token),
+        maxPendingWrites: 4,
+      );
+      controller.add(Uint8List(1024));
+      controller.add(Uint8List(1024));
+      await expectLater(
+        future.timeout(const Duration(seconds: 2)),
+        throwsA(isA<TransferCancelledException>()),
+      );
+      await controller.close();
+    });
+
+    test('propagates remote write error without hanging or unhandled errors',
+        () async {
+      final stream = Stream<Uint8List>.fromIterable([
+        Uint8List(1024),
+        Uint8List(1024),
+        Uint8List(1024),
+      ]);
+      var calls = 0;
+      final future = writeSftpStreamWithLimitedConcurrency(
+        (chunk, offset) async {
+          calls++;
+          if (calls == 1) throw StateError('disk full');
+          if (calls == 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+            throw StateError('secondary write error');
+          }
+        },
+        stream,
+        maxPendingWrites: 3,
+      );
+      await expectLater(
+        future.timeout(const Duration(seconds: 2)),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+}
+
+class _FakeSafLocalService extends FileTransferService {
+  _FakeSafLocalService({required this.files});
+
+  final Map<String, Uint8List> files;
+
+  @override
+  String get id => 'saf-test';
+  @override
+  String get displayName => 'SAF';
+  @override
+  String get rootPath => '/';
+  @override
+  bool get isLocal => true;
+  @override
+  String displayPath(String path) => path;
+  @override
+  String joinPath(String path, String name) => '$path/$name';
+  @override
+  String parentPath(String path) => '/';
+  @override
+  Future<List<RemoteEntry>> list(String path) async => const [];
+  @override
+  Stream<Uint8List> readStream(
+    String path, {
+    int startOffset = 0,
+    TransferProgressCallback? onProgress,
+  }) async* {
+    final data = files[path] ?? Uint8List(0);
+    if (startOffset >= data.length) return;
+    final slice = Uint8List.sublistView(data, startOffset);
+    onProgress?.call(slice.length);
+    yield slice;
+  }
+
+  @override
+  Future<void> writeStream(
+    String path,
+    Stream<Uint8List> stream, {
+    int startOffset = 0,
+    bool truncate = true,
+    TransferProgressCallback? onProgress,
+  }) async {}
+
+  @override
+  Future<int?> fileSize(String path) async => files[path]?.length;
+  @override
+  Future<void> mkdir(String path) async {}
+  @override
+  Future<void> ensureDirectory(String path) async {}
+  @override
+  Future<void> rename(String from, String to) async {}
+  @override
+  Future<void> delete(RemoteEntry entry) async {}
 }
 
 class _FakeTailProcess implements LogTailProcess {

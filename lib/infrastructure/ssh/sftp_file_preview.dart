@@ -68,12 +68,23 @@ String buildLogTailCommand(
   return 'tail -n $count -- $quotedPath';
 }
 
-/// Materializes [entry] to a local [File] for image/PDF preview or sharing.
+/// Materialized preview file paired with explicit temp-file ownership.
+class MaterializedPreviewFile {
+  const MaterializedPreviewFile({
+    required this.file,
+    required this.isTemporary,
+  });
+
+  final File file;
+  final bool isTemporary;
+}
+
+/// Materializes [entry] to a local [File] with explicit ownership tracking.
 ///
-/// For [LocalFileTransferService], returns the original file directly so the
-/// caller does not duplicate it and must only delete the returned file if
-/// `shouldDeleteAfterClose` is needed (`!service.isLocal`).
-Future<File> materializePreviewFile(
+/// Only [LocalFileTransferService] returns the original file directly
+/// (`isTemporary: false`). All other sources (including Android SAF document
+/// trees) copy into the temporary preview directory (`isTemporary: true`).
+Future<MaterializedPreviewFile> materializePreviewFileWithOwnership(
   FileTransferService service,
   RemoteEntry entry, {
   int? maxBytes,
@@ -85,7 +96,7 @@ Future<File> materializePreviewFile(
     throw StateError('文件过大，暂不支持直接预览');
   }
   if (service is LocalFileTransferService) {
-    return File(entry.path);
+    return MaterializedPreviewFile(file: File(entry.path), isTemporary: false);
   }
   final rootDir = await getTemporaryDirectory();
   final previewDir = Directory('${rootDir.path}/sftp_preview');
@@ -104,7 +115,7 @@ Future<File> materializePreviewFile(
     );
     await sink.flush();
     cancellationToken?.throwIfCancelled();
-    return file;
+    return MaterializedPreviewFile(file: file, isTemporary: true);
   } catch (_) {
     try {
       if (await file.exists()) await file.delete();
@@ -113,4 +124,22 @@ Future<File> materializePreviewFile(
   } finally {
     await sink.close();
   }
+}
+
+/// Materializes [entry] to a local [File] for image/PDF preview or sharing.
+Future<File> materializePreviewFile(
+  FileTransferService service,
+  RemoteEntry entry, {
+  int? maxBytes,
+  TransferProgressCallback? onProgress,
+  TransferCancellationToken? cancellationToken,
+}) async {
+  final result = await materializePreviewFileWithOwnership(
+    service,
+    entry,
+    maxBytes: maxBytes,
+    onProgress: onProgress,
+    cancellationToken: cancellationToken,
+  );
+  return result.file;
 }

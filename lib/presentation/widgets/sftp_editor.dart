@@ -19,6 +19,7 @@ class EditorLineNumbers extends SingleChildRenderObjectWidget {
       required this.scaler,
       required this.gutterWidth,
       required this.color,
+      this.scrollController,
       required super.child});
 
   final String text;
@@ -26,6 +27,7 @@ class EditorLineNumbers extends SingleChildRenderObjectWidget {
   final TextScaler scaler;
   final double gutterWidth;
   final Color color;
+  final ScrollController? scrollController;
 
   @override
   RenderEditorLineNumbers createRenderObject(BuildContext context) =>
@@ -39,10 +41,60 @@ class EditorLineNumbers extends SingleChildRenderObjectWidget {
 }
 
 class RenderEditorLineNumbers extends RenderProxyBox {
-  RenderEditorLineNumbers(this._configuration);
+  RenderEditorLineNumbers(this._configuration) {
+    _updateLineStarts(_configuration.text);
+  }
   EditorLineNumbers _configuration;
+  String? _cachedText;
+  List<int> _lineStarts = const [0];
+  ScrollController? _attachedScroll;
+  static const _cullThresholdLines = 80;
+  static const _overscanPx = 120.0;
+
+  void _updateLineStarts(String text) {
+    if (identical(_cachedText, text) || _cachedText == text) return;
+    _cachedText = text;
+    final starts = <int>[0];
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0A) {
+        starts.add(i + 1);
+      }
+    }
+    _lineStarts = starts;
+  }
+
+  void _onScroll() {
+    if (_lineStarts.length > _cullThresholdLines && attached) {
+      markNeedsPaint();
+    }
+  }
+
+  void _syncScrollListener() {
+    final next = _configuration.scrollController;
+    if (identical(_attachedScroll, next)) return;
+    _attachedScroll?.removeListener(_onScroll);
+    _attachedScroll = next;
+    if (attached) _attachedScroll?.addListener(_onScroll);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _syncScrollListener();
+    _attachedScroll?.removeListener(_onScroll);
+    _attachedScroll?.addListener(_onScroll);
+  }
+
+  @override
+  void detach() {
+    _attachedScroll?.removeListener(_onScroll);
+    super.detach();
+  }
+
   set configuration(EditorLineNumbers value) {
     _configuration = value;
+    _updateLineStarts(value.text);
+    _syncScrollListener();
     markNeedsPaint();
   }
 
@@ -65,6 +117,7 @@ class RenderEditorLineNumbers extends RenderProxyBox {
     final editable = _findEditable(this);
     if (editable == null || !editable.hasSize) return;
     final config = _configuration;
+    final starts = _lineStarts;
     final origin =
         MatrixUtils.transformPoint(editable.getTransformTo(this), Offset.zero);
     final firstCaret =
@@ -73,27 +126,53 @@ class RenderEditorLineNumbers extends RenderProxyBox {
     context.canvas.clipRect(offset & Size(config.gutterWidth, size.height));
     context.canvas.drawRect(offset & Size(config.gutterWidth, size.height),
         Paint()..color = config.color);
-    var textOffset = 0;
-    var number = 1;
+
     final painter = TextPainter(
         textDirection: TextDirection.ltr,
         textScaler: config.scaler,
         strutStyle: editable.strutStyle);
-    while (true) {
+
+    double lineY(int index) {
       final caret =
-          editable.getLocalRectForCaret(TextPosition(offset: textOffset));
+          editable.getLocalRectForCaret(TextPosition(offset: starts[index]));
+      return origin.dy + caret.top - firstCaret.top;
+    }
+
+    final scroll = config.scrollController;
+    final shouldCull = starts.length > _cullThresholdLines &&
+        scroll != null &&
+        scroll.hasClients &&
+        scroll.position.hasViewportDimension;
+
+    var startIndex = 0;
+    var maxY = double.infinity;
+    if (shouldCull) {
+      final minY = scroll.offset - _overscanPx;
+      maxY = scroll.offset + scroll.position.viewportDimension + _overscanPx;
+      var lo = 0;
+      var hi = starts.length - 1;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (lineY(mid) < minY) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      startIndex = lo > 0 ? lo - 1 : 0;
+    }
+
+    for (var i = startIndex; i < starts.length; i++) {
       // With the editor's forced strut, caret deltas are exact visual-row
       // offsets, without iOS/Android-specific caret centering and pixel snaps.
-      final y = origin.dy + caret.top - firstCaret.top;
+      final y = lineY(i);
+      if (shouldCull && y > maxY) break;
+      final number = i + 1;
       lineOffsets[number] = y;
       painter.text = TextSpan(text: '$number', style: config.style);
       painter.layout();
       painter.paint(context.canvas,
           offset + Offset(config.gutterWidth - 4 - painter.width, y));
-      final newline = config.text.indexOf('\n', textOffset);
-      if (newline < 0) break;
-      textOffset = newline + 1;
-      number++;
     }
     painter.dispose();
     context.canvas.restore();
@@ -214,18 +293,66 @@ String buildEditorLineLabels(
   return labels.join('\n');
 }
 
-double editorLongestLineWidth(String text, TextStyle style, TextScaler scaler) {
-  var width = 0.0;
-  for (final line in text.split('\n')) {
-    final painter = TextPainter(
-      text: TextSpan(text: line, style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-      maxLines: 1,
-    )..layout();
-    width = math.max(width, painter.width);
-    painter.dispose();
+int _lineWidthScore(String line) {
+  var score = 0;
+  for (var i = 0; i < line.length; i++) {
+    final code = line.codeUnitAt(i);
+    if (code == 0x09 || code > 0x7f) {
+      score += 2;
+    } else {
+      score += 1;
+    }
   }
+  return score;
+}
+
+double editorLongestLineWidth(String text, TextStyle style, TextScaler scaler) {
+  final lines = text.split('\n');
+  final painter = TextPainter(
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
+  );
+  var width = 0.0;
+  if (lines.length <= 64) {
+    for (final line in lines) {
+      painter.text = TextSpan(text: line, style: style);
+      painter.layout();
+      width = math.max(width, painter.width);
+    }
+    painter.dispose();
+    return width;
+  }
+
+  final scored = <(int index, int score)>[];
+  var maxScore = 0;
+  for (var i = 0; i < lines.length; i++) {
+    final score = _lineWidthScore(lines[i]);
+    if (score > maxScore) maxScore = score;
+    scored.add((i, score));
+  }
+  final threshold = (maxScore * 0.6).floor();
+  var measured = 0;
+  for (final item in scored) {
+    if (item.$2 >= threshold) {
+      painter.text = TextSpan(text: lines[item.$1], style: style);
+      painter.layout();
+      width = math.max(width, painter.width);
+      measured++;
+    }
+  }
+  if (measured < 16) {
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    final count = math.min(16, scored.length);
+    for (var i = 0; i < count; i++) {
+      final item = scored[i];
+      if (item.$2 >= threshold) continue;
+      painter.text = TextSpan(text: lines[item.$1], style: style);
+      painter.layout();
+      width = math.max(width, painter.width);
+    }
+  }
+  painter.dispose();
   return width;
 }
 
@@ -258,16 +385,65 @@ class CodeTextController extends TextEditingController {
   static final tokens = RegExp(
     r'''("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|\#[^\n]*|/\*[\s\S]*?\*/|\b(?:if|else|for|while|return|class|import|from|def|function|const|let|var|true|false|null|None|True|False|sudo|then|fi|do|done|echo|export)\b|\b\d+(?:\.\d+)?\b)''',
   );
+  static final _supportedExt = RegExp(
+    r'\.(json|ya?ml|py|sh|bash|js|ts|tsx|jsx|dart|java|kt|c|cpp|h|rs|go|css|html|xml|toml|ini|conf|sql)$',
+    caseSensitive: false,
+  );
+  static final _leadingDigit = RegExp(r'^\d');
+
+  // Caches parsed tokens (kind: 0=comment, 1=string, 2=number, 3=keyword)
+  // and built spans so cursor blinks / selection moves stay O(1).
+  String? _cachedTokenText;
+  bool _cachedTokenSyntaxEnabled = false;
+  List<({int start, int end, int kind})> _cachedTokens = const [];
+  String? _cachedSpanText;
+  bool _cachedSpanSyntaxEnabled = false;
+  bool _cachedSpanDark = true;
+  List<TextSpan>? _cachedSpans;
+
+  List<({int start, int end, int kind})> _tokensFor(
+    String source,
+    bool syntaxEnabled,
+  ) {
+    if (!syntaxEnabled) return const [];
+    if (_cachedTokenSyntaxEnabled == syntaxEnabled &&
+        _cachedTokenText == source) {
+      return _cachedTokens;
+    }
+    final parsed = <({int start, int end, int kind})>[];
+    for (final match in tokens.allMatches(source)) {
+      final token = match.group(0)!;
+      final kind = token.startsWith('#') ||
+              token.startsWith('//') ||
+              token.startsWith('/*')
+          ? 0
+          : token.startsWith('"') || token.startsWith("'")
+              ? 1
+              : _leadingDigit.hasMatch(token)
+                  ? 2
+                  : 3;
+      parsed.add((start: match.start, end: match.end, kind: kind));
+    }
+    _cachedTokenText = source;
+    _cachedTokenSyntaxEnabled = syntaxEnabled;
+    _cachedTokens = parsed;
+    return parsed;
+  }
+
+  Color _tokenColor(int kind) => switch (kind) {
+        0 => dark ? const Color(0xff96a3ac) : const Color(0xff56616a),
+        1 => dark ? const Color(0xffa5d6a7) : const Color(0xff216e39),
+        2 => dark ? const Color(0xffffcc80) : const Color(0xff945500),
+        _ => dark ? const Color(0xff90caf9) : const Color(0xff145eac),
+      };
+
   @override
   TextSpan buildTextSpan(
       {required BuildContext context,
       TextStyle? style,
       required bool withComposing}) {
     final supported =
-        RegExp(r'\.(json|ya?ml|py|sh|bash|js|ts|tsx|jsx|dart|java|kt|c|cpp|h|rs|go|css|html|xml|toml|ini|conf|sql)$',
-                    caseSensitive: false)
-                .hasMatch(filename) ||
-            filename == 'Dockerfile';
+        _supportedExt.hasMatch(filename) || filename == 'Dockerfile';
     final syntaxEnabled = highlight &&
         supported &&
         text.length <= 200000 &&
@@ -278,9 +454,14 @@ class CodeTextController extends TextEditingController {
       return super.buildTextSpan(
           context: context, style: style, withComposing: withComposing);
     }
-    final syntaxMatches = syntaxEnabled
-        ? tokens.allMatches(text).toList()
-        : const <RegExpMatch>[];
+    if (searchMatches.isEmpty &&
+        _cachedSpans != null &&
+        _cachedSpanSyntaxEnabled == syntaxEnabled &&
+        _cachedSpanDark == dark &&
+        _cachedSpanText == text) {
+      return TextSpan(style: style, children: _cachedSpans!);
+    }
+    final syntaxMatches = _tokensFor(text, syntaxEnabled);
     final boundaries = <int>{0, text.length};
     for (final match in syntaxMatches) {
       boundaries
@@ -312,18 +493,7 @@ class CodeTextController extends TextEditingController {
       if (syntaxIndex < syntaxMatches.length &&
           syntaxMatches[syntaxIndex].start <= start &&
           syntaxMatches[syntaxIndex].end >= end) {
-        final token = syntaxMatches[syntaxIndex].group(0)!;
-        color = token.startsWith('#') ||
-                token.startsWith('//') ||
-                token.startsWith('/*')
-            ? (dark ? const Color(0xff96a3ac) : const Color(0xff56616a))
-            : token.startsWith('"') || token.startsWith("'")
-                ? (dark ? const Color(0xffa5d6a7) : const Color(0xff216e39))
-                : RegExp(r'^\d').hasMatch(token)
-                    ? (dark ? const Color(0xffffcc80) : const Color(0xff945500))
-                    : (dark
-                        ? const Color(0xff90caf9)
-                        : const Color(0xff145eac));
+        color = _tokenColor(syntaxMatches[syntaxIndex].kind);
       }
       Color? background;
       if (searchIndex < searchMatches.length &&
@@ -338,6 +508,12 @@ class CodeTextController extends TextEditingController {
           style: color == null && background == null
               ? null
               : TextStyle(color: color, backgroundColor: background)));
+    }
+    if (searchMatches.isEmpty) {
+      _cachedSpanText = text;
+      _cachedSpanSyntaxEnabled = syntaxEnabled;
+      _cachedSpanDark = dark;
+      _cachedSpans = spans;
     }
     return TextSpan(style: style, children: spans);
   }
@@ -383,6 +559,38 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
   var pinching = false;
   double? lastWrapWidth;
   String? error;
+  late String _lastText = widget.content;
+  late int _lineCount = _countLines(widget.content);
+  String? _cachedWidthText;
+  double? _cachedWidthFontSize;
+  TextScaler? _cachedWidthScaler;
+  double? _cachedWidthLetterSpacing;
+  double _cachedLongestLineWidth = 0;
+
+  static int _countLines(String value) {
+    var count = 1;
+    for (var i = 0; i < value.length; i++) {
+      if (value.codeUnitAt(i) == 0x0A) count++;
+    }
+    return count;
+  }
+
+  double _longestLineWidth(TextStyle style, TextScaler scaler) {
+    final text = code.text;
+    if (_cachedWidthText == text &&
+        _cachedWidthFontSize == style.fontSize &&
+        _cachedWidthScaler == scaler &&
+        _cachedWidthLetterSpacing == style.letterSpacing) {
+      return _cachedLongestLineWidth;
+    }
+    final width = editorLongestLineWidth(text, style, scaler);
+    _cachedWidthText = text;
+    _cachedWidthFontSize = style.fontSize;
+    _cachedWidthScaler = scaler;
+    _cachedWidthLetterSpacing = style.letterSpacing;
+    _cachedLongestLineWidth = width;
+    return width;
+  }
 
   TextStyle get editorStyle =>
       TextStyle(fontFamily: 'monospace', fontSize: editorFontSize, height: 1.5);
@@ -454,7 +662,11 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
   }
 
   void _changed() {
-    if (searchVisible && searchedText != code.text) _calculateSearch();
+    final text = code.text;
+    if (text == _lastText) return;
+    _lastText = text;
+    _lineCount = _countLines(text);
+    if (searchVisible && searchedText != text) _calculateSearch();
     if (mounted) setState(() {});
   }
 
@@ -671,7 +883,7 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
   Widget _editorArea(TextStyle style, TextScaler scaler) {
     return LayoutBuilder(builder: (context, constraints) {
       final digitPainter = TextPainter(
-          text: TextSpan(text: '${code.text.split('\n').length}', style: style),
+          text: TextSpan(text: '$_lineCount', style: style),
           textDirection: TextDirection.ltr,
           textScaler: scaler)
         ..layout();
@@ -684,12 +896,11 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
       // visual continuation row, especially with font fallback or text scale.
       const caretLayoutReserve = 4.0;
       const noWrapSafetyMargin = 2.0;
-      final longestLineWidth = editorLongestLineWidth(code.text, style, scaler);
       final editorWidth = softWrap
           ? textViewport
           : math.max(
               textViewport,
-              longestLineWidth +
+              _longestLineWidth(style, scaler) +
                   horizontalPadding +
                   caretLayoutReserve +
                   noWrapSafetyMargin,
@@ -724,6 +935,7 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
                 scaler: scaler,
                 gutterWidth: gutterWidth,
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                scrollController: editorScroll,
                 child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

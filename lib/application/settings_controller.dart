@@ -15,139 +15,119 @@ final settingsControllerProvider =
 class SettingsController extends StateNotifier<AppSettings> {
   SettingsController(this.repository) : super(repository.loadSettingsPreview());
   final VaultRepository repository;
+  bool _loaded = false;
+  Future<void> _mutations = Future<void>.value();
 
-  Future<void> load() async => state = await repository.loadSettings();
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final result = _mutations.then((_) => action());
+    _mutations = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
 
-  Future<void> update(AppSettings value) async {
+  Future<void> load() => _serialized(() async {
+        final loaded = await repository.loadSettings();
+        _loaded = true;
+        if (mounted) state = loaded;
+      });
+
+  Future<void> _persist(AppSettings next) async {
     final previous = state;
-    state = value;
+    state = next;
     try {
-      await repository.saveSettings(value);
+      await repository.saveSettings(next);
+      _loaded = true;
     } catch (_) {
       state = previous;
       rethrow;
     }
   }
 
-  Future<void> updateTerminalImeSuggestions(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalImeSuggestions: enabled));
-  }
+  Future<void> _mutate(AppSettings Function(AppSettings current) transform) =>
+      _serialized(() async {
+        if (!_loaded) {
+          final loaded = await repository.loadSettings();
+          _loaded = true;
+          if (mounted) state = loaded;
+        }
+        await _persist(transform(state));
+      });
 
-  Future<void> updateHostTapConnects(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(hostTapConnects: enabled));
-  }
+  Future<void> update(AppSettings value) => _serialized(() => _persist(value));
 
-  Future<void> updateLiveActivityEnabled(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(liveActivityEnabled: enabled));
-  }
+  Future<void> updateTerminalImeSuggestions(bool enabled) =>
+      _mutate((s) => s.copyWith(terminalImeSuggestions: enabled));
 
-  Future<void> updateLiveActivityShowCommand(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(liveActivityShowCommand: enabled));
-  }
+  Future<void> updateHostTapConnects(bool enabled) =>
+      _mutate((s) => s.copyWith(hostTapConnects: enabled));
 
-  Future<void> updateTerminalTapToKeyboard(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalTapToKeyboard: enabled));
-  }
+  Future<void> updateLiveActivityEnabled(bool enabled) =>
+      _mutate((s) => s.copyWith(liveActivityEnabled: enabled));
 
-  Future<void> updateTerminalSecureKeyboard(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalSecureKeyboard: enabled));
-  }
+  Future<void> updateLiveActivityShowCommand(bool enabled) =>
+      _mutate((s) => s.copyWith(liveActivityShowCommand: enabled));
 
-  Future<void> updateTerminalSplitDirection(String direction) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalSplitDirection: direction));
-  }
+  Future<void> updateTerminalTapToKeyboard(bool enabled) =>
+      _mutate((s) => s.copyWith(terminalTapToKeyboard: enabled));
 
-  Future<void> updateTerminalAutocompleteEnabled(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalAutocompleteEnabled: enabled));
-  }
+  Future<void> updateTerminalSecureKeyboard(bool enabled) =>
+      _mutate((s) => s.copyWith(terminalSecureKeyboard: enabled));
 
-  Future<void> updateTerminalAutocompleteGhostText(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(
-      persisted.copyWith(
-        terminalAutocompleteGhostText: enabled,
-        terminalAutocompletePopupMenu:
-            enabled ? false : persisted.terminalAutocompletePopupMenu,
-      ),
-    );
-  }
+  Future<void> updateTerminalSplitDirection(String direction) =>
+      _mutate((s) => s.copyWith(terminalSplitDirection: direction));
 
-  Future<void> updateTerminalAutocompletePopupMenu(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(
-      persisted.copyWith(
-        terminalAutocompletePopupMenu: enabled,
-        terminalAutocompleteGhostText:
-            enabled ? false : persisted.terminalAutocompleteGhostText,
-      ),
-    );
-  }
+  Future<void> updateTerminalAutocompleteEnabled(bool enabled) =>
+      _mutate((s) => s.copyWith(terminalAutocompleteEnabled: enabled));
 
-  Future<void> updateTerminalAutocompleteHistoryScope(String scope) async {
-    final persisted = await repository.loadSettings();
-    await update(
-      persisted.copyWith(terminalAutocompleteHistoryScope: scope),
-    );
-  }
+  Future<void> updateTerminalAutocompleteGhostText(bool enabled) => _mutate(
+        (s) => s.copyWith(
+          terminalAutocompleteGhostText: enabled,
+          terminalAutocompletePopupMenu:
+              enabled ? false : s.terminalAutocompletePopupMenu,
+        ),
+      );
 
-  Future<void> updateTerminalAutocompleteShowSnippets(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalAutocompleteShowSnippets: enabled));
-  }
+  Future<void> updateTerminalAutocompletePopupMenu(bool enabled) => _mutate(
+        (s) => s.copyWith(
+          terminalAutocompletePopupMenu: enabled,
+          terminalAutocompleteGhostText:
+              enabled ? false : s.terminalAutocompleteGhostText,
+        ),
+      );
 
-  Future<void> updateAutoCheckUpdates(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(autoCheckUpdates: enabled));
-  }
+  Future<void> updateTerminalAutocompleteHistoryScope(String scope) =>
+      _mutate((s) => s.copyWith(terminalAutocompleteHistoryScope: scope));
 
-  Future<void> updateIncludeBetaUpdates(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(includeBetaUpdates: enabled));
-  }
+  Future<void> updateTerminalAutocompleteShowSnippets(bool enabled) =>
+      _mutate((s) => s.copyWith(terminalAutocompleteShowSnippets: enabled));
 
-  Future<void> updateSkippedUpdateVersion(String version) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(skippedUpdateVersion: version.trim()));
-  }
+  Future<void> updateAutoCheckUpdates(bool enabled) =>
+      _mutate((s) => s.copyWith(autoCheckUpdates: enabled));
 
-  Future<void> updateTerminalHighlightEnabled(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(terminalHighlightEnabled: enabled));
-  }
+  Future<void> updateIncludeBetaUpdates(bool enabled) =>
+      _mutate((s) => s.copyWith(includeBetaUpdates: enabled));
+
+  Future<void> updateSkippedUpdateVersion(String version) =>
+      _mutate((s) => s.copyWith(skippedUpdateVersion: version.trim()));
+
+  Future<void> updateTerminalHighlightEnabled(bool enabled) =>
+      _mutate((s) => s.copyWith(terminalHighlightEnabled: enabled));
 
   Future<void> updateTerminalHighlightRules(
     List<TerminalHighlightRule> rules,
-  ) async {
-    final persisted = await repository.loadSettings();
-    await update(
-      persisted.copyWith(
-        terminalHighlightRules: List<TerminalHighlightRule>.unmodifiable(rules),
-      ),
-    );
-  }
+  ) =>
+      _mutate(
+        (s) => s.copyWith(
+          terminalHighlightRules:
+              List<TerminalHighlightRule>.unmodifiable(rules),
+        ),
+      );
 
-  Future<void> updateHostProbeEnabled(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(hostProbeEnabled: enabled));
-  }
+  Future<void> updateHostProbeEnabled(bool enabled) =>
+      _mutate((s) => s.copyWith(hostProbeEnabled: enabled));
 
-  Future<void> updateHostProbeTimeoutMs(int timeoutMs) async {
-    final persisted = await repository.loadSettings();
-    await update(
-      persisted.copyWith(hostProbeTimeoutMs: timeoutMs.clamp(500, 10000)),
-    );
-  }
+  Future<void> updateHostProbeTimeoutMs(int timeoutMs) => _mutate(
+      (s) => s.copyWith(hostProbeTimeoutMs: timeoutMs.clamp(500, 10000)));
 
-  Future<void> updateSftpPackedDownload(bool enabled) async {
-    final persisted = await repository.loadSettings();
-    await update(persisted.copyWith(sftpPackedDownload: enabled));
-  }
+  Future<void> updateSftpPackedDownload(bool enabled) =>
+      _mutate((s) => s.copyWith(sftpPackedDownload: enabled));
 }

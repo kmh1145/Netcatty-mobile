@@ -44,6 +44,7 @@ class _SftpImagePreviewState extends State<SftpImagePreview> {
       TransferCancellationToken();
 
   File? _file;
+  bool _isTemporaryFile = false;
   int _loadedBytes = 0;
   Object? _error;
   bool _loading = true;
@@ -59,7 +60,7 @@ class _SftpImagePreviewState extends State<SftpImagePreview> {
     _cancellationToken.cancel();
     _transformController.dispose();
     final cached = _file;
-    if (cached != null && !widget.service.isLocal) {
+    if (cached != null && _isTemporaryFile) {
       try {
         if (cached.existsSync()) cached.deleteSync();
       } catch (_) {/* Best effort cache cleanup. */}
@@ -74,7 +75,7 @@ class _SftpImagePreviewState extends State<SftpImagePreview> {
       _loadedBytes = 0;
     });
     try {
-      final file = await materializePreviewFile(
+      final materialized = await materializePreviewFileWithOwnership(
         widget.service,
         widget.entry,
         maxBytes: maxImagePreviewBytes,
@@ -83,9 +84,17 @@ class _SftpImagePreviewState extends State<SftpImagePreview> {
           if (mounted) setState(() => _loadedBytes = bytes);
         },
       );
-      if (!mounted) return;
+      if (!mounted) {
+        if (materialized.isTemporary) {
+          try {
+            if (materialized.file.existsSync()) materialized.file.deleteSync();
+          } catch (_) {/* Best effort cache cleanup. */}
+        }
+        return;
+      }
       setState(() {
-        _file = file;
+        _file = materialized.file;
+        _isTemporaryFile = materialized.isTemporary;
         _loading = false;
       });
     } catch (error) {
