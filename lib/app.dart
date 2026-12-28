@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'application/auto_sync_controller.dart';
+import 'application/catty_android_notifications.dart';
+import 'application/catty_session_controller.dart';
 import 'application/home_navigation.dart';
 import 'application/live_activity_controller.dart';
 import 'application/settings_controller.dart';
@@ -34,8 +36,20 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
           ref.read(autoSyncControllerProvider.notifier).setEnabled(enabled),
       fireImmediately: true,
     );
-    // Starts mirroring terminal sessions into the iOS Dynamic Island.
+    // Starts mirroring terminal sessions into the iOS Dynamic Island and
+    // registers Android Catty notification action handlers.
     ref.read(liveActivityControllerProvider);
+    ref.read(cattySessionRegistryProvider);
+    ref.read(cattyAndroidNotificationsProvider).onOpenSession = (sessionId) {
+      final sessions = ref.read(sessionControllerProvider);
+      final index =
+          sessions.sessions.indexWhere((session) => session.id == sessionId);
+      if (index >= 0) {
+        ref.read(sessionControllerProvider.notifier).activate(index);
+      }
+      ref.read(homeTabProvider.notifier).state = 1;
+      ref.read(cattyOpenRequestProvider.notifier).state = sessionId;
+    };
   }
 
   @override
@@ -75,6 +89,7 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
       ref.read(liveActivityControllerProvider)
         ..schedule()
         ..setBackground(false);
+      ref.read(cattyAndroidNotificationsProvider).setBackground(false);
     } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
@@ -83,6 +98,7 @@ class _NetcattyAppState extends ConsumerState<NetcattyApp>
         ref.read(sessionControllerProvider.notifier).setBackgrounded(true);
         // Shows Catty's state (e.g. waiting for approval) in the island.
         ref.read(liveActivityControllerProvider).setBackground(true);
+        ref.read(cattyAndroidNotificationsProvider).setBackground(true);
       }
     }
   }

@@ -14,9 +14,14 @@ import 'process_widgets.dart';
 import 'server_network_chart.dart';
 
 class ServerMonitorSheet extends StatefulWidget {
-  const ServerMonitorSheet({super.key, required this.session});
+  const ServerMonitorSheet({
+    super.key,
+    required this.session,
+    this.onAskAi,
+  });
 
   final ActiveTerminalSession session;
+  final ValueChanged<String>? onAskAi;
 
   @override
   State<ServerMonitorSheet> createState() => _ServerMonitorSheetState();
@@ -145,6 +150,39 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                       ],
                     ),
                   ),
+                  if (widget.onAskAi != null && widget.session.isSsh)
+                    IconButton(
+                      key: const ValueKey('monitor-ask-ai'),
+                      tooltip: localized('AI 诊断负载'),
+                      onPressed: value == null
+                          ? null
+                          : () {
+                              final buf = StringBuffer()
+                                ..writeln(
+                                    'Host: ${system?.hostname ?? widget.session.host.label}')
+                                ..writeln(
+                                    'OS: ${system?.prettyName ?? 'unknown'} (${system?.kernel ?? ''})')
+                                ..writeln(
+                                    'CPU: ${value.cpuPercent.toStringAsFixed(1)}% (${value.system.cores} cores)')
+                                ..writeln(
+                                    'Load (1/5/15m): ${value.loadAverage.map((l) => l.toStringAsFixed(2)).join(' / ')}')
+                                ..writeln(
+                                    'Memory: ${value.memoryPercent.toStringAsFixed(1)}% (${_bytes(value.memoryUsedBytes)} / ${_bytes(value.memoryTotalBytes)})')
+                                ..writeln(
+                                    'Root Disk: ${value.diskPercent.toStringAsFixed(1)}% (${_bytes(value.diskUsedBytes)} / ${_bytes(value.diskTotalBytes)})')
+                                ..writeln(
+                                    'TCP Connections: ${value.connectionCount ?? '—'}');
+                              if (value.disks.isNotEmpty) {
+                                buf.writeln('Disks:');
+                                for (final d in value.disks.take(8)) {
+                                  buf.writeln(
+                                      '  ${d.device} -> ${d.mount}: ${d.percent.toStringAsFixed(1)}% (${_bytes(d.usedBytes)} / ${_bytes(d.totalBytes)})');
+                                }
+                              }
+                              widget.onAskAi!(buf.toString());
+                            },
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                    ),
                   IconButton(
                     tooltip: localized('刷新'),
                     onPressed: polling ? null : _poll,

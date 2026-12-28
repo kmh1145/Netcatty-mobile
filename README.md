@@ -1,5 +1,12 @@
 # Netcatty Mobile
 
+### 1.7.3-beta.2 主要改动
+
+- **Catty Agent 后台驻留与终端悬浮胶囊**：运行状态抽离至按会话托管的 `CattySessionRunController`，收起面板不再中断任务或断开连接；终端快捷键栏上方新增悬浮状态胶囊（实时秒表、待确认提醒、未读完成角标），支持多 SSH 标签页并行运行与一键唤回，Android 后台退场支持带「允许执行 / 拒绝」快捷操作按钮的系统通知。
+- **流式命令输出、单步中止与安全文件 Diff 补丁**：Agent 执行命令时在步骤卡片内实时预览最后 5 行输出、等宽计时器并支持「中止此步」；新增 `read_remote_file` 与 `patch_remote_file` 工具，修改配置文件前展示红绿统一 Diff 预览，确认后通过 stdin 与临时文件原子替换（敏感系统路径强制高危确认）。
+- **审批增强与跨模块一键问 Catty**：审批卡片新增「编辑后执行」与「同类免确认」（仅限非高危安全前缀）；终端选区/全屏复制面板、SFTP 流式日志查看器、SFTP 编辑器、服务器性能监控及系统管理（Docker 容器 / systemd 服务）全部接入一键「问 Catty / AI 排障」；回复与命令支持一键存为保险库笔记或代码片段。
+- **输入区减负、服务商预设与 Anthropic 原生协议**：紧凑单行控制条集成模型搜索与星标收藏、思考强度、上传开关及上下文用量圆环（`AiContextRing`），解禁运行中输入并支持排队发送；内置 `/` 快捷运维技能与片段模板面板；服务商配置新增 OpenAI / Anthropic / Gemini / DeepSeek / OpenRouter / SiliconFlow / Ollama 一键预设、Anthropic Messages 原生协议与「测试连接」按钮；支持单主机多对话线程管理与云端 `aiSessions` 历史互通。
+
 ### 1.7.3-beta.1 主要改动
 
 - **上游 Netcatty 2.0 同步与凭据兼容加固**：`convergentSync` v2 与旧版三方合并补齐 `browserBookmarks`、`monitorPanels` 和顶层 `aiSessions`（含消息级去重合并与删除墓碑），避免回写云端时报错或覆盖桌面端 AI 会话；`VaultRepository` 补齐全部 11 个凭据槽位分离（新增 `host.totp.uri` 与 `groupConfigs.proxyConfig.password`），并在认证边界拦截 `enc:v1:` 占位符。

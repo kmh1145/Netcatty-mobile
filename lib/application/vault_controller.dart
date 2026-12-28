@@ -324,6 +324,42 @@ class VaultController extends StateNotifier<VaultState> {
         await _replaceMetadata(withVaultNotes(vault, remaining));
       });
 
+  Future<void> upsertAiSession(Map<String, dynamic> sessionJson) =>
+      _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final id = sessionJson['id']?.toString() ?? '';
+        if (id.isEmpty) return;
+        final existing = (vault.extras['aiSessions'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        final idx = existing.indexWhere((e) => e['id']?.toString() == id);
+        if (idx >= 0) {
+          existing[idx] = Map<String, dynamic>.from(sessionJson);
+        } else {
+          existing.insert(0, Map<String, dynamic>.from(sessionJson));
+        }
+        await _replaceMetadata(
+          vault.copyWith(extras: {...vault.extras, 'aiSessions': existing}),
+        );
+      });
+
+  Future<void> deleteAiSession(String id) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final existing = (vault.extras['aiSessions'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((e) => e['id']?.toString() != id)
+            .toList(growable: false);
+        await _replaceMetadata(
+          vault.copyWith(extras: {...vault.extras, 'aiSessions': existing}),
+        );
+      });
+
   Future<void> _replaceMetadata(VaultData vault) async {
     final previous = state;
     state = VaultState(data: vault, loading: previous.loading);

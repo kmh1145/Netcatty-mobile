@@ -61,6 +61,18 @@
 - 服务商、选择状态、历史、迁移标记和风险确认使用 `netcatty.mobile.ai.workspace.*`。**不进入保险库、不触发云同步、不覆盖桌面 AI 配置。**
 - 保留旧领域模型与同步字段用于兼容，不再显示独立旧表单。迁移读取旧配置而不改写保险库。
 
+## 1.7.3-beta.2 升级特性
+
+- **后台驻留与悬浮胶囊**：运行状态托管于 `lib/application/catty_session_controller.dart`，收起面板不会中断任务或关闭 HTTP 连接；终端底部显示悬浮胶囊实时反馈执行秒数、待确认命令与未读完成状态。
+- **流式输出与单步中止**：`SshAgentCommandRunner` 实现 `StreamingAgentCommandRunner`，运行中每 100ms 节流预览最后 5 行输出并支持「中止此步」。
+- **远程文件安全 Diff 工具**：新增 `read_remote_file` 与 `patch_remote_file`，通过 `lib/infrastructure/ai/ai_diff.dart` 生成统一 Diff 预览，确认后经 stdin + `mktemp` + `mv` 原子写入（`/etc/passwd`、`/etc/shadow`、`/etc/sudoers`、`/etc/ssh/sshd_config`、`/etc/fstab` 强制标记为高危）。
+- **审批增强与结果沉淀**：审批卡片支持「编辑后执行」（实时重算风险）与「同类免确认」（非高危安全前缀，仅限当前会话）；回复支持复制与存为 Vault 笔记，建议命令支持存为代码片段。
+- **跨模块一键唤起**：终端选区/备用屏幕复制面板、SFTP 日志查看器、SFTP 编辑器、性能监控面板、Docker 容器与 systemd 服务卡片均支持附带脱敏上下文唤起 Catty。
+- **输入栏减负与技能面板**：顶部 30dp 紧凑控制条集成 searchable/starred 模型选择弹窗、思考强度、上传开关与 `AiContextRing` 上下文用量环；输入 `/` 或点击闪电按钮呼出运维技能与代码片段模板；运行中允许草拟下一条追问并排队发送。
+- **服务商预设与 Anthropic 原生协议**：内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、SiliconFlow、Ollama 一键预设，支持 Anthropic Messages API（含工具调用）及「测试连接」往返耗时检测。
+- **多会话线程与云端 `aiSessions` 互通**：按主机管理多条本机对话线程（无损迁移旧单线程记录），支持搜索、重命名、删除及与桌面端 `aiSessions` 同步互通。
+- **Android 后台通知栏快捷审批**：退至后台等待命令确认时弹出高优先级通知，支持在通知栏直接点击「允许执行 / 拒绝」。
+
 ## 实现入口
 
 | 文件 | 职责 |

@@ -7,6 +7,7 @@ import 'package:http/io_client.dart';
 
 import '../../domain/models/settings.dart';
 import 'ai_agent_step.dart';
+import 'ai_provider_presets.dart';
 import 'ai_reply_parser.dart';
 
 enum AiChatRole { user, assistant }
@@ -91,9 +92,12 @@ class AiService {
   final bool _ownsClient;
   final Duration requestTimeout;
 
+  static const _anthropicVersion = '2023-06-01';
+
   Future<List<String>> fetchModels({
     required String endpoint,
     required String apiKey,
+    String? apiFormat,
   }) async {
     final normalizedEndpoint = endpoint.trim().replaceFirst(RegExp(r'/$'), '');
     if (normalizedEndpoint.isEmpty) {
@@ -103,14 +107,21 @@ class AiService {
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
       throw const FormatException('API 地址无效');
     }
-    final response = await _client.get(
-      uri,
-      headers: {
-        if (apiKey.trim().isNotEmpty)
-          'authorization': 'Bearer ${apiKey.trim()}',
-        'accept': 'application/json',
-      },
-    ).timeout(requestTimeout);
+    final format =
+        normalizeAiApiFormat(apiFormat, endpoint: normalizedEndpoint);
+    final headers = format == 'anthropic'
+        ? <String, String>{
+            if (apiKey.trim().isNotEmpty) 'x-api-key': apiKey.trim(),
+            'anthropic-version': _anthropicVersion,
+            'accept': 'application/json',
+          }
+        : <String, String>{
+            if (apiKey.trim().isNotEmpty)
+              'authorization': 'Bearer ${apiKey.trim()}',
+            'accept': 'application/json',
+          };
+    final response =
+        await _client.get(uri, headers: headers).timeout(requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('模型拉取失败 (${response.statusCode})');
     }
@@ -133,6 +144,78 @@ class AiService {
     return List<String>.unmodifiable(result);
   }
 
+  /// Sends a minimal probe request to verify endpoint, API key, protocol and model.
+  Future<({Duration latency, String model})> testConnection({
+    required String endpoint,
+    required String apiKey,
+    required String model,
+    String apiFormat = 'openai',
+    AiCancellation? cancellation,
+  }) async {
+    final normalized = endpoint.trim().replaceFirst(RegExp(r'/$'), '');
+    final uriBase = Uri.tryParse(normalized);
+    if (uriBase == null ||
+        !['https', 'http'].contains(uriBase.scheme) ||
+        uriBase.host.isEmpty) {
+      throw const FormatException('API 地址无效');
+    }
+    final chosenModel = model.trim();
+    if (chosenModel.isEmpty) {
+      throw const FormatException('请先填写至少一个模型名称');
+    }
+    final format = normalizeAiApiFormat(apiFormat, endpoint: normalized);
+    final token = cancellation ?? AiCancellation();
+    final watch = Stopwatch()..start();
+    final (int status, String raw) = format == 'anthropic'
+        ? await _postJsonWithHeaders(
+            Uri.parse('$normalized/messages'),
+            {
+              'model': chosenModel,
+              'max_tokens': 8,
+              'messages': [
+                {'role': 'user', 'content': 'ping'},
+              ],
+            },
+            headers: _anthropicHeaders(apiKey),
+            cancellation: token,
+          )
+        : await _postJson(
+            Uri.parse('$normalized/chat/completions'),
+            {
+              'model': chosenModel,
+              'max_tokens': 8,
+              'stream': false,
+              'messages': [
+                {'role': 'user', 'content': 'ping'},
+              ],
+            },
+            apiKey: apiKey,
+            cancellation: token,
+          );
+    watch.stop();
+    if (status < 200 || status >= 300) {
+      throw _failure(status, raw);
+    }
+    var returnedModel = chosenModel;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['model'] is String) {
+        final m = (decoded['model'] as String).trim();
+        if (m.isNotEmpty) returnedModel = m;
+      }
+    } on FormatException {
+      // Some proxies return plain text; keep chosen model name.
+    }
+    return (latency: watch.elapsed, model: returnedModel);
+  }
+
+  Map<String, String> _anthropicHeaders(String apiKey) => {
+        if (apiKey.trim().isNotEmpty) 'x-api-key': apiKey.trim(),
+        'anthropic-version': _anthropicVersion,
+        'content-type': 'application/json',
+        'accept': 'application/json',
+      };
+
   Future<AiChatMessage> sendMessage({
     required String request,
     required List<AiChatMessage> history,
@@ -144,10 +227,12 @@ class AiService {
     String summary = '',
     bool jsonMode = false,
     bool supportsReasoning = true,
+    String? apiFormat,
     AiCancellation? cancellation,
     void Function(String)? onProgress,
   }) async {
     final endpoint = settings.aiEndpoint.replaceFirst(RegExp(r'/$'), '');
+    final format = normalizeAiApiFormat(apiFormat, endpoint: endpoint);
     final recentHistory = history.length <= maxAiChatHistoryMessages
         ? history
         : history.sublist(history.length - maxAiChatHistoryMessages);
@@ -195,6 +280,19 @@ class AiService {
     };
     final token = cancellation ?? AiCancellation();
     try {
+      if (format == 'anthropic') {
+        final reply = await _anthropicCompletion(
+          endpoint: endpoint,
+          apiKey: apiKey,
+          body: body,
+          cancellation: token,
+        );
+        token.check();
+        final content = contentText(reply['content']);
+        if (content.trim().isEmpty) throw const FormatException('AI 返回了空回复');
+        onProgress?.call(_partialMessage(content));
+        return _parseReply(content);
+      }
       final content = await token.bind(_request(
           Uri.parse('$endpoint/chat/completions'),
           apiKey,
@@ -343,8 +441,18 @@ class AiService {
     required String apiKey,
     required Map<String, dynamic> body,
     required AiCancellation cancellation,
+    String? apiFormat,
   }) async {
     final endpoint = settings.aiEndpoint.replaceFirst(RegExp(r'/$'), '');
+    final format = normalizeAiApiFormat(apiFormat, endpoint: endpoint);
+    if (format == 'anthropic') {
+      return _anthropicCompletion(
+        endpoint: endpoint,
+        apiKey: apiKey,
+        body: body,
+        cancellation: cancellation,
+      );
+    }
     final key = '$endpoint|${body['model']}';
     if (_agentWire[key] == _AgentWire.responses) {
       final reply = await _responsesCompletion(
@@ -530,21 +638,178 @@ class AiService {
     };
   }
 
+  Future<Map<String, dynamic>> _anthropicCompletion({
+    required String endpoint,
+    required String apiKey,
+    required Map<String, dynamic> body,
+    required AiCancellation cancellation,
+  }) async {
+    final (status, raw) = await _postJsonWithHeaders(
+      Uri.parse('$endpoint/messages'),
+      anthropicRequest(body),
+      headers: _anthropicHeaders(apiKey),
+      cancellation: cancellation,
+    );
+    if (status < 200 || status >= 300) {
+      if ([400, 422].contains(status) &&
+          _unsupportedPattern.hasMatch(raw) &&
+          RegExp(r'tool|function', caseSensitive: false).hasMatch(raw)) {
+        throw AiToolsUnsupported(_errorDetail(raw));
+      }
+      throw _failure(status, raw);
+    }
+    return anthropicReply(jsonDecode(raw));
+  }
+
+  /// Converts a Chat Completions request (including tools) into an Anthropic
+  /// Messages API payload.
+  static Map<String, dynamic> anthropicRequest(Map<String, dynamic> chat) {
+    final systemParts = <String>[];
+    final messages = <Map<String, dynamic>>[];
+
+    void pushMessage(String role, List<Map<String, dynamic>> blocks) {
+      if (blocks.isEmpty) return;
+      if (messages.isNotEmpty && messages.last['role'] == role) {
+        final prev = messages.last['content'];
+        if (prev is List) {
+          prev.addAll(blocks);
+          return;
+        }
+      }
+      messages.add({'role': role, 'content': blocks});
+    }
+
+    for (final message in (chat['messages'] as List).whereType<Map>()) {
+      final role = message['role']?.toString();
+      final text = contentText(message['content']);
+      switch (role) {
+        case 'system' || 'developer':
+          if (text.isNotEmpty) systemParts.add(text);
+        case 'tool':
+          pushMessage('user', [
+            {
+              'type': 'tool_result',
+              'tool_use_id': message['tool_call_id']?.toString() ?? '',
+              'content': text,
+            }
+          ]);
+        case 'assistant':
+          final blocks = <Map<String, dynamic>>[];
+          if (text.isNotEmpty) {
+            blocks.add({'type': 'text', 'text': text});
+          }
+          final calls = message['tool_calls'];
+          for (final call in calls is List ? calls.whereType<Map>() : <Map>[]) {
+            final function = call['function'];
+            if (function is! Map) continue;
+            Map<String, dynamic> input = const {};
+            final rawArgs = function['arguments'];
+            if (rawArgs is Map) {
+              input = Map<String, dynamic>.from(rawArgs);
+            } else if (rawArgs is String && rawArgs.trim().isNotEmpty) {
+              try {
+                final decoded = jsonDecode(rawArgs);
+                if (decoded is Map) input = Map<String, dynamic>.from(decoded);
+              } on FormatException {
+                input = const {};
+              }
+            }
+            blocks.add({
+              'type': 'tool_use',
+              'id': call['id']?.toString() ?? '',
+              'name': function['name']?.toString() ?? '',
+              'input': input,
+            });
+          }
+          pushMessage('assistant', blocks);
+        default:
+          if (text.isNotEmpty) {
+            pushMessage('user', [
+              {'type': 'text', 'text': text}
+            ]);
+          }
+      }
+    }
+
+    final tools = chat['tools'];
+    final choice = chat['tool_choice'];
+    final disableTools = choice == 'none';
+    return {
+      'model': chat['model'],
+      'max_tokens': 4096,
+      if (systemParts.isNotEmpty) 'system': systemParts.join('\n\n'),
+      'messages': messages,
+      if (!disableTools && tools is List && tools.isNotEmpty)
+        'tools': [
+          for (final tool in tools.whereType<Map>())
+            if (tool['function'] case final Map function)
+              {
+                'name': function['name'],
+                if (function['description'] != null)
+                  'description': function['description'],
+                'input_schema': function['parameters'] ??
+                    {'type': 'object', 'properties': <String, Object>{}},
+              },
+        ],
+    };
+  }
+
+  /// Converts an Anthropic Messages API response into Chat Completions shape.
+  static Map<String, dynamic> anthropicReply(Object? decoded) {
+    final content = decoded is Map ? decoded['content'] : null;
+    if (content is! List) throw const FormatException('AI 没有返回有效回复');
+    final text = StringBuffer();
+    final calls = <Map<String, dynamic>>[];
+    for (final item in content.whereType<Map>()) {
+      switch (item['type']) {
+        case 'text':
+          text.write(item['text']?.toString() ?? '');
+        case 'tool_use':
+          calls.add({
+            'id': item['id']?.toString() ?? '',
+            'type': 'function',
+            'function': {
+              'name': item['name']?.toString() ?? '',
+              'arguments': jsonEncode(item['input'] ?? const {}),
+            },
+          });
+      }
+    }
+    return {
+      'role': 'assistant',
+      'content': text.isEmpty ? null : text.toString(),
+      if (calls.isNotEmpty) 'tool_calls': calls,
+    };
+  }
+
   Future<(int, String)> _postJson(
     Uri uri,
     Map<String, dynamic> payload, {
     required String apiKey,
     required AiCancellation cancellation,
+  }) =>
+      _postJsonWithHeaders(
+        uri,
+        payload,
+        headers: {
+          if (apiKey.trim().isNotEmpty)
+            'authorization': 'Bearer ${apiKey.trim()}',
+          'content-type': 'application/json',
+          'accept': 'application/json',
+        },
+        cancellation: cancellation,
+      );
+
+  Future<(int, String)> _postJsonWithHeaders(
+    Uri uri,
+    Map<String, dynamic> payload, {
+    required Map<String, String> headers,
+    required AiCancellation cancellation,
   }) async {
     cancellation.check();
     final request = http.AbortableRequest('POST', uri,
         abortTrigger: cancellation.whenCancelled)
-      ..headers.addAll({
-        if (apiKey.trim().isNotEmpty)
-          'authorization': 'Bearer ${apiKey.trim()}',
-        'content-type': 'application/json',
-        'accept': 'application/json',
-      })
+      ..headers.addAll(headers)
       ..body = jsonEncode(payload);
     try {
       final response = await cancellation

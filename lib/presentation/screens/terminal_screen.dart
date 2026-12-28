@@ -8,29 +8,25 @@ import 'package:flutter/services.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:xterm2/xterm.dart';
 
+import '../../application/catty_launcher.dart';
+import '../../application/catty_session_controller.dart';
 import '../../application/session_controller.dart';
 import '../../application/home_navigation.dart';
-import '../../application/live_activity_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/terminal_autocomplete_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
 import '../../domain/models/settings.dart';
-import '../../infrastructure/ai/ai_agent.dart';
-import '../../infrastructure/ai/ai_service.dart';
 import '../../infrastructure/autocomplete/command_history_store.dart';
 import '../../infrastructure/autocomplete/command_spec_loader.dart';
-import '../widgets/ai_panel.dart';
-import '../widgets/ai_providers_page.dart';
 import '../widgets/apple_controls.dart';
+import '../widgets/catty_floating_pill.dart';
 import '../../infrastructure/ssh/pane_aware_selection.dart';
 import '../../infrastructure/ssh/ssh_service.dart';
 import '../../infrastructure/ssh/terminal_picture_in_picture_service.dart';
-import '../../infrastructure/storage/vault_repository.dart';
 import '../../infrastructure/terminal/terminal_search_and_highlight.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/custom_background.dart';
-import '../widgets/ai_chat_sheet.dart';
 import '../widgets/host_system_icon.dart';
 import '../widgets/port_forward_sheet.dart';
 import '../widgets/server_monitor_sheet.dart';
@@ -85,6 +81,19 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(cattyOpenRequestProvider, (_, sessionId) {
+      if (sessionId == null) return;
+      ref.read(cattyOpenRequestProvider.notifier).state = null;
+      final sessions = ref.read(sessionControllerProvider).sessions;
+      final target = sessions.where((s) => s.id == sessionId).firstOrNull;
+      if (target == null) return;
+      final existing =
+          ref.read(cattySessionRegistryProvider).controllerFor(sessionId);
+      if (existing?.sheetOpen == true) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openAi(target));
+      });
+    });
     final state = ref.watch(sessionControllerProvider);
     // Only the fields this page uses: changing the host sort order or the
     // Dynamic Island switch no longer rebuilds the terminals.
@@ -444,6 +453,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                     pictureInPicture: pictureInPicture,
                                     transparentBackground:
                                         customBackground && !pictureInPicture,
+                                    onAskAi: (selectedText) => _openAi(
+                                      state.active!,
+                                      attachment: CattyAttachment(
+                                        label: '终端选区',
+                                        content: selectedText,
+                                      ),
+                                      prefillPrompt: '请分析以下终端输出/报错信息并给出排查建议：',
+                                    ),
                                   );
                                 }
                                 final fallback = state.active!;
@@ -570,6 +587,48 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                             ),
                 ),
                 if (visibleSession != null && !pictureInPicture)
+                  Builder(builder: (context) {
+                    final registry = ref.watch(cattySessionRegistryProvider);
+                    final currentCatty =
+                        registry.controllerFor(visibleSession.id);
+                    final otherPending =
+                        registry.pendingApprovalOutside(visibleSession.id);
+                    final showCurrent = currentCatty != null &&
+                        (currentCatty.sending ||
+                            currentCatty.awaitingStep != null ||
+                            (!currentCatty.sheetOpen &&
+                                currentCatty.hasUnreadCompletion));
+                    final pillController = (currentCatty?.awaitingStep != null)
+                        ? currentCatty
+                        : otherPending ?? (showCurrent ? currentCatty : null);
+                    if (pillController == null) {
+                      return const SizedBox.shrink();
+                    }
+                    final isOther =
+                        pillController.sessionId != visibleSession.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: CattyFloatingPill(
+                        controller: pillController,
+                        isOtherSession: isOther,
+                        onTap: () {
+                          final sessions = ref.read(sessionControllerProvider);
+                          final idx = sessions.sessions.indexWhere(
+                              (s) => s.id == pillController.sessionId);
+                          final target = idx >= 0
+                              ? sessions.sessions[idx]
+                              : visibleSession;
+                          if (isOther && idx >= 0) {
+                            ref
+                                .read(sessionControllerProvider.notifier)
+                                .activate(idx);
+                          }
+                          unawaited(_openAi(target));
+                        },
+                      ),
+                    );
+                  }),
+                if (visibleSession != null && !pictureInPicture)
                   TerminalSpecialKeys(
                     keyboardOpen: _keyboard.open,
                     onShowKeyboard: _keyboard.show,
@@ -620,6 +679,20 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                     filePath: filePath,
                                   );
                                   ref.read(homeTabProvider.notifier).state = 2;
+                                },
+                                onAskAi: (label, content, prompt) {
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (!mounted) return;
+                                    unawaited(_openAi(
+                                      visibleSession,
+                                      attachment: CattyAttachment(
+                                        label: label,
+                                        content: content,
+                                      ),
+                                      prefillPrompt: prompt,
+                                    ));
+                                  });
                                 },
                               ),
                             )
@@ -860,6 +933,14 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           transparentBackground: customBackground,
           onActivate: () => _focusSplitPane(paneIndex, paneSession, sessions),
           hasTopRightOverlay: true,
+          onAskAi: (selectedText) => _openAi(
+            paneSession,
+            attachment: CattyAttachment(
+              label: '终端选区',
+              content: selectedText,
+            ),
+            prefillPrompt: '请分析以下终端输出/报错信息并给出排查建议：',
+          ),
         ),
         Positioned(
           top: 8,
@@ -917,7 +998,23 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (_) => ServerMonitorSheet(session: session),
+      builder: (sheetContext) => ServerMonitorSheet(
+        session: session,
+        onAskAi: (summary) {
+          Navigator.of(sheetContext).pop();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(_openAi(
+              session,
+              attachment: CattyAttachment(
+                label: '性能监控快照',
+                content: summary,
+              ),
+              prefillPrompt: '请根据当前性能监控数据诊断服务器负载、内存与磁盘瓶颈，并给出优化建议。',
+            ));
+          });
+        },
+      ),
     );
   }
 
@@ -973,116 +1070,20 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
 
   bool _openingAi = false;
 
-  Future<void> _openAi(ActiveTerminalSession session) async {
+  Future<void> _openAi(
+    ActiveTerminalSession session, {
+    CattyAttachment? attachment,
+    String? prefillPrompt,
+  }) async {
     if (_openingAi) return;
     _openingAi = true;
-    // Chat needs its own idle/connect timeouts; the shared sync HTTP client
-    // intentionally imposes a shorter header timeout.
-    final service = AiService();
     try {
-      final repository = ref.read(vaultRepositoryProvider);
-      final settings = await repository.loadSettings();
-      final apiKey = await repository.readAiApiKey() ?? '';
-      final workspace = repository.aiWorkspace;
-      if (!mounted || !await confirmAiRisk(context, workspace)) return;
-      await workspace.migrateLegacyProvider(settings, apiKey);
-      var profiles = await workspace.profiles();
-      if (profiles.isEmpty) {
-        if (!mounted) return;
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => AiProvidersPage(workspace: workspace)));
-        profiles = await workspace.profiles();
-        if (profiles.isEmpty) return;
-      }
-      final savedProfile = await workspace.activeProfile();
-      final activeProfile = profiles.any((p) => p.id == savedProfile)
-          ? savedProfile
-          : profiles.first.id;
-      final preferredModel = activeProfile == null
-          ? null
-          : await workspace.preferredModel(activeProfile);
-      final remember = await workspace.remembersHistory(session.host.id);
-      final history = await workspace.conversation(session.host.id);
-      if (!mounted) return;
-      // iOS only lets the Dynamic Island change while the app is leaving the
-      // foreground, so later Catty alerts are notifications; ask while the
-      // user is here (iOS asks only once).
-      if (settings.aiBackgroundAlerts) {
-        unawaited(ref
-            .read(liveActivityControllerProvider)
-            .requestNotificationPermission());
-      }
-      await showAppleBottomSheet<void>(
-        context: context,
-        useSafeArea: true,
-        isScrollControlled: true,
-        showGrabHandle: false,
-        backgroundColor: Colors.transparent,
-        enableDrag: false,
-        builder: (context) => ResizableAiPanel(
-          builder: (onResize) => AiChatSheet(
-            onResize: onResize,
-            handleKeyboardInsets: false,
-            host: session.host,
-            settings: settings,
-            apiKey: apiKey,
-            service: service,
-            initialMessages: remember ? history.messages : const [],
-            initialSummary: remember ? history.summary : '',
-            workspace: workspace,
-            profiles: profiles,
-            initialProfileId: activeProfile,
-            initialProfileModel: preferredModel,
-            rememberHistory: remember,
-            onMessagesChanged: (_) {},
-            onTerminalContextChanged: (enabled) async {
-              final current = await repository.loadSettings();
-              await ref
-                  .read(settingsControllerProvider.notifier)
-                  .update(current.copyWith(aiIncludeTerminalContext: enabled));
-            },
-            terminalContext: () => terminalAiContextText(session.terminal),
-            onModelChanged: (model) async {
-              final current = await repository.loadSettings();
-              await ref.read(settingsControllerProvider.notifier).update(
-                    current.copyWith(aiModel: model),
-                  );
-            },
-            onReasoningEffortChanged: (effort) async {
-              final current = await repository.loadSettings();
-              await ref.read(settingsControllerProvider.notifier).update(
-                    current.copyWith(aiReasoningEffort: effort),
-                  );
-            },
-            // Catty's own commands use a separate exec channel on this
-            // session's SSH connection; Telnet has none (suggestions only).
-            commandRunner: session.sshClient == null
-                ? null
-                : SshAgentCommandRunner(() => session.sshClient),
-            onBackgroundAlert: (kind, title, body) {
-              if (!mounted) return;
-              ref.read(liveActivityControllerProvider).cattyStatus(CattyAlert(
-                    kind: kind,
-                    title: title,
-                    body: body,
-                    sessionId: session.id,
-                  ));
-            },
-            onApprovalModeChanged: (mode) async {
-              final current = await repository.loadSettings();
-              await ref.read(settingsControllerProvider.notifier).update(
-                    current.copyWith(aiApprovalMode: mode),
-                  );
-            },
-            onCommand: (command, execute) async {
-              ref.read(sessionControllerProvider.notifier).sendToSession(
-                    session.id,
-                    command,
-                    enter: execute,
-                  );
-            },
-          ),
-        ),
+      await launchCattyForSession(
+        context,
+        ref,
+        session,
+        attachment: attachment,
+        prefillPrompt: prefillPrompt,
       );
     } catch (error) {
       if (mounted) {
@@ -1091,7 +1092,6 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
         ).showSnackBar(SnackBar(content: LText('$error')));
       }
     } finally {
-      service.close();
       _openingAi = false;
     }
   }

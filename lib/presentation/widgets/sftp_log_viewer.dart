@@ -62,11 +62,16 @@ Future<void> showSftpLogViewer(
   BuildContext context, {
   required FileTransferService service,
   required RemoteEntry entry,
+  void Function(String logExcerpt)? onAskAi,
 }) =>
     showDialog<void>(
       context: context,
       builder: (_) => Dialog.fullscreen(
-        child: SftpLogViewer(service: service, entry: entry),
+        child: SftpLogViewer(
+          service: service,
+          entry: entry,
+          onAskAi: onAskAi,
+        ),
       ),
     );
 
@@ -76,11 +81,13 @@ class SftpLogViewer extends StatefulWidget {
     required this.service,
     required this.entry,
     this.tailRunner,
+    this.onAskAi,
   });
 
   final FileTransferService service;
   final RemoteEntry entry;
   final LogTailStreamRunner? tailRunner;
+  final void Function(String logExcerpt)? onAskAi;
 
   @override
   State<SftpLogViewer> createState() => _SftpLogViewerState();
@@ -553,6 +560,19 @@ class _SftpLogViewerState extends State<SftpLogViewer> {
               color: _autoScroll ? scheme.primary : scheme.onSurfaceVariant,
             ),
           ),
+          if (widget.onAskAi != null)
+            IconButton(
+              key: const ValueKey('sftp-log-ask-ai'),
+              tooltip: localized('让 Catty 分析日志'),
+              onPressed: visible.isEmpty
+                  ? null
+                  : () {
+                      final start =
+                          visible.length > 120 ? visible.length - 120 : 0;
+                      widget.onAskAi!(visible.sublist(start).join('\n'));
+                    },
+              icon: const Icon(Icons.auto_awesome_outlined),
+            ),
           IconButton(
             key: const ValueKey('sftp-log-copy'),
             tooltip: localized('复制日志'),

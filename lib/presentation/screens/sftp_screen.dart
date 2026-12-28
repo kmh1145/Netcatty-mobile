@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../application/catty_launcher.dart';
+import '../../application/catty_session_controller.dart';
 import '../../application/session_controller.dart';
 import '../../application/home_navigation.dart';
 import '../../application/settings_controller.dart';

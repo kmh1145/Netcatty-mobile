@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private var documentTreeChannel: DocumentTreeChannel? = null
     private var pdfPreviewChannel: PdfPreviewChannel? = null
     private var pictureInPictureChannel: MethodChannel? = null
+    private var cattyNotificationChannel: CattyNotificationChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -27,6 +28,10 @@ class MainActivity : FlutterActivity() {
         pdfPreviewChannel = PdfPreviewChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
+        cattyNotificationChannel = CattyNotificationChannel(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger,
+        ).also { it.handleIntent(intent) }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "app.netcatty.mobile/connection",
@@ -97,11 +102,19 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        cattyNotificationChannel?.handleIntent(intent)
+    }
+
     override fun onDestroy() {
         documentTreeChannel?.dispose()
         documentTreeChannel = null
         pdfPreviewChannel?.dispose()
         pdfPreviewChannel = null
+        cattyNotificationChannel?.dispose()
+        cattyNotificationChannel = null
         pictureInPictureChannel?.setMethodCallHandler(null)
         pictureInPictureChannel = null
         super.onDestroy()
