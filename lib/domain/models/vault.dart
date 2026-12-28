@@ -62,6 +62,12 @@ class VaultData {
   final Map<String, dynamic> extras;
   final Set<String> _presentFields;
 
+  List<String> get snippetPackages =>
+      (extras['snippetPackages'] as List? ?? const [])
+          .map((value) => value.toString())
+          .where((value) => value.isNotEmpty)
+          .toList(growable: false);
+
   VaultData copyWith({
     List<HostProfile>? hosts,
     List<SshKeyProfile>? keys,

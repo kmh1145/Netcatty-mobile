@@ -244,6 +244,50 @@ void main() {
     final candidates = presence['candidates'] as List;
     expect((candidates.single as Map)['tombstone'], isTrue);
   });
+
+  test('v2 preserves browserBookmarks, monitorPanels, and top-level aiSessions',
+      () {
+    final base = _desktopV2Vault();
+    final desired = VaultData.fromJson({
+      ...base.toJson(legacySyncSnapshot: true),
+      'browserBookmarks': [
+        {
+          'id': 'bm-1',
+          'title': 'Grafana',
+          'url': 'https://example.com',
+          'scope': 'all-hosts',
+          'icon': 'globe',
+          'color': 'blue',
+          'order': 0,
+          'createdAt': 10,
+          'updatedAt': 10,
+        },
+      ],
+      'monitorPanels': [
+        {'id': 'mp-1', 'label': 'Prod Cluster'},
+      ],
+      'aiSessions': [
+        {
+          'id': 'ai-1',
+          'title': 'Debug session',
+          'updatedAt': 123,
+          'messages': [
+            {'id': 'm1', 'role': 'user', 'content': 'check disk'},
+          ],
+        },
+      ],
+    });
+    final updated = updateConvergentSyncPayload(
+      remote: base,
+      desired: desired,
+      deviceId: 'mobile-device',
+      timestamp: 300,
+    );
+    validateConvergentSyncPayload(updated);
+    expect((updated.extras['browserBookmarks'] as List).length, 1);
+    expect((updated.extras['monitorPanels'] as List).length, 1);
+    expect((updated.extras['aiSessions'] as List).single['id'], 'ai-1');
+  });
 }
 
 VaultData _desktopV2Vault() => desktopV2Vault();

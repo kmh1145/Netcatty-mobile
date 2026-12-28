@@ -1,5 +1,13 @@
 # Netcatty Mobile
 
+### 1.7.3-beta.1 主要改动
+
+- **上游 Netcatty 2.0 同步与凭据兼容加固**：`convergentSync` v2 与旧版三方合并补齐 `browserBookmarks`、`monitorPanels` 和顶层 `aiSessions`（含消息级去重合并与删除墓碑），避免回写云端时报错或覆盖桌面端 AI 会话；`VaultRepository` 补齐全部 11 个凭据槽位分离（新增 `host.totp.uri` 与 `groupConfigs.proxyConfig.password`），并在认证边界拦截 `enc:v1:` 占位符。
+- **RFC 6238 TOTP 二步验证与子分组搜索**：主机编辑支持配置 `otpauth://totp` 或 Base32 密钥（加密保存于安全存储），SSH `keyboard-interactive` 登录支持单次安全自动填入（剩余不足 2 秒自动等待下一周期）与手动一键填入；主机长按菜单支持一键复制验证码，分组筛选支持匹配 `group/...` 子分组及用户名/端口搜索。
+- **参数化命令片段、分类与脚本保护**：支持上游同源 `{{参数名:默认值}}` 模板（跳过 Go Template 语法）、发送前参数预览填写弹窗、片段分类筛选与目标主机确认；保留桌面端连接脚本的 `kind: 'script'` 字段并阻止误粘贴至终端。
+- **Vault Markdown 笔记**：新增笔记列表（搜索、分组、置顶、冲突副本标识）与 Markdown 阅读/编辑页，与桌面端加密无损同步。
+- **远程端口转发（`-R`）与稳定性修复**：新增 SSH 远程端口转发并修复会话关闭/断开时的转发端口泄漏与管道异常；SFTP 支持通道异常自愈、并发建连合并及覆盖文件时保留符号链接与尽力恢复 `uid`/`gid` 和权限位（对齐上游 `#4856`）；补齐 Catty Agent 超时/取消 `SIGTERM`、自动重连旧会话释放与多处弹窗控制器清理，并移除无引用的 `go_router` 与 `cupertino_icons`。
+
 ### 1.7.0 主要改动
 
 - **端内 SSH 密钥生成、私钥导出与一键部署公钥（#58）**：支持在密钥管理页生成 Ed25519（默认推荐）及 RSA 2048/4096 密钥对并存入加密保险库，支持导出私钥及一键幂等部署公钥到远端 `~/.ssh/authorized_keys`（自动处理 `~/.ssh` 权限与属主）。

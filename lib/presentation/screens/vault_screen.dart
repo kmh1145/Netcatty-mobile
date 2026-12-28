@@ -10,6 +10,7 @@ import '../../application/session_controller.dart';
 import '../../application/settings_controller.dart';
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../domain/services/totp_service.dart';
 import '../../infrastructure/ssh/host_auth_resolver.dart';
 import '../../infrastructure/ssh/host_connection_info_formatter.dart';
 import '../../infrastructure/ssh/host_probe_service.dart';
@@ -24,6 +25,7 @@ import '../widgets/glass.dart';
 import '../widgets/host_system_icon.dart';
 import '../widgets/ssh_auth_dialogs.dart';
 import '../widgets/ssh_key_deploy_dialog.dart';
+import 'notes_screen.dart';
 
 class VaultScreen extends ConsumerStatefulWidget {
   const VaultScreen({super.key});
@@ -175,13 +177,18 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
       });
     }
     final filtered = (vault?.hosts ?? const <HostProfile>[]).where((host) {
-      final query = _search.text.toLowerCase();
+      final query = _search.text.trim().toLowerCase();
       final matchesQuery = query.isEmpty ||
           host.label.toLowerCase().contains(query) ||
           host.hostname.toLowerCase().contains(query) ||
+          host.username.toLowerCase().contains(query) ||
+          '${host.hostname}:${host.port}'.toLowerCase().contains(query) ||
           host.tags.any((tag) => tag.toLowerCase().contains(query));
-      return matchesQuery &&
-          (selectedGroup == null || host.group == selectedGroup);
+      final hostGroup = host.group?.trim() ?? '';
+      final matchesGroup = selectedGroup == null ||
+          hostGroup == selectedGroup ||
+          hostGroup.startsWith('$selectedGroup/');
+      return matchesQuery && matchesGroup;
     });
     final hosts = sortHosts(
       filtered,
@@ -229,6 +236,10 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                         ref.read(settingsControllerProvider.notifier);
                     if (value == 'reorder') {
                       _reorderHosts();
+                    } else if (value == 'notes') {
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => const NotesScreen()),
+                      );
                     } else if (value == 'probe') {
                       _scheduleProbe(force: true);
                     } else if (value.startsWith('sort:')) {
@@ -283,6 +294,13 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                       value: 'probe',
                       label: '刷新在线状态',
                       icon: Icons.network_ping,
+                    ),
+                    const AppleMenuEntry(
+                      key: ValueKey('vault-notes-menu-item'),
+                      value: 'notes',
+                      label: '笔记',
+                      icon: Icons.description_outlined,
+                      startsSection: true,
                     ),
                   ],
                   // The menu button handles the tap; the glass button is
@@ -598,6 +616,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
             label: '部署公钥',
             icon: Icons.vpn_key_outlined,
           ),
+        if (host.totpUri?.isNotEmpty == true)
+          const ContextMenuAction(
+            value: _HostMenu.copyTotp,
+            label: '复制 TOTP 验证码',
+            icon: Icons.security_outlined,
+          ),
         const ContextMenuAction(
           value: _HostMenu.copyIp,
           label: '复制 IP',
@@ -636,6 +660,8 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
           ref: ref,
           initialHost: host,
         );
+      case _HostMenu.copyTotp:
+        _copyHostTotp(host);
       case _HostMenu.copyIp:
         _copyHostIp(host);
       case _HostMenu.copyConnectionInfo:
@@ -646,6 +672,27 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
         _editHost(host);
       case _HostMenu.delete:
         _confirmDeleteHost(host);
+    }
+  }
+
+  void _copyHostTotp(HostProfile host) {
+    final uri = host.totpUri;
+    if (uri == null || uri.isEmpty) return;
+    try {
+      final result = TotpEngine.generateNow(TotpEngine.parseInput(uri));
+      Clipboard.setData(ClipboardData(text: result.code));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: LText(
+            '已复制 TOTP 验证码（剩余 ${result.secondsRemaining} 秒）',
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } on FormatException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: LText('TOTP 密钥无效：${e.message}')),
+      );
     }
   }
 
@@ -676,11 +723,33 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
     ref.read(homeTabProvider.notifier).state = 1;
     try {
       await ref.read(sessionControllerProvider.notifier).connect(
-            host,
-            _verifyHostKey,
-            keyboardInteractive: _promptKeyboardInteractive,
-            requestPassphrase: _promptKeyPassphrase,
+        host,
+        _verifyHostKey,
+        keyboardInteractive: (name, instruction, prompts) {
+          final vault = ref.read(vaultControllerProvider).data;
+          final latestHost = vault?.hosts.firstWhere(
+                (value) => value.id == host.id,
+                orElse: () => host,
+              ) ??
+              host;
+          final effectiveTotpUri = vault == null
+              ? latestHost.totpUri
+              : resolveHostAuth(
+                  latestHost,
+                  identities: vaultIdentitiesOf(vault),
+                  groupConfigs: vaultGroupConfigsOf(vault),
+                  proxyProfiles: vault.proxyProfiles,
+                  keys: vault.keys,
+                ).totpUri;
+          return _promptKeyboardInteractive(
+            name,
+            instruction,
+            prompts,
+            totpUri: effectiveTotpUri,
           );
+        },
+        requestPassphrase: _promptKeyPassphrase,
+      );
       // No "connected" snackbar: it covered the terminal toolbar for four
       // seconds, and the tab and host list already show the connection.
       await _savePendingPassphrases();
@@ -860,13 +929,17 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
   Future<List<String>?> _promptKeyboardInteractive(
     String name,
     String instruction,
-    List<({bool echo, String text})> prompts,
-  ) =>
+    List<({bool echo, String text})> prompts, {
+    String? totpUri,
+  }) =>
       promptKeyboardInteractiveDialog(
         context: context,
         name: name,
         instruction: instruction,
         prompts: prompts,
+        generateTotp: totpUri?.isNotEmpty == true
+            ? () => TotpEngine.currentCodeFromInput(totpUri)
+            : null,
       );
 
   /// Passphrases the user asked to remember. They are written to the vault
@@ -1372,6 +1445,7 @@ enum _HostAction { connect, edit }
 enum _HostMenu {
   connect,
   deployKey,
+  copyTotp,
   copyIp,
   copyConnectionInfo,
   details,

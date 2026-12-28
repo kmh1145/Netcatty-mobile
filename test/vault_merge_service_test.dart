@@ -254,4 +254,78 @@ void main() {
     expect(applied['knownHosts'], local.toJson()['knownHosts']);
     expect((applied['hosts'] as List).single['lastConnectedAt'], 100);
   });
+
+  test('three-way merge merges aiSessions messages and respects tombstones',
+      () {
+    final base = VaultData.fromJson({
+      'hosts': const [],
+      'keys': const [],
+      'snippets': const [],
+      'customGroups': const [],
+      'browserBookmarks': [
+        {'id': 'bm-1', 'title': 'Old'},
+      ],
+      'monitorPanels': [
+        {'id': 'mp-1', 'label': 'Cluster'},
+      ],
+      'aiSessions': [
+        {
+          'id': 'chat-1',
+          'updatedAt': 100,
+          'messages': [
+            {'id': 'm1', 'role': 'user', 'content': 'hi'},
+          ],
+        },
+        {
+          'id': 'chat-deleted',
+          'updatedAt': 90,
+          'messages': const [],
+        },
+      ],
+    });
+    final local = VaultData.fromJson({
+      ...base.toJson(),
+      'aiSessions': [
+        {
+          'id': 'chat-1',
+          'updatedAt': 150,
+          'messages': [
+            {'id': 'm1', 'role': 'user', 'content': 'hi'},
+            {'id': 'm2', 'role': 'user', 'content': 'local follow-up'},
+          ],
+        },
+        {
+          'id': 'chat-deleted',
+          'updatedAt': 90,
+          'messages': const [],
+        },
+      ],
+    });
+    final remote = VaultData.fromJson({
+      ...base.toJson(),
+      'aiSessions': [
+        {
+          'id': 'chat-1',
+          'updatedAt': 200,
+          'messages': [
+            {'id': 'm1', 'role': 'user', 'content': 'hi'},
+            {'id': 'm3', 'role': 'assistant', 'content': 'remote reply'},
+          ],
+        },
+      ],
+      'syncMeta': {
+        'deletions': [
+          {'entityType': 'aiSessions', 'id': 'chat-deleted', 'deletedAt': 180},
+        ],
+      },
+    });
+
+    final merged = mergeVaults(base: base, local: local, remote: remote);
+    final sessions = (merged.extras['aiSessions'] as List).cast<Map>();
+    expect(sessions.map((s) => s['id']), ['chat-1']);
+    final messages = (sessions.single['messages'] as List).cast<Map>();
+    expect(messages.map((m) => m['id']).toSet(), {'m1', 'm2', 'm3'});
+    expect((merged.extras['browserBookmarks'] as List).length, 1);
+    expect((merged.extras['monitorPanels'] as List).length, 1);
+  });
 }

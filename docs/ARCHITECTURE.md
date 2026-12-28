@@ -60,7 +60,7 @@ flowchart LR
 
 `HostProfile` 和 `VaultData` 保存原始 JSON Map，并通过 typed getter 读取移动端认识的字段。这个设计用于兼容桌面端和未来插件字段：反序列化后再序列化时，不能只重建已知字段，否则会丢失桌面端数据。
 
-普通 Vault 快照保存在 `SharedPreferences`，保存前由 `VaultRepository` 分离敏感值；密码、私钥、私钥口令、桌面端同步 `identities` / `groupConfigs` 密码、同步主密码、Provider Token 和 AI API Key 存入 `FlutterSecureStorage`：
+普通 Vault 快照保存在 `SharedPreferences`，保存前由 `VaultRepository` 分离全部 11 个敏感凭据槽位；密码、Telnet 密码、代理密码、TOTP URI、私钥、私钥口令、桌面端同步 `identities` / `groupConfigs` 密码与分组代理密码、同步主密码、Provider Token 和 AI API Key 存入 `FlutterSecureStorage`：
 
 - Android：Encrypted Shared Preferences / Keystore
 - iOS：Keychain，设备绑定的可访问级别

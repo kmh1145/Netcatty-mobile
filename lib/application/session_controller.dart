@@ -9,6 +9,7 @@ import '../infrastructure/ssh/ssh_service.dart';
 import '../infrastructure/ssh/server_monitor_service.dart';
 import '../infrastructure/ssh/shell_command_capture.dart';
 import '../infrastructure/ssh/terminal_session_reset.dart';
+import 'port_forward_controller.dart';
 import 'vault_controller.dart';
 
 enum PendingConnectionPhase { connecting, failed }
@@ -99,16 +100,22 @@ final sessionControllerProvider =
     ref.watch(sshServiceProvider),
     ref.watch(vaultControllerProvider.notifier),
     ref,
+    portForwardController: ref.watch(portForwardControllerProvider.notifier),
   ),
 );
 
 class SessionController extends StateNotifier<SessionState> {
-  SessionController(this.service, this.vaultController, this.ref)
-      : super(const SessionState());
+  SessionController(
+    this.service,
+    this.vaultController,
+    this.ref, {
+    this.portForwardController,
+  }) : super(const SessionState());
 
   final SshService service;
   final VaultController vaultController;
   final Ref ref;
+  final PortForwardController? portForwardController;
   bool _reconnecting = false;
   bool _backgrounded = false;
   bool _backgroundMaintenanceRunning = false;
@@ -249,6 +256,7 @@ class SessionController extends StateNotifier<SessionState> {
         targetHost,
         source.verifyHostKey,
         keyboardInteractive: source.keyboardInteractive,
+        requestPassphrase: source.requestPassphrase,
         sessionId: sessionId,
         selectPending: false,
         activateOnConnect: false,
@@ -273,6 +281,7 @@ class SessionController extends StateNotifier<SessionState> {
       host,
       parent.verifyHostKey,
       keyboardInteractive: parent.keyboardInteractive,
+      requestPassphrase: parent.requestPassphrase,
     );
   }
 
@@ -305,11 +314,16 @@ class SessionController extends StateNotifier<SessionState> {
             groupConfigs: vaultGroupConfigsOf(vault),
             verifyHostKey: old.verifyHostKey,
             keyboardInteractive: old.keyboardInteractive,
+            requestPassphrase: old.requestPassphrase,
             terminal: old.terminal,
           );
           final sessions = [...state.sessions];
           final current = sessions.indexWhere((value) => value.id == old.id);
-          if (current >= 0) sessions[current] = replacement;
+          if (current >= 0) {
+            sessions[current] = replacement;
+          }
+          old.abort();
+          old.input.dispose();
           state = state.copyWith(
             sessions: sessions,
             activeIndex: state.activeIndex.clamp(0, sessions.length - 1),
@@ -460,6 +474,8 @@ class SessionController extends StateNotifier<SessionState> {
     session.monitor?.stop();
     session.processMonitor?.stop();
     session.networkMonitor?.stop();
+    final forwards = portForwardController;
+    if (forwards != null) unawaited(forwards.stopForSession(session.id));
     if (session.closedByUser || !session.connected) return;
     session.connected = false;
     session.terminal.write(
@@ -566,6 +582,8 @@ class SessionController extends StateNotifier<SessionState> {
     final sessions = [...state.sessions];
     final removed = sessions.removeAt(index);
     _lastCommands.remove(removed.id);
+    final forwards = portForwardController;
+    if (forwards != null) unawaited(forwards.stopForSession(removed.id));
     await removed.close();
     var activeIndex = state.activeIndex;
     if (index < activeIndex) {
@@ -614,6 +632,8 @@ class SessionController extends StateNotifier<SessionState> {
       session.processMonitor?.stop();
       session.networkMonitor?.stop();
     }
+    final forwards = portForwardController;
+    if (forwards != null) unawaited(forwards.stopAll());
     _backgroundMaintenanceTimer?.cancel();
     super.dispose();
   }

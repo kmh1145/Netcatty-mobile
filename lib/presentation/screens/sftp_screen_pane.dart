@@ -1012,30 +1012,15 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
     }
   }
 
-  Future<String?> _ask(String title, String hint, [String initial = '']) {
-    final controller = TextEditingController(text: initial);
-    return showAppleDialog<String>(
-      context: context,
-      builder: (context) => AppleAlertDialog(
-        title: LText(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: LInputDecoration(hintText: hint),
+  Future<String?> _ask(String title, String hint, [String initial = '']) =>
+      showAppleDialog<String>(
+        context: context,
+        builder: (context) => _SftpTextPromptDialog(
+          title: title,
+          hint: hint,
+          initial: initial,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const LText('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const LText('确定'),
-          ),
-        ],
-      ),
-    );
-  }
+      );
 
   Future<int?> _askPermissions(RemoteEntry entry) => showAppleDialog<int>(
         context: context,
@@ -1092,6 +1077,52 @@ class _TransferProgressSnapshot {
     if (preparing || total == null || total <= 0) return null;
     return (transferredBytes / total).clamp(0.0, 1.0).toDouble();
   }
+}
+
+class _SftpTextPromptDialog extends StatefulWidget {
+  const _SftpTextPromptDialog({
+    required this.title,
+    required this.hint,
+    required this.initial,
+  });
+
+  final String title;
+  final String hint;
+  final String initial;
+
+  @override
+  State<_SftpTextPromptDialog> createState() => _SftpTextPromptDialogState();
+}
+
+class _SftpTextPromptDialogState extends State<_SftpTextPromptDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppleAlertDialog(
+        title: LText(widget.title),
+        content: TextField(
+          controller: _controller,
+          autofocus: true,
+          decoration: LInputDecoration(hintText: widget.hint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const LText('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _controller.text.trim()),
+            child: const LText('确定'),
+          ),
+        ],
+      );
 }
 
 class _TransferProgressTracker {

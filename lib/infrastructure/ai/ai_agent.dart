@@ -137,6 +137,11 @@ class SshAgentCommandRunner implements AgentCommandRunner {
       await finished.future;
     } finally {
       timer.cancel();
+      if (timedOut || cancellation.isCancelled) {
+        try {
+          process.kill(SSHSignal.TERM);
+        } catch (_) {/* Best effort: server may ignore TERM or be gone. */}
+      }
       process.close();
     }
     cancellation.check();

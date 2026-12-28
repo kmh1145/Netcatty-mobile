@@ -111,6 +111,19 @@ abstract class FileTransferService {
   Future<void> setPermissions(String path, int mode) =>
       Future<void>.error(UnsupportedError('当前文件来源不支持修改权限'));
 
+  /// Inspects an existing destination before overwrite so remote transfers can
+  /// preserve symlinks and restore owner/mode bits best-effort.
+  Future<({bool isSymlink, int? mode, int? uid, int? gid})?>
+      inspectExistingTarget(String path) async => null;
+
+  /// Restores captured ownership/mode attributes best-effort after overwriting.
+  Future<void> restoreTargetAttributes(
+    String path, {
+    int? mode,
+    int? uid,
+    int? gid,
+  }) async {}
+
   Future<Uint8List> readBytes(String path) async {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in readStream(path)) {
@@ -327,6 +340,8 @@ class SftpService extends FileTransferService {
   }
 
   SftpClient? _client;
+  SSHClient? _clientOwner;
+  Future<SftpClient>? _openingClient;
 
   @override
   String get id => 'ssh:${session.id}';
@@ -339,10 +354,131 @@ class SftpService extends FileTransferService {
   @override
   bool get supportsUnixPermissions => true;
 
-  Future<SftpClient> get _sftp async {
+  void _invalidateClient(SftpClient? client) {
+    if (client == null || identical(_client, client)) {
+      _client = null;
+      _clientOwner = null;
+    }
+    if (client != null) {
+      unawaited(client.close().catchError((Object _) {}));
+    }
+  }
+
+  Future<SftpClient> get _sftp {
     final ssh = session.sshClient;
-    if (ssh == null) throw StateError('当前会话不支持 SFTP');
-    return _client ??= await ssh.sftp();
+    if (ssh == null) {
+      return Future<SftpClient>.error(StateError('当前会话不支持 SFTP'));
+    }
+    final existing = _client;
+    if (existing != null && identical(_clientOwner, ssh)) {
+      return Future<SftpClient>.value(existing);
+    }
+    if (existing != null && !identical(_clientOwner, ssh)) {
+      _invalidateClient(existing);
+    }
+    final inflight = _openingClient;
+    if (inflight != null && identical(_clientOwner, ssh)) {
+      return inflight;
+    }
+    _clientOwner = ssh;
+    late final Future<SftpClient> openFuture;
+    openFuture = ssh.sftp().then((client) {
+      if (identical(_clientOwner, ssh)) {
+        _client = client;
+      } else {
+        unawaited(client.close().catchError((Object _) {}));
+      }
+      return client;
+    }).whenComplete(() {
+      if (identical(_openingClient, openFuture)) {
+        _openingClient = null;
+      }
+    });
+    _openingClient = openFuture;
+    return openFuture;
+  }
+
+  Future<T> _runWithSftp<T>(Future<T> Function(SftpClient sftp) action) async {
+    final sftp = await _sftp;
+    try {
+      return await action(sftp);
+    } on SftpStatusError {
+      rethrow;
+    } on SftpAbortError {
+      _invalidateClient(sftp);
+      rethrow;
+    } on SftpError {
+      _invalidateClient(sftp);
+      rethrow;
+    } on StateError {
+      _invalidateClient(sftp);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<({bool isSymlink, int? mode, int? uid, int? gid})?>
+      inspectExistingTarget(String path) async {
+    return _runWithSftp((sftp) async {
+      try {
+        final lstat = await sftp.stat(path, followLink: false);
+        if (lstat.mode?.type == SftpFileType.symbolicLink) {
+          try {
+            final target = await sftp.stat(path, followLink: true);
+            return (
+              isSymlink: true,
+              mode: target.mode == null ? null : (target.mode!.value & 0xfff),
+              uid: target.userID,
+              gid: target.groupID,
+            );
+          } on SftpStatusError {
+            return (
+              isSymlink: true,
+              mode: null,
+              uid: null,
+              gid: null,
+            );
+          }
+        }
+        return (
+          isSymlink: false,
+          mode: lstat.mode == null ? null : (lstat.mode!.value & 0xfff),
+          uid: lstat.userID,
+          gid: lstat.groupID,
+        );
+      } on SftpStatusError {
+        return null;
+      }
+    });
+  }
+
+  @override
+  Future<void> restoreTargetAttributes(
+    String path, {
+    int? mode,
+    int? uid,
+    int? gid,
+  }) async {
+    if (mode == null && uid == null && gid == null) return;
+    final sftp = await _sftp;
+    // Apply ownership first because POSIX chown clears suid/sgid bits.
+    if (uid != null || gid != null) {
+      try {
+        await sftp.setStat(path, SftpFileAttrs(userID: uid, groupID: gid));
+      } on Object {
+        // Best-effort: non-root clients cannot chown to another user.
+      }
+    }
+    if (mode != null) {
+      try {
+        await sftp.setStat(
+          path,
+          SftpFileAttrs(mode: SftpFileMode.value(mode & 0xfff)),
+        );
+      } on Object {
+        // Best-effort: never fail an already committed upload.
+      }
+    }
   }
 
   @override
@@ -360,7 +496,7 @@ class SftpService extends FileTransferService {
 
   @override
   Future<List<RemoteEntry>> list(String path) async {
-    final entries = await (await _sftp).listdir(path);
+    final entries = await _runWithSftp((sftp) => sftp.listdir(path));
     return entries
         .where((item) =>
             item.filename != '.' &&
@@ -442,37 +578,39 @@ class SftpService extends FileTransferService {
   @override
   Future<int?> fileSize(String path) async {
     try {
-      return (await (await _sftp).stat(path)).size;
+      return await _runWithSftp((sftp) async => (await sftp.stat(path)).size);
     } on SftpStatusError {
       return null;
     }
   }
 
   @override
-  Future<void> mkdir(String path) async => (await _sftp).mkdir(path);
+  Future<void> mkdir(String path) => _runWithSftp((sftp) => sftp.mkdir(path));
 
   @override
   Future<void> ensureDirectory(String path) async {
     try {
       await mkdir(path);
     } on SftpStatusError {
-      final existing = await (await _sftp).stat(path);
+      final existing = await _runWithSftp((sftp) => sftp.stat(path));
       if (existing.mode?.type != SftpFileType.directory) rethrow;
     }
   }
 
   @override
-  Future<void> rename(String from, String to) async =>
-      (await _sftp).rename(from, to);
+  Future<void> rename(String from, String to) =>
+      _runWithSftp((sftp) => sftp.rename(from, to));
 
   @override
   Future<void> setPermissions(String path, int mode) async {
     if (mode < 0 || mode > 0xfff) {
       throw StateError('Unix 权限必须在 0000 到 7777 之间');
     }
-    await (await _sftp).setStat(
-      path,
-      SftpFileAttrs(mode: SftpFileMode.value(mode)),
+    await _runWithSftp(
+      (sftp) => sftp.setStat(
+        path,
+        SftpFileAttrs(mode: SftpFileMode.value(mode)),
+      ),
     );
   }
 
@@ -743,6 +881,33 @@ Future<int> transferEntry(
       return;
     }
 
+    final existing = await target.inspectExistingTarget(currentTargetPath);
+    if (existing?.isSymlink == true) {
+      var fileProgress = 0;
+      await target.writeStream(
+        currentTargetPath,
+        cancelOnDemand(
+          source.readStream(current.path, startOffset: 0),
+          cancellationToken,
+        ),
+        startOffset: 0,
+        truncate: true,
+        onProgress: (value) {
+          fileProgress = value;
+          onProgress?.call(transferred + value);
+        },
+      );
+      cancellationToken?.throwIfCancelled();
+      await target.restoreTargetAttributes(
+        currentTargetPath,
+        mode: existing!.mode,
+        uid: existing.uid,
+        gid: existing.gid,
+      );
+      transferred += fileProgress;
+      return;
+    }
+
     final partialPath = target.joinPath(
       directory,
       '.${current.name}.netcatty-part',
@@ -769,6 +934,14 @@ Future<int> transferEntry(
     );
     cancellationToken?.throwIfCancelled();
     await target.rename(partialPath, currentTargetPath);
+    if (existing != null) {
+      await target.restoreTargetAttributes(
+        currentTargetPath,
+        mode: existing.mode,
+        uid: existing.uid,
+        gid: existing.gid,
+      );
+    }
     transferred = baseline + fileProgress;
   }
 
@@ -795,6 +968,28 @@ Future<int> writeStreamAtomically(
   TransferProgressCallback? onProgress,
   TransferCancellationToken? cancellationToken,
 }) async {
+  final existing = await target.inspectExistingTarget(finalPath);
+  if (existing?.isSymlink == true) {
+    var written = 0;
+    await target.writeStream(
+      finalPath,
+      cancelOnDemand(source, cancellationToken),
+      startOffset: 0,
+      truncate: true,
+      onProgress: (value) {
+        written = value;
+        onProgress?.call(value);
+      },
+    );
+    cancellationToken?.throwIfCancelled();
+    await target.restoreTargetAttributes(
+      finalPath,
+      mode: existing!.mode,
+      uid: existing.uid,
+      gid: existing.gid,
+    );
+    return written;
+  }
   final partialPath = '$finalPath.netcatty-part';
   var resumeOffset = await target.fileSize(partialPath) ?? 0;
   if (resumeOffset < 0 || resumeOffset > totalBytes) resumeOffset = 0;
@@ -815,6 +1010,14 @@ Future<int> writeStreamAtomically(
   );
   cancellationToken?.throwIfCancelled();
   await target.rename(partialPath, finalPath);
+  if (existing != null) {
+    await target.restoreTargetAttributes(
+      finalPath,
+      mode: existing.mode,
+      uid: existing.uid,
+      gid: existing.gid,
+    );
+  }
   return resumeOffset + written;
 }
 

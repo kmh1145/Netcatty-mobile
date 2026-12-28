@@ -41,7 +41,10 @@ Netcatty-mobile/
 
 | 文件 | 主要类型 | 修改注意事项 |
 | --- | --- | --- |
-| `models/host.dart` | `HostProfile`、`SshKeyProfile`（含公钥/指纹只读视图）、`CommandSnippet`、`ProxyProfile` | 保留原始 Map 的未知字段；认证字段与安全存储键保持一致 |
+| `models/host.dart` | `HostProfile`（含 `totp` 只读视图）、`SshKeyProfile`（含公钥/指纹只读视图）、`CommandSnippet`（含 `kind`/`package`/`targets`）、`ProxyProfile` | 保留原始 Map 的未知字段；认证字段与安全存储键保持一致 |
+| `models/note.dart` | `VaultNote`、`vaultNotesOf`、`vaultNoteGroupsOf`、`withVaultNotes` | 桌面端兼容的 Markdown 笔记模型，保留未知字段并随保险库同步 |
+| `services/totp_service.dart` | `TotpEngine`、`ParsedTotp`、`TotpCode` | 基于 `pointycastle` 的同步 RFC 6238 TOTP 生成、URI 解析与 MFA 安全自动提交规划 |
+| `services/snippet_template.dart` | `SnippetTemplate`、`SnippetParameter` | 上游同源 `{{param:default}}` 模板解析与渲染（跳过 Go Template 块） |
 | `models/sftp_bookmark.dart` | `SftpBookmark`、`HostSftpBookmarks` | 纯本机存储，不进入云同步 Vault |
 | `models/vault.dart` | `VaultData` | 桌面/移动兼容的顶层保险库；新增字段需要兼容旧数据 |
 | `models/settings.dart` | `AppSettings`、`SyncConnection`、`TerminalCustomKey`、`TerminalHighlightRule` | 默认快捷键、关键字高亮、TCP 探测、SFTP 打包流式下载等本机偏好 |
@@ -115,7 +118,8 @@ Netcatty-mobile/
 | `storage/sftp_bookmark_store.dart` | 按主机存储的 SFTP 目录书签与最近访问路径持久化（纯本机） |
 | `sync/netcatty_crypto.dart` | 桌面兼容 PBKDF2 + AES-GCM 加密格式；派生与加解密在后台 isolate 执行，并缓存最近的派生密钥 |
 | `sync/cloud_sync_service.dart` | WebDAV/Gist/S3 读写与回读验证、加密基线/待确认副本、Gist 发现；返回结果由统一协调器应用 |
-| `sync/convergent_sync_adapter.dart` | 桌面 v2 副本的增量写入、因果寄存器合并、物化与格式一致性验证 |
+| `sync/convergent_sync_adapter.dart` | 桌面 v2 副本的增量写入、因果寄存器合并（含 `browserBookmarks`/`monitorPanels` 与 `aiSessions` 透传）、物化与格式一致性验证 |
+| `sync/credential_placeholder.dart` | 识别并清洗 Chromium/Electron `safeStorage` 遗留的 `enc:v1:` 占位符 |
 | `sync/sync_safety.dart` | 与桌面端相同的数据异常缩减保护 |
 | `sync/vault_merge_service.dart` | 与桌面端一致的 base/local/remote 三方合并、删除墓碑、同步投影与本地遥测保留 |
 | `sync/github_auth_service.dart` | GitHub OAuth Device Flow、轮询、网络重试和用户信息读取 |
@@ -144,7 +148,8 @@ Netcatty-mobile/
 | `screens/vault_screen.dart` | 主机搜索、筛选、网格/列表/树形视图、连接详情与编辑入口 |
 | `screens/terminal_screen.dart` / `terminal_screen_pane.dart` | Pending 弹窗、多标签、终端输入、分屏、全屏、选区和底部工具栏 |
 | `screens/sftp_screen.dart` / `sftp_screen_pane.dart` | 单/双栏来源选择、文件操作、跨服务复制、续传和传输进度 |
-| `screens/snippets_screen.dart` | 命令片段列表、新增、编辑和发送 |
+| `screens/snippets_screen.dart` | 命令片段列表、分类筛选、参数填写预览、脚本类型保护与笔记入口 |
+| `screens/notes_screen.dart` | Vault Markdown 笔记列表（搜索、分组、置顶）与阅读/编辑页 |
 | `screens/settings_screen.dart` / `settings_screen_dialogs.dart` | 云同步与自动同步、GitHub 登录、主题、自定义背景、语言、安全键盘、导入导出与应用版本 |
 | `screens/process_list_screen.dart` | 完整进程页：搜索、排序、信号与优先级操作 |
 | `screens/network_connections_screen.dart` | 网络连接页：按端口、来源 IP 和单条连接查看实时速率 |

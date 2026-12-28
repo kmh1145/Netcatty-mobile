@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../application/vault_controller.dart';
 import '../../domain/models/host.dart';
+import '../../domain/services/totp_service.dart';
 import '../../infrastructure/ssh/host_auth_resolver.dart';
 import 'apple_controls.dart';
 import 'keychain_sheet.dart';
@@ -36,6 +37,7 @@ class _HostEditorState extends ConsumerState<HostEditor> {
   late final TextEditingController keepalive;
   late final TextEditingController connectTimeout;
   late final TextEditingController authTimeout;
+  late final TextEditingController totpInput;
   late HostProtocol protocol;
   late HostAuthMethod authMethod;
   late ProxyType proxyType;
@@ -44,6 +46,8 @@ class _HostEditorState extends ConsumerState<HostEditor> {
   String proxyMode = 'none';
   bool obscurePassword = true;
   bool obscureProxyPassword = true;
+  bool obscureTotp = true;
+  bool totpAutoSubmit = true;
   bool pinned = false;
   bool _hadIdentityId = false;
   late final String _initialUsername;
@@ -116,6 +120,8 @@ class _HostEditorState extends ConsumerState<HostEditor> {
       text: ((host?.data['sshAuthReadyTimeoutSeconds'] as num?)?.toInt() ?? 30)
           .toString(),
     );
+    totpInput = TextEditingController(text: host?.totpUri ?? '');
+    totpAutoSubmit = host?.totpAutoSubmit ?? true;
     protocol = host?.protocol ?? HostProtocol.ssh;
     authMethod = effectiveAuthMethod;
     identityFileId = initialKeyId;
@@ -151,6 +157,7 @@ class _HostEditorState extends ConsumerState<HostEditor> {
       keepalive,
       connectTimeout,
       authTimeout,
+      totpInput,
     ]) {
       controller.dispose();
     }
@@ -489,6 +496,40 @@ class _HostEditorState extends ConsumerState<HostEditor> {
               ],
               _section('高级选项'),
               TextFormField(
+                controller: totpInput,
+                obscureText: obscureTotp,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: LInputDecoration(
+                  labelText: 'TOTP 二步验证（otpauth:// 或 Base32 密钥）',
+                  helperText: '可选；保存于系统安全存储并在 MFA 时提供自动或手动填入',
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => obscureTotp = !obscureTotp),
+                    icon: Icon(
+                      obscureTotp ? Icons.visibility : Icons.visibility_off,
+                    ),
+                  ),
+                ),
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return null;
+                  try {
+                    TotpEngine.parseInput(trimmed);
+                    return null;
+                  } on FormatException catch (e) {
+                    return e.message;
+                  }
+                },
+              ),
+              AppleSwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const LText('自动填入 MFA 验证码'),
+                subtitle: const LText('遇到标准 OTP 提示时自动提交（剩余不足 2 秒自动等待下一周期）'),
+                value: totpAutoSubmit,
+                onChanged: (value) => setState(() => totpAutoSubmit = value),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
                 controller: startupCommand,
                 minLines: 1,
                 maxLines: 4,
@@ -653,6 +694,18 @@ class _HostEditorState extends ConsumerState<HostEditor> {
     }
     _setOrRemove(data, 'group', editedGroup);
     _setOrRemove(data, 'startupCommand', startupCommand.text.trim());
+    final rawTotp = totpInput.text.trim();
+    if (rawTotp.isEmpty) {
+      data.remove('totp');
+    } else {
+      final parsedTotp = TotpEngine.parseInput(rawTotp);
+      final existingTotp = data['totp'];
+      data['totp'] = {
+        if (existingTotp is Map) ...Map<String, dynamic>.from(existingTotp),
+        'uri': parsedTotp.canonicalUri,
+        'autoSubmit': totpAutoSubmit,
+      };
+    }
     if (jumpHostIds.isEmpty) {
       data.remove('hostChain');
     } else {

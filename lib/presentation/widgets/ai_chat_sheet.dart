@@ -709,40 +709,15 @@ class _AiChatSheetState extends State<AiChatSheet> {
   }
 
   Future<void> _preview() async {
-    final contextInput = TextEditingController(text: _context);
     await showAppleDialog<void>(
-        context: context,
-        builder: (dialog) => AppleAlertDialog(
-                title: const LText('发送内容预览'),
-                maxWidth: 440,
-                content: SizedBox(
-                    width: double.maxFinite,
-                    child: _includeContext
-                        ? TextField(
-                            key: const ValueKey('ai-terminal-preview'),
-                            controller: contextInput,
-                            minLines: 3,
-                            maxLines: 12,
-                          )
-                        : const LText('终端输出上传已关闭')),
-                actions: [
-                  TextButton(
-                      onPressed: () {
-                        setState(() => _contextOverride = null);
-                        Navigator.pop(dialog);
-                      },
-                      child: const LText('恢复实时上下文')),
-                  FilledButton(
-                      onPressed: () {
-                        if (_includeContext) {
-                          setState(() => _contextOverride = contextInput.text);
-                        }
-                        Navigator.pop(dialog);
-                      },
-                      child: const LText('完成'))
-                ]));
-    // Dialog route disposal happens after its reverse transition.
-    Future<void>.delayed(const Duration(seconds: 1), contextInput.dispose);
+      context: context,
+      builder: (dialog) => _AiContextPreviewDialog(
+        includeContext: _includeContext,
+        initialText: _context,
+        onReset: () => setState(() => _contextOverride = null),
+        onSave: (value) => setState(() => _contextOverride = value),
+      ),
+    );
   }
 
   Future<void> _selectProvider(String id) async {
@@ -1703,4 +1678,66 @@ class _AgentStepTileState extends State<_AgentStepTile> {
       ),
     );
   }
+}
+
+class _AiContextPreviewDialog extends StatefulWidget {
+  const _AiContextPreviewDialog({
+    required this.includeContext,
+    required this.initialText,
+    required this.onReset,
+    required this.onSave,
+  });
+
+  final bool includeContext;
+  final String initialText;
+  final VoidCallback onReset;
+  final ValueChanged<String> onSave;
+
+  @override
+  State<_AiContextPreviewDialog> createState() =>
+      _AiContextPreviewDialogState();
+}
+
+class _AiContextPreviewDialogState extends State<_AiContextPreviewDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppleAlertDialog(
+        title: const LText('发送内容预览'),
+        maxWidth: 440,
+        content: SizedBox(
+          width: double.maxFinite,
+          child: widget.includeContext
+              ? TextField(
+                  key: const ValueKey('ai-terminal-preview'),
+                  controller: _controller,
+                  minLines: 3,
+                  maxLines: 12,
+                )
+              : const LText('终端输出上传已关闭'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              widget.onReset();
+              Navigator.pop(context);
+            },
+            child: const LText('恢复实时上下文'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (widget.includeContext) widget.onSave(_controller.text);
+              Navigator.pop(context);
+            },
+            child: const LText('完成'),
+          ),
+        ],
+      );
 }

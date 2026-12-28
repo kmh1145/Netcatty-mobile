@@ -291,7 +291,9 @@ class CloudSyncService {
       'snippets',
       'notes',
       'portForwardingRules',
+      'browserBookmarks',
       'groupConfigs',
+      'monitorPanels',
       'customGroups',
       'snippetPackages',
       'noteGroups',
@@ -403,9 +405,12 @@ class CloudSyncService {
           localApplied = true;
         }
         candidate = mergeConvergentPayloads(candidate!, downloaded);
-        // Plugin sidecars are opaque host data, outside desktop CRDT registers.
+        // Plugin sidecars and AI sessions are opaque host data outside desktop
+        // CRDT registers; carry them forward so mobile never drops them.
         candidate = candidate.copyWith(extras: {
           ...candidate.extras,
+          if (legacyMerged.extras.containsKey('aiSessions'))
+            'aiSessions': legacyMerged.extras['aiSessions'],
           if (legacyMerged.extras.containsKey('pluginSidecars'))
             'pluginSidecars': legacyMerged.extras['pluginSidecars'],
         });
@@ -476,10 +481,12 @@ class CloudSyncService {
             mergeConvergentPayloads(outgoing, verifiedVault);
             if (!cloudSyncPayloadsEqual(
                 VaultData.empty().copyWith(extras: {
-                  'pluginSidecars': verifiedVault.extras['pluginSidecars']
+                  'aiSessions': verifiedVault.extras['aiSessions'],
+                  'pluginSidecars': verifiedVault.extras['pluginSidecars'],
                 }),
                 VaultData.empty().copyWith(extras: {
-                  'pluginSidecars': outgoing.extras['pluginSidecars']
+                  'aiSessions': outgoing.extras['aiSessions'],
+                  'pluginSidecars': outgoing.extras['pluginSidecars'],
                 }))) {
               throw const CloudSyncConflictException();
             }

@@ -201,16 +201,25 @@ class VaultRepository {
       read('host.${host.id}.password'),
       read('host.${host.id}.telnetPassword'),
       read('host.${host.id}.proxyPassword'),
+      read('host.${host.id}.totpUri'),
     ]);
     final password = values[0];
     final telnet = values[1];
     final proxyPassword = values[2];
+    final totpUri = values[3];
     if (password != null) host.data['password'] = password;
     if (telnet != null) host.data['telnetPassword'] = telnet;
     if (proxyPassword != null && host.data['proxyConfig'] is Map) {
       host.data['proxyConfig'] = {
         ...Map<String, dynamic>.from(host.data['proxyConfig'] as Map),
         'password': proxyPassword,
+      };
+    }
+    if (totpUri != null) {
+      final existing = host.data['totp'];
+      host.data['totp'] = {
+        if (existing is Map) ...Map<String, dynamic>.from(existing),
+        'uri': totpUri,
       };
     }
   }
@@ -284,9 +293,16 @@ class VaultRepository {
         final values = await Future.wait([
           read('$prefix.password'),
           read('$prefix.telnetPassword'),
+          read('$prefix.proxyPassword'),
         ]);
         if (values[0] != null) copy['password'] = values[0];
         if (values[1] != null) copy['telnetPassword'] = values[1];
+        if (values[2] != null && copy['proxyConfig'] is Map) {
+          copy['proxyConfig'] = {
+            ...Map<String, dynamic>.from(copy['proxyConfig'] as Map),
+            'password': values[2],
+          };
+        }
       }
       hydrated.add(copy);
     }
@@ -333,6 +349,11 @@ class VaultRepository {
       );
       final proxy = host.proxyConfig;
       await _writeSecret('host.${host.id}.proxyPassword', proxy?.password);
+      final totp = host.data['totp'];
+      await _writeSecret(
+        'host.${host.id}.totpUri',
+        totp is Map ? totp['uri']?.toString() : null,
+      );
     }
     for (final key in vault.keys) {
       await _writeSecret('key.${key.id}.private', key.privateKey);
@@ -363,6 +384,11 @@ class VaultRepository {
           '$prefix.telnetPassword',
           config['telnetPassword']?.toString(),
         );
+        final groupProxy = config['proxyConfig'];
+        await _writeSecret(
+          '$prefix.proxyPassword',
+          groupProxy is Map ? groupProxy['password']?.toString() : null,
+        );
       }
     }
     // 2. Back up the previous valid JSON, then commit the new vault JSON.
@@ -382,6 +408,7 @@ class VaultRepository {
         await _writeSecret('host.${host.id}.password', null);
         await _writeSecret('host.${host.id}.telnetPassword', null);
         await _writeSecret('host.${host.id}.proxyPassword', null);
+        await _writeSecret('host.${host.id}.totpUri', null);
       }
       for (final proxy in previous.proxyProfiles.where(
         (value) => !proxyIds.contains(value.id),
@@ -414,6 +441,7 @@ class VaultRepository {
           final prefix = _groupSecretPrefix(path);
           await _writeSecret('$prefix.password', null);
           await _writeSecret('$prefix.telnetPassword', null);
+          await _writeSecret('$prefix.proxyPassword', null);
         }
       }
     }
@@ -458,6 +486,10 @@ class VaultRepository {
             Map<String, dynamic>.from(host.data['proxyConfig'] as Map)
               ..remove('password');
       }
+      if (host.data['totp'] is Map) {
+        host.data['totp'] = Map<String, dynamic>.from(host.data['totp'] as Map)
+          ..remove('uri');
+      }
     }
     for (final key in sanitized.keys) {
       key.data['privateKey'] = '';
@@ -485,9 +517,17 @@ class VaultRepository {
       sanitized.extras['groupConfigs'] = [
         for (final item in rawGroupConfigs)
           if (item is Map)
-            (Map<String, dynamic>.from(item)
-              ..remove('password')
-              ..remove('telnetPassword'))
+            () {
+              final copy = Map<String, dynamic>.from(item)
+                ..remove('password')
+                ..remove('telnetPassword');
+              if (copy['proxyConfig'] is Map) {
+                copy['proxyConfig'] =
+                    Map<String, dynamic>.from(copy['proxyConfig'] as Map)
+                      ..remove('password');
+              }
+              return copy;
+            }()
           else
             item,
       ];

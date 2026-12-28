@@ -207,43 +207,79 @@ class KeychainSheet extends ConsumerWidget {
       }
       return;
     }
-    final label = TextEditingController(text: file.name);
-    final passphrase = TextEditingController();
-    if (!context.mounted) {
-      label.dispose();
-      passphrase.dispose();
-      return;
-    }
+    if (!context.mounted) return;
     final key = await showAppleDialog<SshKeyProfile>(
       context: context,
-      builder: (context) => AppleAlertDialog(
+      builder: (context) => _ImportSshKeyDialog(
+        initialLabel: file.name,
+        privateKey: privateKey,
+      ),
+    );
+    if (key != null) {
+      await ref.read(vaultControllerProvider.notifier).upsertKey(key);
+    }
+  }
+}
+
+class _ImportSshKeyDialog extends StatefulWidget {
+  const _ImportSshKeyDialog({
+    required this.initialLabel,
+    required this.privateKey,
+  });
+
+  final String initialLabel;
+  final String privateKey;
+
+  @override
+  State<_ImportSshKeyDialog> createState() => _ImportSshKeyDialogState();
+}
+
+class _ImportSshKeyDialogState extends State<_ImportSshKeyDialog> {
+  late final TextEditingController _label =
+      TextEditingController(text: widget.initialLabel);
+  final TextEditingController _passphrase = TextEditingController();
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _passphrase.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppleAlertDialog(
         title: const LText('导入 SSH 私钥'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: label,
+              controller: _label,
               decoration: LInputDecoration(labelText: '名称'),
             ),
             const SizedBox(height: 10),
             TextField(
-              controller: passphrase,
+              controller: _passphrase,
               obscureText: true,
               decoration: LInputDecoration(labelText: '口令（可选）'),
             ),
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const LText('取消'),
+          ),
           FilledButton(
             onPressed: () {
-              final passphraseText = passphrase.text;
+              final passphraseText = _passphrase.text;
               Navigator.pop(
                 context,
                 SshKeyProfile({
                   'id': const Uuid().v4(),
-                  'label': label.text.trim(),
-                  'type': detectPrivateKeyType(privateKey) ?? 'OpenSSH / PEM',
-                  'privateKey': privateKey,
+                  'label': _label.text.trim(),
+                  'type': detectPrivateKeyType(widget.privateKey) ??
+                      'OpenSSH / PEM',
+                  'privateKey': widget.privateKey,
                   // An empty optional field must not be persisted as '': the
                   // SSH client rejects any passphrase argument for a key that
                   // turns out to be unencrypted.
@@ -258,14 +294,7 @@ class KeychainSheet extends ConsumerWidget {
             child: const LText('导入'),
           ),
         ],
-      ),
-    );
-    label.dispose();
-    passphrase.dispose();
-    if (key != null) {
-      await ref.read(vaultControllerProvider.notifier).upsertKey(key);
-    }
-  }
+      );
 }
 
 class _GenerateSshKeyDialog extends StatefulWidget {

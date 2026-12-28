@@ -54,4 +54,47 @@ void main() {
     expect(find.text('还没有命令片段'), findsOneWidget);
     expect((await repository.loadVault()).snippets, isEmpty);
   });
+
+  testWidgets('editing a desktop script preserves kind=script', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'netcatty_mobile_vault_v1': jsonEncode({
+        'hosts': const [],
+        'keys': const [],
+        'snippets': [
+          {
+            'id': 'script-1',
+            'label': 'Login hook',
+            'command': 'console.log("ok")',
+            'kind': 'script',
+            'language': 'javascript',
+            'trigger': 'onConnect',
+          },
+        ],
+        'customGroups': const [],
+      }),
+    });
+    final repository = await VaultRepository.open();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          vaultRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: const MaterialApp(home: SnippetsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('脚本'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('snippet-actions-script-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = (await repository.loadVault()).snippets.single;
+    expect(saved.kind, 'script');
+    expect(saved.data['trigger'], 'onConnect');
+    expect(saved.data['language'], 'javascript');
+  });
 }

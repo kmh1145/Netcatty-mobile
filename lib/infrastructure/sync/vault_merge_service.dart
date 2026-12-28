@@ -13,7 +13,9 @@ const _entityCollections = <String>[
   'snippets',
   'notes',
   'portForwardingRules',
+  'browserBookmarks',
   'groupConfigs',
+  'monitorPanels',
 ];
 
 const _stringCollections = <String>[
@@ -29,12 +31,20 @@ const _optionalCollections = <String>{
   'notes',
   'noteGroups',
   'portForwardingRules',
+  'browserBookmarks',
   'groupConfigs',
+  'monitorPanels',
+  'aiSessions',
 };
 
 const _allCollections = <String>[
   ..._entityCollections,
   ..._stringCollections,
+];
+
+const _deletionTrackedCollections = <String>[
+  ..._allCollections,
+  'aiSessions',
 ];
 
 const _missing = Object();
@@ -80,6 +90,19 @@ VaultData mergeVaults({
       _stringArray(remoteJson, collection, baseValues),
       localTombstones: _deletedIds(localJson, collection),
       remoteTombstones: _deletedIds(remoteJson, collection),
+    );
+  }
+
+  if (baseJson.containsKey('aiSessions') ||
+      localJson.containsKey('aiSessions') ||
+      remoteJson.containsKey('aiSessions')) {
+    final baseAi = _entityArray(baseJson, 'aiSessions', const []);
+    output['aiSessions'] = _mergeAiSessions(
+      baseAi,
+      _entityArray(localJson, 'aiSessions', baseAi),
+      _entityArray(remoteJson, 'aiSessions', baseAi),
+      localTombstones: _deletedIds(localJson, 'aiSessions'),
+      remoteTombstones: _deletedIds(remoteJson, 'aiSessions'),
     );
   }
 
@@ -226,6 +249,9 @@ Map<String, dynamic> _syncJson(
   if (source.containsKey('settings')) {
     result['settings'] = _deepCopy(source['settings']);
   }
+  if (source.containsKey('aiSessions')) {
+    result['aiSessions'] = _deepCopy(source['aiSessions']);
+  }
   if (source.containsKey('pluginSidecars')) {
     result['pluginSidecars'] = _deepCopy(source['pluginSidecars']);
   }
@@ -242,6 +268,7 @@ Map<String, dynamic> _cloudProjection(VaultData vault) {
     for (final collection in _allCollections)
       collection: json[collection] ?? const <dynamic>[],
     'settings': json['settings'] ?? const <String, dynamic>{},
+    'aiSessions': json['aiSessions'] ?? const <dynamic>[],
     'pluginSidecars': json['pluginSidecars'] ??
         const <String, dynamic>{'version': 1, 'entries': <dynamic>[]},
   };
@@ -572,6 +599,101 @@ Set<String> _deletedIds(Map<String, dynamic> payload, String entityType) =>
         .where((id) => id.isNotEmpty)
         .toSet();
 
+List<Map<String, dynamic>> _mergeAiSessions(
+  List<Map<String, dynamic>> base,
+  List<Map<String, dynamic>> local,
+  List<Map<String, dynamic>> remote, {
+  required Set<String> localTombstones,
+  required Set<String> remoteTombstones,
+}) {
+  Map<String, Map<String, dynamic>> index(List<Map<String, dynamic>> values) =>
+      <String, Map<String, dynamic>>{
+        for (final value in values)
+          if (value['id'] is String && (value['id'] as String).isNotEmpty)
+            value['id'] as String: value,
+      };
+  final baseMap = index(base);
+  final localMap = index(local);
+  final remoteMap = index(remote);
+  final ids = <String>{...baseMap.keys, ...localMap.keys, ...remoteMap.keys};
+  final merged = <Map<String, dynamic>>[];
+  for (final id in ids) {
+    final baseItem = baseMap[id];
+    final localItem = localMap[id];
+    final remoteItem = remoteMap[id];
+    if (baseItem == null) {
+      if (localItem != null && remoteItem == null) {
+        if (!remoteTombstones.contains(id)) merged.add(_copyMap(localItem));
+      } else if (localItem == null && remoteItem != null) {
+        if (!localTombstones.contains(id)) merged.add(_copyMap(remoteItem));
+      } else if (localItem != null && remoteItem != null) {
+        merged.add(_mergeAiSessionPair(localItem, remoteItem));
+      }
+      continue;
+    }
+    if (localItem != null && remoteItem != null) {
+      final localChanged = _fingerprint(localItem) != _fingerprint(baseItem);
+      final remoteChanged = _fingerprint(remoteItem) != _fingerprint(baseItem);
+      if (!localChanged && !remoteChanged) {
+        merged.add(_copyMap(baseItem));
+      } else if (!localChanged && remoteChanged) {
+        merged.add(_copyMap(remoteItem));
+      } else if (localChanged && !remoteChanged) {
+        merged.add(_copyMap(localItem));
+      } else {
+        merged.add(_mergeAiSessionPair(localItem, remoteItem));
+      }
+    } else if (localItem == null && remoteItem != null) {
+      if (_fingerprint(remoteItem) != _fingerprint(baseItem)) {
+        merged.add(_copyMap(remoteItem));
+      }
+    } else if (localItem != null && remoteItem == null) {
+      if (_fingerprint(localItem) != _fingerprint(baseItem)) {
+        merged.add(_copyMap(localItem));
+      }
+    }
+  }
+  return merged;
+}
+
+Map<String, dynamic> _mergeAiSessionPair(
+  Map<String, dynamic> a,
+  Map<String, dynamic> b,
+) {
+  final aUpdated = (a['updatedAt'] as num?)?.toInt() ?? 0;
+  final bUpdated = (b['updatedAt'] as num?)?.toInt() ?? 0;
+  final newer = bUpdated > aUpdated ? b : a;
+  final older = bUpdated > aUpdated ? a : b;
+  final merged = _copyMap(newer);
+  final maxUpdated = aUpdated > bUpdated ? aUpdated : bUpdated;
+  if (a.containsKey('updatedAt') || b.containsKey('updatedAt')) {
+    merged['updatedAt'] = maxUpdated;
+  }
+  final newerMsgs =
+      (newer['messages'] as List? ?? const []).whereType<Map>().toList();
+  final olderMsgs =
+      (older['messages'] as List? ?? const []).whereType<Map>().toList();
+  if (newerMsgs.isNotEmpty || olderMsgs.isNotEmpty) {
+    final seen = <String>{};
+    final combined = <Map<String, dynamic>>[];
+    for (final msg in [...olderMsgs, ...newerMsgs]) {
+      final copy = _copyMap(msg);
+      final id = copy['id']?.toString() ?? '';
+      if (id.isNotEmpty) {
+        if (!seen.add(id)) {
+          final existingIndex =
+              combined.indexWhere((item) => item['id']?.toString() == id);
+          if (existingIndex >= 0) combined[existingIndex] = copy;
+          continue;
+        }
+      }
+      combined.add(copy);
+    }
+    merged['messages'] = combined;
+  }
+  return merged;
+}
+
 List<Map<String, dynamic>> _deletionRecords(Map<String, dynamic> payload) {
   final meta = payload['syncMeta'];
   if (meta is! Map || meta['deletions'] is! List) {
@@ -581,7 +703,7 @@ List<Map<String, dynamic>> _deletionRecords(Map<String, dynamic> payload) {
       .whereType<Map>()
       .map(_copyMap)
       .where((record) =>
-          _allCollections.contains(record['entityType']) &&
+          _deletionTrackedCollections.contains(record['entityType']) &&
           (record['id']?.toString().isNotEmpty ?? false))
       .toList(growable: false);
 }
@@ -594,7 +716,7 @@ List<Map<String, dynamic>> _collectDeletions(
 ) {
   if (base == null) return <Map<String, dynamic>>[];
   final result = <Map<String, dynamic>>[];
-  for (final collection in _allCollections) {
+  for (final collection in _deletionTrackedCollections) {
     final baseIds = _valueIds(base[collection], collection);
     final currentValue = _optionalCollections.contains(collection) &&
             !current.containsKey(collection)
@@ -621,7 +743,7 @@ List<Map<String, dynamic>> _mergeDeletionRecords(
   for (final record in records) {
     final type = record['entityType']?.toString() ?? '';
     final id = record['id']?.toString() ?? '';
-    if (!_allCollections.contains(type) || id.isEmpty) continue;
+    if (!_deletionTrackedCollections.contains(type) || id.isEmpty) continue;
     if (_valueIds(payload[type], type).contains(id)) continue;
     final mapKey = '$type:$id';
     final previous = byKey[mapKey];
@@ -663,7 +785,7 @@ Map<String, dynamic> _summarizeChanges(
   final reference = base ?? _emptyPayload();
   final byEntity = <String, dynamic>{};
   var changed = false;
-  for (final collection in _allCollections) {
+  for (final collection in _deletionTrackedCollections) {
     final before = _itemsById(reference[collection], collection);
     final afterValue = _optionalCollections.contains(collection) &&
             !current.containsKey(collection)

@@ -16,10 +16,20 @@ class PortForwardSheet extends ConsumerStatefulWidget {
 
 class _PortForwardSheetState extends ConsumerState<PortForwardSheet> {
   final localPort = TextEditingController(text: '8080');
+  final remoteBind = TextEditingController(text: '127.0.0.1');
   final remoteHost = TextEditingController(text: '127.0.0.1');
   final remotePort = TextEditingController(text: '80');
   var kind = ForwardKind.local;
   var busy = false;
+
+  @override
+  void dispose() {
+    localPort.dispose();
+    remoteBind.dispose();
+    remoteHost.dispose();
+    remotePort.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,26 +51,21 @@ class _PortForwardSheetState extends ConsumerState<PortForwardSheet> {
             AppleSegmentedControl<ForwardKind>(
               segments: const [
                 (ForwardKind.local, '本地转发'),
+                (ForwardKind.remote, '远程转发'),
                 (ForwardKind.dynamic, 'SOCKS5'),
               ],
               value: kind,
               onChanged: (value) => setState(() => kind = value),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: localPort,
-              keyboardType: TextInputType.number,
-              decoration: LInputDecoration(labelText: '本地端口（0 为自动）'),
-            ),
-            if (kind == ForwardKind.local) ...[
-              const SizedBox(height: 10),
+            if (kind == ForwardKind.remote) ...[
               Row(
                 children: [
                   Expanded(
                     flex: 2,
                     child: TextField(
-                      controller: remoteHost,
-                      decoration: LInputDecoration(labelText: '远端主机'),
+                      controller: remoteBind,
+                      decoration: LInputDecoration(labelText: '远端绑定地址'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -68,11 +73,59 @@ class _PortForwardSheetState extends ConsumerState<PortForwardSheet> {
                     child: TextField(
                       controller: remotePort,
                       keyboardType: TextInputType.number,
-                      decoration: LInputDecoration(labelText: '端口'),
+                      decoration: LInputDecoration(labelText: '远端端口'),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: remoteHost,
+                      decoration: LInputDecoration(labelText: '目标主机'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: localPort,
+                      keyboardType: TextInputType.number,
+                      decoration: LInputDecoration(labelText: '目标端口'),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              TextField(
+                controller: localPort,
+                keyboardType: TextInputType.number,
+                decoration: LInputDecoration(labelText: '本地端口（0 为自动）'),
+              ),
+              if (kind == ForwardKind.local) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: remoteHost,
+                        decoration: LInputDecoration(labelText: '远端主机'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: remotePort,
+                        keyboardType: TextInputType.number,
+                        decoration: LInputDecoration(labelText: '端口'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
             const SizedBox(height: 12),
             SizedBox(
@@ -93,9 +146,19 @@ class _PortForwardSheetState extends ConsumerState<PortForwardSheet> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.swap_horiz),
                   title: LText(
-                    item.kind == ForwardKind.dynamic
-                        ? 'SOCKS5 127.0.0.1:${item.localPort}'
-                        : '127.0.0.1:${item.localPort} → ${item.remoteHost}:${item.remotePort}',
+                    switch (item.kind) {
+                      ForwardKind.dynamic =>
+                        'SOCKS5 127.0.0.1:${item.localPort}',
+                      ForwardKind.local =>
+                        '127.0.0.1:${item.localPort} → ${item.remoteHost}:${item.remotePort}',
+                      ForwardKind.remote =>
+                        '${item.bindAddress}:${item.remotePort} → ${item.remoteHost}:${item.localPort}',
+                    },
+                  ),
+                  subtitle: Text(
+                    item.hostLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   trailing: IconButton(
                     onPressed: () => ref
@@ -121,6 +184,14 @@ class _PortForwardSheetState extends ConsumerState<PortForwardSheet> {
           localPort: int.tryParse(localPort.text) ?? 0,
           remoteHost: remoteHost.text.trim(),
           remotePort: int.tryParse(remotePort.text) ?? 80,
+        );
+      } else if (kind == ForwardKind.remote) {
+        await controller.startRemote(
+          session: widget.session,
+          remoteBindAddress: remoteBind.text.trim(),
+          remotePort: int.tryParse(remotePort.text) ?? 0,
+          localHost: remoteHost.text.trim(),
+          localPort: int.tryParse(localPort.text) ?? 8080,
         );
       } else {
         await controller.startDynamic(

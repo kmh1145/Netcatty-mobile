@@ -19,3 +19,5 @@ ios/Flutter/flutter_export_environment.sh
 .idea/
 .tooling/
 .DS_Store
+.codex-remote-attachments/
+.release/
