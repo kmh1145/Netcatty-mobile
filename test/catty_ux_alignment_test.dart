@@ -80,11 +80,96 @@ void main() {
     expect(ringRect.right, lessThanOrEqualTo(320));
 
     final approval = find.byKey(const ValueKey('ai-chat-approval-selector'));
+    final inputPill = find.byKey(const ValueKey('ai-chat-input-pill'));
     final send = find.byKey(const ValueKey('ai-chat-send'));
+    final approvalRect = tester.getRect(approval);
+    final pillRect = tester.getRect(inputPill);
+    final sendRect = tester.getRect(send);
+
+    expect((approvalRect.height - 42.0).abs(), lessThanOrEqualTo(0.5));
+    expect((pillRect.height - 42.0).abs(), lessThanOrEqualTo(0.5));
+    expect((sendRect.height - 42.0).abs(), lessThanOrEqualTo(0.5));
+    expect((approvalRect.top - pillRect.top).abs(), lessThanOrEqualTo(0.5));
+    expect((approvalRect.top - sendRect.top).abs(), lessThanOrEqualTo(0.5));
+    expect((approvalRect.center.dy - pillRect.center.dy).abs(),
+        lessThanOrEqualTo(0.5));
+    expect((approvalRect.center.dy - sendRect.center.dy).abs(),
+        lessThanOrEqualTo(0.5));
     expect(
-      (tester.getRect(approval).bottom - tester.getRect(send).bottom).abs(),
-      lessThanOrEqualTo(1.0),
+        (approvalRect.bottom - pillRect.bottom).abs(), lessThanOrEqualTo(0.5));
+    expect(
+        (approvalRect.bottom - sendRect.bottom).abs(), lessThanOrEqualTo(0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'empty, single-line and multiline composer pill stay aligned at 360dp',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AiChatSheet(
+            host: HostProfile.create(
+              id: 'h1',
+              label: 'Prod',
+              hostname: 'example.com',
+              username: 'root',
+            ),
+            settings: const AppSettings(),
+            apiKey: '',
+            service: AiService(
+              client: MockClient((_) async => http.Response('{}', 200)),
+            ),
+            initialMessages: const [],
+            onMessagesChanged: (_) {},
+            onCommand: (_, __) async {},
+            terminalContext: () => '',
+            onModelChanged: (_) async {},
+            onReasoningEffortChanged: (_) async {},
+            commandRunner: _NoopRunner(),
+          ),
+        ),
+      ),
     );
+    await tester.pumpAndSettle();
+
+    final approval = find.byKey(const ValueKey('ai-chat-approval-selector'));
+    final inputPill = find.byKey(const ValueKey('ai-chat-input-pill'));
+    final input = find.byKey(const ValueKey('ai-chat-input'));
+    final send = find.byKey(const ValueKey('ai-chat-send'));
+
+    void expectSingleLineAligned() {
+      final a = tester.getRect(approval);
+      final p = tester.getRect(inputPill);
+      final s = tester.getRect(send);
+      expect((a.height - 42.0).abs(), lessThanOrEqualTo(0.5));
+      expect((p.height - 42.0).abs(), lessThanOrEqualTo(0.5));
+      expect((s.height - 42.0).abs(), lessThanOrEqualTo(0.5));
+      expect((a.top - p.top).abs(), lessThanOrEqualTo(0.5));
+      expect((a.top - s.top).abs(), lessThanOrEqualTo(0.5));
+      expect((a.center.dy - p.center.dy).abs(), lessThanOrEqualTo(0.5));
+      expect((a.center.dy - s.center.dy).abs(), lessThanOrEqualTo(0.5));
+      expect((a.bottom - p.bottom).abs(), lessThanOrEqualTo(0.5));
+      expect((a.bottom - s.bottom).abs(), lessThanOrEqualTo(0.5));
+    }
+
+    expectSingleLineAligned();
+
+    await tester.enterText(input, 'hello');
+    await tester.pumpAndSettle();
+    expectSingleLineAligned();
+
+    await tester.enterText(input, 'line1\nline2\nline3');
+    await tester.pumpAndSettle();
+    final a = tester.getRect(approval);
+    final p = tester.getRect(inputPill);
+    final s = tester.getRect(send);
+    expect(p.height, greaterThan(50));
+    expect((a.bottom - p.bottom).abs(), lessThanOrEqualTo(0.5));
+    expect((a.bottom - s.bottom).abs(), lessThanOrEqualTo(0.5));
     expect(tester.takeException(), isNull);
   });
 

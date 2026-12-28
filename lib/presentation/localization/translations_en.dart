@@ -40,6 +40,8 @@ const englishTranslations = <String, String>{
   '排队中': 'Queued',
   '取消排队': 'Cancel queued',
   '移除附件': 'Remove attachment',
+  '询问 Catty…': 'Ask Catty…',
+  '输入下一条追问…': 'Draft follow-up…',
   '可提前输入下一条追问…': 'Draft your next follow-up…',
   '向 Catty 询问（输入 / 选技能）…': 'Ask Catty (type / for skills)…',
   '已加入待发送队列，当前任务完成后自动发送':

@@ -101,6 +101,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
   late String _localSelectedModel;
   late String _localSelectedReasoningEffort;
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   var _localSending = false;
   String? _localError;
@@ -234,6 +235,7 @@ class _AiChatSheetState extends State<AiChatSheet> {
       _input.text = widget.initialPrompt!;
     }
     _input.addListener(_onInputChanged);
+    _inputFocus.addListener(_onFocusChanged);
     _rc?.addListener(_onRunControllerChanged);
     unawaited(_loadFavorites());
   }
@@ -241,6 +243,9 @@ class _AiChatSheetState extends State<AiChatSheet> {
   @override
   void dispose() {
     _rc?.removeListener(_onRunControllerChanged);
+    _inputFocus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
     _input
       ..removeListener(_onInputChanged)
       ..dispose();
@@ -253,6 +258,10 @@ class _AiChatSheetState extends State<AiChatSheet> {
       _progressTimer?.cancel();
     }
     super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onRunControllerChanged() {
@@ -1751,68 +1760,115 @@ class _AiChatSheetState extends State<AiChatSheet> {
                 const SizedBox(width: 6),
               ],
               Expanded(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: TextField(
-                    key: const ValueKey('ai-chat-input'),
-                    controller: _input,
-                    enabled: true,
-                    minLines: 1,
-                    maxLines: 4,
-                    textInputAction: TextInputAction.newline,
-                    decoration: LInputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      hintText:
-                          _sending ? '可提前输入下一条追问…' : '向 Catty 询问（输入 / 选技能）…',
-                      filled: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      suffixIcon: IconButton(
-                        tooltip: localized('快捷技能'),
-                        iconSize: 18,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            setState(() => _showSkills = !_showSkills),
-                        icon: Icon(
-                          _showSkills ? Icons.bolt : Icons.bolt_outlined,
-                          color: _showSkills
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
+                child: Container(
+                  key: const ValueKey('ai-chat-input-pill'),
+                  constraints: const BoxConstraints(minHeight: 42),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).inputDecorationTheme.fillColor ??
+                        colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(21),
+                    border: Border.all(
+                      color: _inputFocus.hasFocus
+                          ? colors.primary.withValues(alpha: 0.75)
+                          : colors.outlineVariant.withValues(alpha: 0.45),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('ai-chat-input'),
+                          controller: _input,
+                          focusNode: _inputFocus,
+                          enabled: true,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.newline,
+                          style: const TextStyle(fontSize: 14, height: 1.3),
+                          strutStyle: const StrutStyle(
+                            fontSize: 14,
+                            height: 1.3,
+                            forceStrutHeight: true,
+                          ),
+                          decoration: LInputDecoration(
+                            isCollapsed: true,
+                            filled: false,
+                            contentPadding:
+                                const EdgeInsets.fromLTRB(14, 8, 4, 8),
+                            hintText: _sending ? '输入下一条追问…' : '询问 Catty…',
+                            hintMaxLines: 1,
+                            hintStyle: TextStyle(
+                              fontSize: 14,
+                              height: 1.3,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                          ),
                         ),
                       ),
-                    ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 5),
+                        child: IconButton(
+                          tooltip: localized('快捷技能'),
+                          onPressed: () =>
+                              setState(() => _showSkills = !_showSkills),
+                          iconSize: 18,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: Icon(
+                            _showSkills ? Icons.bolt : Icons.bolt_outlined,
+                            color: _showSkills
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
               if (_sending && hasInputText) ...[
                 const SizedBox(width: 6),
-                SizedBox.square(
-                  dimension: 44,
-                  child: IconButton.filledTonal(
-                    key: const ValueKey('ai-chat-queue'),
-                    tooltip: localized('排队发送'),
-                    onPressed: () => _queueFollowUp(_input.text),
-                    icon: const Icon(Icons.schedule_send_outlined, size: 19),
+                IconButton.filledTonal(
+                  key: const ValueKey('ai-chat-queue'),
+                  tooltip: localized('排队发送'),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(42),
+                    fixedSize: const Size.square(42),
+                    maximumSize: const Size.square(42),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
+                  onPressed: () => _queueFollowUp(_input.text),
+                  icon: const Icon(Icons.schedule_send_outlined, size: 19),
                 ),
               ],
               const SizedBox(width: 6),
-              SizedBox.square(
-                dimension: 44,
-                child: IconButton.filled(
-                  key: const ValueKey('ai-chat-send'),
-                  tooltip: localized(_sending ? '停止' : '发送'),
-                  onPressed: _sending ? _stopRun : _send,
-                  icon: _sending
-                      ? const Icon(Icons.stop, size: 20)
-                      : const Icon(Icons.arrow_upward, size: 20),
+              IconButton.filled(
+                key: const ValueKey('ai-chat-send'),
+                tooltip: localized(_sending ? '停止' : '发送'),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(42),
+                  fixedSize: const Size.square(42),
+                  maximumSize: const Size.square(42),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
+                onPressed: _sending ? _stopRun : _send,
+                icon: _sending
+                    ? const Icon(Icons.stop, size: 20)
+                    : const Icon(Icons.arrow_upward, size: 20),
               ),
             ],
           ),
@@ -1841,11 +1897,11 @@ class _AiChatSheetState extends State<AiChatSheet> {
           ),
       ],
       child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(21),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
