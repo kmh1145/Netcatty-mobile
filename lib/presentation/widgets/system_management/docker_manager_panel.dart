@@ -18,12 +18,14 @@ class DockerManagerPanel extends StatefulWidget {
     required this.service,
     required this.onOpenTerminal,
     required this.onOpenConfig,
+    this.onAskAi,
   });
 
   final ActiveTerminalSession session;
   final SystemManagementService service;
   final Future<void> Function(String label, String command) onOpenTerminal;
   final ValueChanged<String> onOpenConfig;
+  final void Function(String label, String content, String prompt)? onAskAi;
 
   @override
   State<DockerManagerPanel> createState() => _DockerManagerPanelState();
@@ -403,6 +405,18 @@ class _DockerManagerPanelState extends State<DockerManagerPanel>
                           container.id,
                         ),
                       ),
+                      onAskAi: widget.onAskAi == null
+                          ? null
+                          : () => widget.onAskAi!(
+                                'Docker: ${container.name}',
+                                'Container: ${container.name}\n'
+                                    'ID: ${container.id}\n'
+                                    'Image: ${container.image}\n'
+                                    'State: ${container.state.name}\n'
+                                    'Status: ${container.status}\n'
+                                    'Ports: ${container.ports}',
+                                '请排查 Docker 容器 ${container.name} 的运行状态与最近日志，定位异常原因。',
+                              ),
                     );
                   },
                 ),
@@ -494,6 +508,7 @@ class _ContainerCard extends StatelessWidget {
     required this.onAction,
     required this.onShell,
     required this.onLogs,
+    this.onAskAi,
   });
 
   final DockerContainerInfo container;
@@ -502,6 +517,7 @@ class _ContainerCard extends StatelessWidget {
       onAction;
   final VoidCallback onShell;
   final VoidCallback onLogs;
+  final VoidCallback? onAskAi;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -596,6 +612,12 @@ class _ContainerCard extends StatelessWidget {
                     onPressed: busy ? null : onLogs,
                     icon: const Icon(Icons.article_outlined),
                   ),
+                  if (onAskAi != null)
+                    IconButton(
+                      tooltip: localized('AI 排障'),
+                      onPressed: busy ? null : onAskAi,
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                    ),
                   IconButton(
                     tooltip: localized('强杀'),
                     onPressed:

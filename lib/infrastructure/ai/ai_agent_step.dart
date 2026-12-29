@@ -62,7 +62,30 @@ enum AiAgentStepStatus {
   failed,
 }
 
-/// One command Catty ran (or tried to run) during a reply.
+/// User's decision for a pending agent step.
+class AiStepDecision {
+  const AiStepDecision({
+    required this.allowed,
+    this.editedCommand,
+    this.allowSimilarInSession = false,
+  });
+
+  const AiStepDecision.allow({
+    this.editedCommand,
+    this.allowSimilarInSession = false,
+  }) : allowed = true;
+
+  const AiStepDecision.deny()
+      : allowed = false,
+        editedCommand = null,
+        allowSimilarInSession = false;
+
+  final bool allowed;
+  final String? editedCommand;
+  final bool allowSimilarInSession;
+}
+
+/// One command or structured tool call Catty ran (or tried to run).
 class AiAgentStep {
   AiAgentStep({
     required this.command,
@@ -71,6 +94,13 @@ class AiAgentStep {
     this.status = AiAgentStepStatus.running,
     this.exitCode,
     this.output = '',
+    this.startedAt,
+    this.durationMs,
+    this.liveTail = '',
+    this.toolName,
+    this.diffPath,
+    this.diffBefore,
+    this.diffAfter,
   });
 
   factory AiAgentStep.fromJson(Map<String, dynamic> json) => AiAgentStep(
@@ -86,17 +116,34 @@ class AiAgentStep {
         ),
         exitCode: (json['exitCode'] as num?)?.toInt(),
         output: json['output']?.toString() ?? '',
+        durationMs: (json['durationMs'] as num?)?.toInt(),
+        toolName: json['toolName']?.toString(),
+        diffPath: json['diffPath']?.toString(),
+        diffBefore: json['diffBefore']?.toString(),
+        diffAfter: json['diffAfter']?.toString(),
       );
 
   /// Output kept for display and history (the model sees more at run time).
   static const maxStoredOutput = 4000;
+  static const maxStoredDiffChars = 6000;
 
-  final String command;
+  String command;
   final String reason;
-  final CommandRisk risk;
+  CommandRisk risk;
   AiAgentStepStatus status;
   int? exitCode;
   String output;
+  DateTime? startedAt;
+  int? durationMs;
+
+  /// Transient last lines streamed while the command is still running.
+  String liveTail;
+  final String? toolName;
+  final String? diffPath;
+  final String? diffBefore;
+  final String? diffAfter;
+
+  bool get isFilePatch => toolName == 'patch_remote_file' && diffPath != null;
 
   bool get finished => switch (status) {
         AiAgentStepStatus.awaitingApproval ||
@@ -122,7 +169,25 @@ class AiAgentStep {
         status: status,
         exitCode: exitCode,
         output: filter == null ? output : filter(output),
+        startedAt: startedAt,
+        durationMs: durationMs,
+        liveTail: filter == null ? liveTail : filter(liveTail),
+        toolName: toolName,
+        diffPath:
+            diffPath == null || filter == null ? diffPath : filter(diffPath!),
+        diffBefore: diffBefore == null || filter == null
+            ? diffBefore
+            : filter(diffBefore!),
+        diffAfter: diffAfter == null || filter == null
+            ? diffAfter
+            : filter(diffAfter!),
       );
+
+  static String? _capDiff(String? text) {
+    if (text == null) return null;
+    if (text.length <= maxStoredDiffChars) return text;
+    return '${text.substring(0, maxStoredDiffChars)}\n…';
+  }
 
   Map<String, dynamic> toJson() => {
         'command': command,
@@ -131,5 +196,10 @@ class AiAgentStep {
         'status': status.name,
         if (exitCode != null) 'exitCode': exitCode,
         if (output.isNotEmpty) 'output': output,
+        if (durationMs != null) 'durationMs': durationMs,
+        if (toolName != null) 'toolName': toolName,
+        if (diffPath != null) 'diffPath': diffPath,
+        if (diffBefore != null) 'diffBefore': _capDiff(diffBefore),
+        if (diffAfter != null) 'diffAfter': _capDiff(diffAfter),
       };
 }

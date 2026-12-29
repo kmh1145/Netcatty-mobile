@@ -626,6 +626,132 @@ void main() {
       expect(loadedGroups.single['password'], 'group-secret');
       expect(loadedGroups.single['telnetPassword'], 'telnet-secret');
     });
+
+    test('strips totp.uri and groupConfigs.proxyConfig.password from prefs',
+        () async {
+      final storedSecrets = <String, String>{};
+      const channel =
+          MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        final args = (call.arguments as Map?) ?? const {};
+        final key = args['key']?.toString();
+        switch (call.method) {
+          case 'read':
+            return key == null ? null : storedSecrets[key];
+          case 'readAll':
+            return Map<String, String>.from(storedSecrets);
+          case 'write':
+            if (key != null) {
+              storedSecrets[key] = args['value']?.toString() ?? '';
+            }
+            return null;
+          case 'delete':
+            if (key != null) storedSecrets.remove(key);
+            return null;
+          default:
+            return null;
+        }
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final repo = await VaultRepository.open();
+      final vault = VaultData(
+        hosts: [
+          HostProfile({
+            'id': 'h-totp',
+            'label': 'MFA Host',
+            'hostname': 'mfa.example.com',
+            'username': 'admin',
+            'port': 22,
+            'totp': {
+              'uri': 'otpauth://totp/MFA?secret=GEZDGNBVGY3TQOJQ',
+              'autoSubmit': true,
+            },
+          }),
+        ],
+        keys: const [],
+        snippets: const [],
+        customGroups: const ['prod'],
+        extras: {
+          'groupConfigs': [
+            {
+              'path': 'prod',
+              'proxyConfig': {
+                'type': 'socks5',
+                'host': 'proxy.example.com',
+                'port': 1080,
+                'username': 'puser',
+                'password': 'group-proxy-secret',
+              },
+            },
+          ],
+        },
+      );
+      await repo.saveVault(vault, remote: true);
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('netcatty_mobile_vault_v1')!;
+      expect(raw, isNot(contains('GEZDGNBVGY3TQOJQ')));
+      expect(raw, isNot(contains('group-proxy-secret')));
+      expect(
+        storedSecrets['host.h-totp.totpUri'],
+        'otpauth://totp/MFA?secret=GEZDGNBVGY3TQOJQ',
+      );
+
+      final reopened = await VaultRepository.open();
+      final loaded = await reopened.loadVault();
+      expect(
+        loaded.hosts.single.totpUri,
+        'otpauth://totp/MFA?secret=GEZDGNBVGY3TQOJQ',
+      );
+      expect(
+        (vaultGroupConfigsOf(loaded).single['proxyConfig'] as Map)['password'],
+        'group-proxy-secret',
+      );
+
+      await reopened.saveVault(
+        loaded.copyWith(hosts: const [], extras: const {'groupConfigs': []}),
+        remote: true,
+      );
+      expect(storedSecrets.containsKey('host.h-totp.totpUri'), isFalse);
+      expect(
+        storedSecrets.keys.any((k) => k.endsWith('.proxyPassword')),
+        isFalse,
+      );
+    });
+  });
+
+  test('enc:v1: safeStorage placeholders are sanitized at auth boundaries', () {
+    final v10Blob = 'v10${'A' * 32}';
+    final placeholder = 'enc:v1:${base64Encode(utf8.encode(v10Blob))}';
+    final resolved = resolveHostAuth(
+      HostProfile({
+        'id': 'h1',
+        'label': 'Poisoned',
+        'hostname': 'poisoned.example.com',
+        'username': 'root',
+        'password': placeholder,
+        'telnetPassword': placeholder,
+        'proxyConfig': {
+          'type': 'http',
+          'host': 'proxy.example.com',
+          'port': 8080,
+          'password': placeholder,
+        },
+        'totp': {'uri': placeholder},
+      }),
+    );
+    expect(resolved.password, isNull);
+    expect(resolved.totpUri, isNull);
+    expect(
+      (resolved.effectiveHost.data['proxyConfig'] as Map)['password'],
+      isNull,
+    );
+    expect(resolved.effectiveHost.data['telnetPassword'], isNull);
   });
 }
 

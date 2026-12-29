@@ -20,12 +20,14 @@ class SystemManagementSheet extends StatefulWidget {
     required this.snippets,
     required this.onOpenTerminal,
     required this.onOpenSftp,
+    this.onAskAi,
   });
 
   final ActiveTerminalSession session;
   final List<CommandSnippet> snippets;
   final Future<void> Function(String label, String command) onOpenTerminal;
   final ValueChanged<String> onOpenSftp;
+  final void Function(String label, String content, String prompt)? onAskAi;
 
   @override
   State<SystemManagementSheet> createState() => _SystemManagementSheetState();
@@ -56,6 +58,13 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
   void _openSftp(String filePath) {
     Navigator.of(context).pop();
     widget.onOpenSftp(filePath);
+  }
+
+  void _askAi(String label, String content, String prompt) {
+    final cb = widget.onAskAi;
+    if (cb == null) return;
+    Navigator.of(context).pop();
+    cb(label, content, prompt);
   }
 
   @override
@@ -136,10 +145,12 @@ class _SystemManagementSheetState extends State<SystemManagementSheet>
                     service: _service,
                     onOpenTerminal: _runInteractive,
                     onOpenConfig: _openSftp,
+                    onAskAi: widget.onAskAi == null ? null : _askAi,
                   ),
                   ServiceManagerPanel(
                     session: widget.session,
                     service: _service,
+                    onAskAi: widget.onAskAi == null ? null : _askAi,
                   ),
                   CaddyManagerPanel(
                     session: widget.session,

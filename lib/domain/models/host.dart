@@ -123,6 +123,21 @@ class HostProfile {
   }
 
   String? get startupCommand => data['startupCommand']?.toString();
+  String? get totpUri {
+    final totp = data['totp'];
+    return totp is Map ? totp['uri']?.toString() : null;
+  }
+
+  bool get totpAutoSubmit {
+    final totp = data['totp'];
+    return totp is Map ? totp['autoSubmit'] != false : true;
+  }
+
+  String? get totpPromptPattern {
+    final totp = data['totp'];
+    return totp is Map ? totp['promptPattern']?.toString() : null;
+  }
+
   String get distro => normalizeDistroId(
         data['distro']?.toString() ??
             (data['systemInfo'] is Map
@@ -164,6 +179,8 @@ class HostProfile {
     HostProtocol? protocol,
     bool? pinned,
     int? lastConnectedAt,
+    Map<String, dynamic>? totp,
+    bool clearTotp = false,
   }) {
     final next = Map<String, dynamic>.from(data);
     void set(String key, Object? value) {
@@ -195,6 +212,11 @@ class HostProfile {
     if (protocol != null) set('protocol', protocol.name);
     if (pinned != null) set('pinned', pinned);
     if (lastConnectedAt != null) set('lastConnectedAt', lastConnectedAt);
+    if (clearTotp) {
+      next.remove('totp');
+    } else if (totp != null) {
+      set('totp', Map<String, dynamic>.from(totp));
+    }
     return HostProfile(next);
   }
 
@@ -229,5 +251,55 @@ class CommandSnippet {
   String get label => data['label']?.toString() ?? 'Snippet';
   String get command => data['command']?.toString() ?? '';
   bool get autoRun => data['noAutoRun'] != true;
+  String get kind => data['kind']?.toString() ?? 'snippet';
+  bool get isScript => kind == 'script';
+  String? get package {
+    final value = data['package']?.toString().trim();
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  String? get description {
+    final value = data['description']?.toString().trim();
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  int? get order => (data['order'] as num?)?.toInt();
+  bool get targetsAllHosts => data['targetsAllHosts'] == true;
+  List<String> get targets => (data['targets'] as List? ?? const [])
+      .map((value) => value.toString())
+      .where((value) => value.isNotEmpty)
+      .toList(growable: false);
+  bool get hasExplicitTargetGroups => data['targetGroups'] is List;
+  List<String> get targetGroups => (data['targetGroups'] as List? ?? const [])
+      .map((value) => value.toString().trim())
+      .where((value) => value.isNotEmpty)
+      .toList(growable: false);
+
+  /// Matches upstream `snippet_targets.rs:can_run_in_terminal`.
+  bool matchesSessionHost(HostProfile? host) {
+    if (targetsAllHosts || (targets.isEmpty && !hasExplicitTargetGroups)) {
+      return true;
+    }
+    if (host == null) return false;
+    if (targets.contains(host.id)) return true;
+    final hostGroup = _normalizeGroupPath(host.group ?? '');
+    if (hostGroup.isEmpty) return false;
+    for (final raw in targetGroups) {
+      final path = _normalizeGroupPath(raw);
+      if (path.isNotEmpty &&
+          (hostGroup == path || hostGroup.startsWith('$path/'))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Map<String, dynamic> toJson() => Map<String, dynamic>.from(data);
 }
+
+String _normalizeGroupPath(String raw) => raw
+    .replaceAll('\\', '/')
+    .split('/')
+    .map((part) => part.trim())
+    .where((part) => part.isNotEmpty)
+    .join('/');

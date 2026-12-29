@@ -1,5 +1,18 @@
 # Netcatty Mobile
 
+### 1.7.3 主要改动
+
+- **Catty Agent 聊天界面与完整 Markdown 渲染升级**：回复区改为参考 ChatGPT / Gemini 移动端的开放式全宽布局（圆形星标头部与执行步骤计数胶囊），搭配轻量右对齐用户胶囊气泡、细边框命令卡片与语义色步骤状态胶囊；修复行内代码强制折行问题（基线对齐混排、窄屏长命令自动换行与独立长按复制）；代码块新增顶部语言标题栏与一键复制反馈，扩展 `diff`/`nginx`/`systemd`/`ini`/`makefile` 等高亮并修复 `ini` 语法着色；新增圆角左强调条引用块、GitHub Callout（`[!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`）及可横向平滑滚动的 GFM 多列宽表格；底部输入框保持 `42dp` 单行精准对齐。
+- **Catty Agent 后台驻留与终端悬浮胶囊**：运行状态抽离至按会话托管的 `CattySessionRunController`，收起面板不再中断任务或断开连接；终端快捷键栏上方新增悬浮状态胶囊（实时秒表、待确认提醒、未读完成角标），支持多 SSH 标签页并行运行与一键唤回，Android 后台退场支持带「允许执行 / 拒绝」快捷操作按钮的系统通知。
+- **流式命令输出、单步中止与安全文件 Diff 补丁**：Agent 执行命令时在步骤卡片内实时预览最后 5 行输出、等宽计时器并支持「中止此步」；新增 `read_remote_file` 与 `patch_remote_file` 工具，修改配置文件前展示红绿统一 Diff 预览，确认后通过 stdin 与临时文件原子替换（敏感系统路径强制高危确认）。
+- **审批增强与跨模块一键问 Catty**：审批卡片新增「编辑后执行」与「同类免确认」（仅限非高危安全前缀）；终端选区/全屏复制面板、SFTP 流式日志查看器、SFTP 编辑器、服务器性能监控及系统管理（Docker 容器 / systemd 服务）全部接入一键「问 Catty / AI 排障」；回复与命令支持一键存为保险库笔记或代码片段。
+- **输入区减负、服务商预设与 Anthropic 原生协议**：紧凑单行控制条集成模型搜索与星标收藏、思考强度、上传开关及上下文用量圆环（`AiContextRing`），解禁运行中输入并支持排队发送；内置 `/` 快捷运维技能与片段模板面板；服务商配置新增 OpenAI / Anthropic / Gemini / DeepSeek / OpenRouter / SiliconFlow / Ollama 一键预设、Anthropic Messages 原生协议与「测试连接」按钮；支持单主机多对话线程管理与云端 `aiSessions` 历史互通。
+- **上游 Netcatty 2.0 同步与凭据兼容加固**：`convergentSync` v2 与旧版三方合并补齐 `browserBookmarks`、`monitorPanels` 和顶层 `aiSessions`（含消息级去重合并与删除墓碑），避免回写云端时报错或覆盖桌面端 AI 会话；`VaultRepository` 补齐全部 11 个凭据槽位分离（新增 `host.totp.uri` 与 `groupConfigs.proxyConfig.password`），并在认证边界拦截 `enc:v1:` 占位符。
+- **RFC 6238 TOTP 二步验证与子分组搜索**：主机编辑支持配置 `otpauth://totp` 或 Base32 密钥（加密保存于安全存储），SSH `keyboard-interactive` 登录支持单次安全自动填入（剩余不足 2 秒自动等待下一周期）与手动一键填入；主机长按菜单支持一键复制验证码，分组筛选支持匹配 `group/...` 子分组及用户名/端口搜索。
+- **参数化命令片段、分类与脚本保护**：支持上游同源 `{{参数名:默认值}}` 模板（跳过 Go Template 语法）、发送前参数预览填写弹窗、片段分类筛选与目标主机确认；保留桌面端连接脚本的 `kind: 'script'` 字段并阻止误粘贴至终端。
+- **Vault Markdown 笔记**：新增笔记列表（搜索、分组、置顶、冲突副本标识）与 Markdown 阅读/编辑页，与桌面端加密无损同步。
+- **远程端口转发（`-R`）与稳定性修复**：新增 SSH 远程端口转发并修复会话关闭/断开时的转发端口泄漏与管道异常；SFTP 支持通道异常自愈、并发建连合并及覆盖文件时保留符号链接与尽力恢复 `uid`/`gid` 和权限位（对齐上游 `#4856`）；补齐 Catty Agent 超时/取消 `SIGTERM`、自动重连旧会话释放与多处弹窗控制器清理，并移除无引用的 `go_router` 与 `cupertino_icons`。
+
 ### 1.7.0 主要改动
 
 - **端内 SSH 密钥生成、私钥导出与一键部署公钥（#58）**：支持在密钥管理页生成 Ed25519（默认推荐）及 RSA 2048/4096 密钥对并存入加密保险库，支持导出私钥及一键幂等部署公钥到远端 `~/.ssh/authorized_keys`（自动处理 `~/.ssh` 权限与属主）。

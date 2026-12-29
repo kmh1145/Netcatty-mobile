@@ -8,6 +8,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../domain/models/host.dart';
 import '../../domain/models/server_stats.dart';
+import '../../domain/services/totp_service.dart';
 import '../terminal/terminal_output_batcher.dart';
 import 'host_auth_resolver.dart';
 import 'rsa_key_pair_variants.dart';
@@ -88,6 +89,7 @@ class ActiveTerminalSession {
     required this.terminal,
     required this.verifyHostKey,
     required this.keyboardInteractive,
+    this.requestPassphrase,
     TerminalInputController? input,
     this.outputSink,
     this.outputBatcher,
@@ -102,6 +104,7 @@ class ActiveTerminalSession {
   final Terminal terminal;
   final HostKeyVerifier verifyHostKey;
   final KeyboardInteractiveHandler? keyboardInteractive;
+  final KeyPassphraseHandler? requestPassphrase;
   final TerminalInputController input;
   final TerminalOutputSink? outputSink;
   final TerminalOutputBatcher? outputBatcher;
@@ -308,6 +311,7 @@ class SshService {
           terminal: output,
           verifyHostKey: verifyHostKey,
           keyboardInteractive: keyboardInteractive,
+          requestPassphrase: requestPassphrase,
           input: input,
           outputSink: sink,
           outputBatcher: batcher,
@@ -547,6 +551,7 @@ class SshService {
     KeyboardInteractiveHandler? keyboardInteractive,
   ) {
     final host = resolved.effectiveHost;
+    var totpAutoSubmitted = false;
     return SSHClient(
       socket,
       username: resolved.username,
@@ -556,6 +561,29 @@ class SshService {
               ? null
               : () => resolved.password,
       onUserInfoRequest: (request) async {
+        final promptTexts = [
+          for (final prompt in request.prompts) prompt.promptText,
+        ];
+        if (!totpAutoSubmitted && resolved.totpUri != null) {
+          final decision = TotpEngine.planAutoSubmit(
+            uri: resolved.totpUri,
+            prompts: promptTexts,
+            name: request.name,
+            instructions: request.instruction,
+            customPattern: resolved.totpPromptPattern,
+            autoSubmit: resolved.totpAutoSubmit,
+          );
+          if (decision.kind == TotpDecisionKind.submit &&
+              decision.plan != null) {
+            totpAutoSubmitted = true;
+            if (decision.plan!.delayMs > 0) {
+              await Future<void>.delayed(
+                Duration(milliseconds: decision.plan!.delayMs),
+              );
+            }
+            return [decision.plan!.code];
+          }
+        }
         if (keyboardInteractive != null) {
           return keyboardInteractive(
             request.name,

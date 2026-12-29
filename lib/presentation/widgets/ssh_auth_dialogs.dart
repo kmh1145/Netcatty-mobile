@@ -76,33 +76,86 @@ Future<List<String>?> promptKeyboardInteractiveDialog({
   required String name,
   required String instruction,
   required List<({bool echo, String text})> prompts,
+  String? Function()? generateTotp,
 }) async {
   if (!context.mounted) return null;
-  final controllers = prompts.map((_) => TextEditingController()).toList();
-  try {
-    return await showAppleDialog<List<String>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AppleAlertDialog(
-        title: LText(name.isEmpty ? '交互式认证' : name),
+  return showAppleDialog<List<String>>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => _KeyboardInteractiveDialog(
+      name: name,
+      instruction: instruction,
+      prompts: prompts,
+      generateTotp: generateTotp,
+    ),
+  );
+}
+
+class _KeyboardInteractiveDialog extends StatefulWidget {
+  const _KeyboardInteractiveDialog({
+    required this.name,
+    required this.instruction,
+    required this.prompts,
+    this.generateTotp,
+  });
+
+  final String name;
+  final String instruction;
+  final List<({bool echo, String text})> prompts;
+  final String? Function()? generateTotp;
+
+  @override
+  State<_KeyboardInteractiveDialog> createState() =>
+      _KeyboardInteractiveDialogState();
+}
+
+class _KeyboardInteractiveDialogState
+    extends State<_KeyboardInteractiveDialog> {
+  late final List<TextEditingController> _controllers =
+      widget.prompts.map((_) => TextEditingController()).toList();
+
+  @override
+  void dispose() {
+    for (final controller in _controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _fillTotp() {
+    final code = widget.generateTotp?.call();
+    if (code == null || _controllers.isEmpty) return;
+    _controllers.first.text = code;
+  }
+
+  @override
+  Widget build(BuildContext context) => AppleAlertDialog(
+        title: LText(widget.name.isEmpty ? '交互式认证' : widget.name),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (instruction.isNotEmpty) ...[
-                LText(instruction),
+              if (widget.instruction.isNotEmpty) ...[
+                LText(widget.instruction),
                 const SizedBox(height: 12),
               ],
-              for (var index = 0; index < prompts.length; index++) ...[
+              for (var index = 0; index < widget.prompts.length; index++) ...[
                 TextField(
-                  controller: controllers[index],
-                  obscureText: !prompts[index].echo,
+                  controller: _controllers[index],
+                  obscureText: !widget.prompts[index].echo,
                   autofocus: index == 0,
-                  decoration: LInputDecoration(labelText: prompts[index].text),
+                  decoration:
+                      LInputDecoration(labelText: widget.prompts[index].text),
                 ),
                 const SizedBox(height: 10),
               ],
+              if (widget.generateTotp != null && _controllers.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _fillTotp,
+                  icon: const Icon(Icons.security_outlined, size: 18),
+                  label: const LText('填入 TOTP 验证码'),
+                ),
             ],
           ),
         ),
@@ -114,18 +167,12 @@ Future<List<String>?> promptKeyboardInteractiveDialog({
           FilledButton(
             onPressed: () => Navigator.pop(
               context,
-              controllers.map((value) => value.text).toList(),
+              _controllers.map((value) => value.text).toList(),
             ),
             child: const LText('继续'),
           ),
         ],
-      ),
-    );
-  } finally {
-    for (final controller in controllers) {
-      controller.dispose();
-    }
-  }
+      );
 }
 
 /// Prompts for the passphrase of an encrypted SSH private key.

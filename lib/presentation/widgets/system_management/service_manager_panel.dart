@@ -14,10 +14,12 @@ class ServiceManagerPanel extends StatefulWidget {
     super.key,
     required this.session,
     required this.service,
+    this.onAskAi,
   });
 
   final ActiveTerminalSession session;
   final SystemManagementService service;
+  final void Function(String label, String content, String prompt)? onAskAi;
 
   @override
   State<ServiceManagerPanel> createState() => _ServiceManagerPanelState();
@@ -273,6 +275,19 @@ class _ServiceManagerPanelState extends State<ServiceManagerPanel> {
           service: services[index],
           busy: _busy.contains(services[index].name),
           onAction: _run,
+          onAskAi: widget.onAskAi == null
+              ? null
+              : () {
+                  final svc = services[index];
+                  widget.onAskAi!(
+                    '服务: ${svc.name}',
+                    'Service: ${svc.name}\n'
+                        'State: ${svc.state.name}\n'
+                        'Enabled: ${svc.enabled}\n'
+                        'Description: ${svc.description}',
+                    '请排查系统服务 ${svc.name} 的状态与近期日志，分析可能的问题。',
+                  );
+                },
         ),
       ),
     );
@@ -284,11 +299,13 @@ class _ServiceCard extends StatelessWidget {
     required this.service,
     required this.busy,
     required this.onAction,
+    this.onAskAi,
   });
 
   final RemoteService service;
   final bool busy;
   final Future<void> Function(RemoteService, RemoteServiceAction) onAction;
+  final VoidCallback? onAskAi;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -340,6 +357,12 @@ class _ServiceCard extends StatelessWidget {
                 if (service.isRunning)
                   _button('停止', Icons.stop, RemoteServiceAction.stop),
                 _button('重启', Icons.restart_alt, RemoteServiceAction.restart),
+                if (onAskAi != null)
+                  IconButton(
+                    tooltip: localized('AI 排障'),
+                    onPressed: busy ? null : onAskAi,
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                  ),
                 _button(
                   service.enabled ? '关闭开机自启' : '设置开机自启',
                   service.enabled

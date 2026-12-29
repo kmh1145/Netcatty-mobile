@@ -520,14 +520,17 @@ class CodeTextController extends TextEditingController {
 }
 
 class SftpEditor extends ConsumerStatefulWidget {
-  const SftpEditor(
-      {super.key,
-      required this.name,
-      required this.content,
-      required this.onSave});
+  const SftpEditor({
+    super.key,
+    required this.name,
+    required this.content,
+    required this.onSave,
+    this.onAskAi,
+  });
   final String name;
   final String content;
   final Future<void> Function(String) onSave;
+  final void Function(String snippet, {required bool isSelection})? onAskAi;
   @override
   ConsumerState<SftpEditor> createState() => _SftpEditorState();
 }
@@ -837,6 +840,24 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
                   IconButton(onPressed: _close, icon: const Icon(Icons.close)),
               title: Text('${saved == code.text ? '' : '* '}${widget.name}'),
               actions: [
+                if (widget.onAskAi != null)
+                  IconButton(
+                    key: const ValueKey('sftp-editor-ask-ai'),
+                    tooltip: localized('让 Catty 检查文件'),
+                    onPressed: () {
+                      final sel = code.selection;
+                      final hasSel = sel.isValid && !sel.isCollapsed;
+                      final text = hasSel
+                          ? sel.textInside(code.text)
+                          : (code.text.length > 12000
+                              ? code.text.substring(0, 12000)
+                              : code.text);
+                      if (text.trim().isNotEmpty) {
+                        widget.onAskAi!(text, isSelection: hasSel);
+                      }
+                    },
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                  ),
                 IconButton(
                     key: const ValueKey('editor-wrap-toggle'),
                     tooltip: localized('自动换行'),

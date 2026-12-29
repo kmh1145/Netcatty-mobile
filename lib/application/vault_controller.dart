@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/host.dart';
+import '../domain/models/note.dart';
 import '../domain/models/vault.dart';
 import '../infrastructure/storage/vault_repository.dart';
 
@@ -269,6 +270,93 @@ class VaultController extends StateNotifier<VaultState> {
                 .where((value) => value.id != id)
                 .toList(growable: false),
           ),
+        );
+      });
+
+  Future<void> upsertNote(VaultNote note) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final notes = [...vaultNotesOf(vault)];
+        final index = notes.indexWhere((value) => value.id == note.id);
+        final stamped = note.copyWith(
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+        if (index < 0) {
+          notes.add(stamped);
+        } else {
+          notes[index] = stamped;
+        }
+        final noteGroups = vaultNoteGroupsOf(vault).toList(growable: true);
+        final group = stamped.group;
+        if (group != null && !noteGroups.contains(group)) {
+          noteGroups.add(group);
+        }
+        await _replaceMetadata(
+          withVaultNotes(vault, notes, noteGroups: noteGroups),
+        );
+      });
+
+  Future<void> togglePinNote(String id) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final notes = [
+          for (final note in vaultNotesOf(vault))
+            if (note.id == id)
+              note.copyWith(
+                isPinned: !note.isPinned,
+                updatedAt: DateTime.now().millisecondsSinceEpoch,
+              )
+            else
+              note,
+        ];
+        await _replaceMetadata(withVaultNotes(vault, notes));
+      });
+
+  Future<void> deleteNote(String id) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final remaining = vaultNotesOf(vault)
+            .where((value) => value.id != id)
+            .toList(growable: false);
+        await _replaceMetadata(withVaultNotes(vault, remaining));
+      });
+
+  Future<void> upsertAiSession(Map<String, dynamic> sessionJson) =>
+      _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final id = sessionJson['id']?.toString() ?? '';
+        if (id.isEmpty) return;
+        final existing = (vault.extras['aiSessions'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        final idx = existing.indexWhere((e) => e['id']?.toString() == id);
+        if (idx >= 0) {
+          existing[idx] = Map<String, dynamic>.from(sessionJson);
+        } else {
+          existing.insert(0, Map<String, dynamic>.from(sessionJson));
+        }
+        await _replaceMetadata(
+          vault.copyWith(extras: {...vault.extras, 'aiSessions': existing}),
+        );
+      });
+
+  Future<void> deleteAiSession(String id) => _serialized(() async {
+        if (state.error != null && state.data == null) throw state.error!;
+        final vault =
+            state.data ?? repository.loadVaultPreview() ?? VaultData.empty();
+        final existing = (vault.extras['aiSessions'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((e) => e['id']?.toString() != id)
+            .toList(growable: false);
+        await _replaceMetadata(
+          vault.copyWith(extras: {...vault.extras, 'aiSessions': existing}),
         );
       });
 

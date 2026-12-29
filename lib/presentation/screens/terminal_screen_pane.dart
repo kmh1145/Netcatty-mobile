@@ -299,6 +299,7 @@ class _TerminalPane extends StatefulWidget {
     this.highlightRules = const [],
     this.onActivate,
     this.hasTopRightOverlay = false,
+    this.onAskAi,
   });
   final ActiveTerminalSession session;
   final double fontSize;
@@ -331,6 +332,9 @@ class _TerminalPane extends StatefulWidget {
   /// Whether a top-right overlay (such as the split-pane server selector)
   /// occupies the top-right corner.
   final bool hasTopRightOverlay;
+
+  /// Invoked when the user asks Catty about selected terminal text.
+  final ValueChanged<String>? onAskAi;
 
   @override
   State<_TerminalPane> createState() => _TerminalPaneState();
@@ -692,13 +696,29 @@ class _TerminalPaneState extends State<_TerminalPane> {
                   top: (widget.hasTopRightOverlay ? 46 : 10) +
                       (_searchController.isOpen ? 56 : 0),
                   right: 10,
-                  child: FilledButton.tonalIcon(
-                    key: const ValueKey('copy-terminal-selection'),
-                    onPressed: _alternateScreen
-                        ? () => _showCopySnapshot(atCursor: true)
-                        : _copySelection,
-                    icon: const Icon(Icons.copy_outlined, size: 18),
-                    label: const LText('复制'),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (widget.onAskAi != null && !_alternateScreen) ...[
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('ask-catty-terminal-selection'),
+                          onPressed: _askCattySelection,
+                          icon:
+                              const Icon(Icons.auto_awesome_outlined, size: 17),
+                          label: const LText('问 Catty'),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('copy-terminal-selection'),
+                        onPressed: _alternateScreen
+                            ? () => _showCopySnapshot(atCursor: true)
+                            : _copySelection,
+                        icon: const Icon(Icons.copy_outlined, size: 17),
+                        label: const LText('复制'),
+                      ),
+                    ],
                   ),
                 ),
               if (!widget.pictureInPicture && _searchController.isOpen)
@@ -920,7 +940,11 @@ class _TerminalPaneState extends State<_TerminalPane> {
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => _TerminalCopySheet(text: text, paneText: pane),
+        builder: (_) => _TerminalCopySheet(
+          text: text,
+          paneText: pane,
+          onAskAi: widget.onAskAi,
+        ),
       );
     } finally {
       _copySnapshotOpen = false;
@@ -1010,6 +1034,17 @@ class _TerminalPaneState extends State<_TerminalPane> {
     _dragPointerToAnchor = null;
   }
 
+  Future<void> _askCattySelection() async {
+    final selection = _controller.selectionFor(widget.session.terminal.buffer);
+    if (selection == null) return;
+    final buffer = widget.session.terminal.buffer;
+    final text =
+        paneAwareSelectionText(buffer, selection) ?? buffer.getText(selection);
+    if (text.trim().isEmpty) return;
+    _controller.clearSelection();
+    widget.onAskAi?.call(text);
+  }
+
   Future<void> _copySelection() async {
     final selection = _controller.selectionFor(widget.session.terminal.buffer);
     if (selection == null) return;
@@ -1031,12 +1066,13 @@ class _TerminalPaneState extends State<_TerminalPane> {
 }
 
 class _TerminalCopySheet extends StatefulWidget {
-  const _TerminalCopySheet({required this.text, this.paneText});
+  const _TerminalCopySheet({required this.text, this.paneText, this.onAskAi});
   final String text;
 
   /// The pressed pane without its frame; when set, the sheet shows it first
   /// and offers the whole screen as a toggle.
   final String? paneText;
+  final ValueChanged<String>? onAskAi;
   @override
   State<_TerminalCopySheet> createState() => _TerminalCopySheetState();
 }
@@ -1071,6 +1107,23 @@ class _TerminalCopySheetState extends State<_TerminalCopySheet> {
                 key: const ValueKey('copy-terminal-whole-screen'),
                 onPressed: _toggleWholeScreen,
                 child: LText(_wholeScreen ? '当前窗格' : '整屏'),
+              ),
+            if (widget.onAskAi != null)
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _text,
+                builder: (_, value, child) => TextButton.icon(
+                  key: const ValueKey('ask-catty-terminal-snapshot'),
+                  onPressed: () {
+                    final selection = value.selection;
+                    final text = selection.isValid && !selection.isCollapsed
+                        ? selection.textInside(value.text)
+                        : value.text;
+                    Navigator.pop(context);
+                    if (text.trim().isNotEmpty) widget.onAskAi!(text);
+                  },
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                  label: const LText('问 Catty'),
+                ),
               ),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: _text,

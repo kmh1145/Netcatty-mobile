@@ -1,5 +1,6 @@
 import '../../domain/models/host.dart';
 import '../../domain/models/vault.dart';
+import '../sync/credential_placeholder.dart';
 
 const _sshCredentialKeys = <String>{
   'username',
@@ -70,6 +71,9 @@ class ResolvedHostAuth {
     required this.allowPasswordAuth,
     this.missingIdentityId = false,
     this.identityLabel,
+    this.totpUri,
+    this.totpAutoSubmit = true,
+    this.totpPromptPattern,
   });
 
   final HostProfile effectiveHost;
@@ -80,6 +84,9 @@ class ResolvedHostAuth {
   final bool allowPasswordAuth;
   final bool missingIdentityId;
   final String? identityLabel;
+  final String? totpUri;
+  final bool totpAutoSubmit;
+  final String? totpPromptPattern;
 }
 
 List<Map<String, dynamic>> vaultIdentitiesOf(VaultData vault) =>
@@ -392,12 +399,43 @@ ResolvedHostAuth resolveHostAuth(
   final identityHasPasswordKey =
       identity != null && identity.containsKey('password');
   final password = identityHasPasswordKey
-      ? (_nonEmpty(identity['password']?.toString()) ??
-          _nonEmpty(withGroup.password))
-      : _nonEmpty(withGroup.password);
+      ? (_nonEmpty(sanitizeCredentialValue(identity['password']?.toString())) ??
+          _nonEmpty(sanitizeCredentialValue(withGroup.password)))
+      : _nonEmpty(sanitizeCredentialValue(withGroup.password));
 
   final effectiveData = Map<String, dynamic>.from(withGroup.data)
     ..['username'] = username;
+  if (effectiveData['proxyConfig'] is Map) {
+    final proxy =
+        Map<String, dynamic>.from(effectiveData['proxyConfig'] as Map);
+    final sanitizedProxyPassword =
+        sanitizeCredentialValue(proxy['password']?.toString());
+    if (sanitizedProxyPassword == null) {
+      proxy.remove('password');
+    } else {
+      proxy['password'] = sanitizedProxyPassword;
+    }
+    effectiveData['proxyConfig'] = proxy;
+  }
+  if (effectiveData['telnetPassword'] is String) {
+    final sanitizedTelnet =
+        sanitizeCredentialValue(effectiveData['telnetPassword'] as String);
+    if (sanitizedTelnet == null) {
+      effectiveData.remove('telnetPassword');
+    } else {
+      effectiveData['telnetPassword'] = sanitizedTelnet;
+    }
+  }
+  if (effectiveData['totp'] is Map) {
+    final totp = Map<String, dynamic>.from(effectiveData['totp'] as Map);
+    final sanitizedUri = sanitizeCredentialValue(totp['uri']?.toString());
+    if (sanitizedUri == null) {
+      totp.remove('uri');
+    } else {
+      totp['uri'] = sanitizedUri;
+    }
+    effectiveData['totp'] = totp;
+  }
   if (identityFileId != null) {
     effectiveData['identityFileId'] = identityFileId;
   } else {
@@ -409,6 +447,15 @@ ResolvedHostAuth resolveHostAuth(
     effectiveData.remove('password');
   }
 
+  final effectiveTotp = effectiveData['totp'];
+  final totpUri =
+      effectiveTotp is Map ? _nonEmpty(effectiveTotp['uri']?.toString()) : null;
+  final totpAutoSubmit =
+      effectiveTotp is Map ? effectiveTotp['autoSubmit'] != false : true;
+  final totpPromptPattern = effectiveTotp is Map
+      ? _nonEmptyTrimmed(effectiveTotp['promptPattern']?.toString())
+      : null;
+
   return ResolvedHostAuth(
     effectiveHost: HostProfile(effectiveData),
     username: username,
@@ -418,6 +465,9 @@ ResolvedHostAuth resolveHostAuth(
     allowPasswordAuth: allowPasswordAuth,
     missingIdentityId: missingIdentityId,
     identityLabel: identityLabel,
+    totpUri: totpUri,
+    totpAutoSubmit: totpAutoSubmit,
+    totpPromptPattern: totpPromptPattern,
   );
 }
 

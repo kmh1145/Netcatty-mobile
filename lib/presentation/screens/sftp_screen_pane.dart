@@ -720,12 +720,35 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
         await showSftpPdfPreview(context, service: service, entry: entry);
       case SftpPreviewKind.log:
         if (!mounted) return;
-        await showSftpLogViewer(context, service: service, entry: entry);
+        await _openLogViewer(entry);
       case SftpPreviewKind.text:
         await _edit(entry);
       case SftpPreviewKind.shareOnly:
         await _share(entry);
     }
+  }
+
+  Future<void> _openLogViewer(RemoteEntry entry) async {
+    final source = service;
+    await showSftpLogViewer(
+      context,
+      service: source,
+      entry: entry,
+      onAskAi: source is! SftpService
+          ? null
+          : (excerpt) {
+              unawaited(launchCattyForSession(
+                context,
+                ref,
+                source.session,
+                attachment: CattyAttachment(
+                  label: '日志: ${entry.name}',
+                  content: excerpt,
+                ),
+                prefillPrompt: '请分析以下日志中的错误、警告或异常原因：',
+              ));
+            },
+    );
   }
 
   Future<void> _edit(RemoteEntry entry) async {
@@ -738,9 +761,28 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
         context: context,
         builder: (context) => Dialog.fullscreen(
           child: SftpEditor(
-              name: entry.name,
-              content: content,
-              onSave: (value) => source.writeText(entry.path, value)),
+            name: entry.name,
+            content: content,
+            onSave: (value) => source.writeText(entry.path, value),
+            onAskAi: source is! SftpService
+                ? null
+                : (snippet, {required isSelection}) {
+                    unawaited(launchCattyForSession(
+                      context,
+                      ref,
+                      source.session,
+                      attachment: CattyAttachment(
+                        label: isSelection
+                            ? '配置选区: ${entry.name}'
+                            : '文件: ${entry.path}',
+                        content: snippet,
+                      ),
+                      prefillPrompt: isSelection
+                          ? '请分析或优化这段配置/代码：'
+                          : '请检查此配置文件是否存在错误、隐患或可优化项：',
+                    ));
+                  },
+          ),
         ),
       );
       await refresh();
@@ -881,7 +923,7 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
       return;
     }
     if (action == 'log-viewer') {
-      await showSftpLogViewer(context, service: service, entry: entry);
+      await _openLogViewer(entry);
       return;
     }
     if (action == 'edit-text') {
@@ -1012,30 +1054,15 @@ class _SftpPaneState extends ConsumerState<_SftpPane> {
     }
   }
 
-  Future<String?> _ask(String title, String hint, [String initial = '']) {
-    final controller = TextEditingController(text: initial);
-    return showAppleDialog<String>(
-      context: context,
-      builder: (context) => AppleAlertDialog(
-        title: LText(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: LInputDecoration(hintText: hint),
+  Future<String?> _ask(String title, String hint, [String initial = '']) =>
+      showAppleDialog<String>(
+        context: context,
+        builder: (context) => _SftpTextPromptDialog(
+          title: title,
+          hint: hint,
+          initial: initial,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const LText('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const LText('确定'),
-          ),
-        ],
-      ),
-    );
-  }
+      );
 
   Future<int?> _askPermissions(RemoteEntry entry) => showAppleDialog<int>(
         context: context,
@@ -1092,6 +1119,52 @@ class _TransferProgressSnapshot {
     if (preparing || total == null || total <= 0) return null;
     return (transferredBytes / total).clamp(0.0, 1.0).toDouble();
   }
+}
+
+class _SftpTextPromptDialog extends StatefulWidget {
+  const _SftpTextPromptDialog({
+    required this.title,
+    required this.hint,
+    required this.initial,
+  });
+
+  final String title;
+  final String hint;
+  final String initial;
+
+  @override
+  State<_SftpTextPromptDialog> createState() => _SftpTextPromptDialogState();
+}
+
+class _SftpTextPromptDialogState extends State<_SftpTextPromptDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppleAlertDialog(
+        title: LText(widget.title),
+        content: TextField(
+          controller: _controller,
+          autofocus: true,
+          decoration: LInputDecoration(hintText: widget.hint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const LText('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _controller.text.trim()),
+            child: const LText('确定'),
+          ),
+        ],
+      );
 }
 
 class _TransferProgressTracker {

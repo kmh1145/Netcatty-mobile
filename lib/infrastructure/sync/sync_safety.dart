@@ -25,10 +25,13 @@ void assertSafeSyncShrink(
     'snippets',
     'notes',
     'portForwardingRules',
+    'browserBookmarks',
     'groupConfigs',
+    'monitorPanels',
     'customGroups',
     'snippetPackages',
-    'noteGroups'
+    'noteGroups',
+    'aiSessions',
   ];
   int count(Map<String, dynamic> json, String key) =>
       (json[key] as List?)?.length ?? 0;

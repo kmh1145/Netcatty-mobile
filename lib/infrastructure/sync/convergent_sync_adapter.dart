@@ -10,7 +10,9 @@ const _entityCollections = <String>[
   'snippets',
   'notes',
   'portForwardingRules',
+  'browserBookmarks',
   'groupConfigs',
+  'monitorPanels',
 ];
 
 const _stringCollections = <String>[
@@ -260,6 +262,8 @@ Map<String, dynamic> _materialize(
     'syncedAt': metadata['syncedAt'] ?? 0,
     if (metadata['syncMeta'] != null)
       'syncMeta': _deepCopy(metadata['syncMeta']),
+    if (metadata['aiSessions'] != null)
+      'aiSessions': _deepCopy(metadata['aiSessions']),
     if (metadata['pluginSidecars'] != null)
       'pluginSidecars': _deepCopy(metadata['pluginSidecars']),
   };
