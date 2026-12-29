@@ -1527,68 +1527,128 @@ class _AiChatSheetState extends State<AiChatSheet> {
         ),
       );
 
-  Widget _buildEmptyState(BuildContext context) => ListView(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-        children: [
-          Icon(
-            Icons.auto_awesome,
-            size: 40,
-            color: Theme.of(context).colorScheme.primary,
+  Widget _buildEmptyState(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(22, 28, 22, 16),
+      children: [
+        Center(
+          child: Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color:
+                  colors.primaryContainer.withValues(alpha: dark ? 0.65 : 0.9),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.auto_awesome,
+              size: 26,
+              color: colors.primary,
+            ),
           ),
-          const SizedBox(height: 12),
+        ),
+        const SizedBox(height: 14),
+        LText(
+          '有什么可以帮你？',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_agentMode) ...[
           LText(
-            '有什么可以帮你？',
+            'Catty 会自己在服务器上执行命令、读取结果并继续分析，直到给出结论。命令在单独的通道里运行，不影响你正在用的终端。',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+              height: 1.5,
+            ),
           ),
-          const SizedBox(height: 8),
-          if (_agentMode) ...[
-            const LText(
-              'Catty 会自己在服务器上执行命令、读取结果并继续分析，直到给出结论。命令在单独的通道里运行，不影响你正在用的终端。',
-              textAlign: TextAlign.center,
+          const SizedBox(height: 6),
+          LText(
+            _approval.description,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
             ),
-            const SizedBox(height: 6),
-            LText(
-              _approval.description,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ] else
-            LText(
-              _includeContext
-                  ? 'Catty 会结合当前服务器信息和近期终端输出连续对话，并在需要时提供可粘贴或确认执行的命令。'
-                  : 'Catty 会结合当前服务器信息连续对话，并在需要时提供可粘贴或确认执行的命令。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          const SizedBox(height: 8),
+          ),
+        ] else
           LText(
             _includeContext
-                ? '每次提问会将当前终端的近期输出发送给已配置的 AI 服务。'
-                : '终端输出上传已关闭，可通过输入框上方的按钮开启。',
+                ? 'Catty 会结合当前服务器信息和近期终端输出连续对话，并在需要时提供可粘贴或确认执行的命令。'
+                : 'Catty 会结合当前服务器信息连续对话，并在需要时提供可粘贴或确认执行的命令。',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+              height: 1.5,
+            ),
           ),
-          const SizedBox(height: 20),
-          for (final prompt in [
-            '检查服务器健康状态',
-            '分析当前磁盘使用情况',
-            if (_includeContext) '分析最近的终端输出',
-            '帮我排查最近的系统错误',
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: OutlinedButton.icon(
-                onPressed: _sending ? null : () => _send(prompt),
-                icon: const Icon(Icons.arrow_outward, size: 17),
-                label: Align(
-                  alignment: Alignment.centerLeft,
-                  child: LText(prompt),
+        const SizedBox(height: 8),
+        LText(
+          _includeContext
+              ? '每次提问会将当前终端的近期输出发送给已配置的 AI 服务。'
+              : '终端输出上传已关闭，可通过输入框上方的按钮开启。',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 22),
+        for (final prompt in [
+          '检查服务器健康状态',
+          '分析当前磁盘使用情况',
+          if (_includeContext) '分析最近的终端输出',
+          '帮我排查最近的系统错误',
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _sending ? null : () => _send(prompt),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: colors.outlineVariant.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.arrow_outward,
+                        size: 17,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: LText(
+                          prompt,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-        ],
-      );
+          ),
+      ],
+    );
+  }
 
   Widget _buildSkillBar(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -2121,6 +2181,77 @@ class _AiChatSheetState extends State<AiChatSheet> {
       };
 }
 
+class _CattyReplyHeader extends StatelessWidget {
+  const _CattyReplyHeader({this.stepCount = 0});
+
+  final int stepCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          decoration: BoxDecoration(
+            color: colors.primaryContainer,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.auto_awesome, size: 13, color: colors.primary),
+        ),
+        const SizedBox(width: 8),
+        LText(
+          'Catty',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: colors.onSurface,
+          ),
+        ),
+        if (stepCount > 0) ...[
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.terminal_rounded,
+                  size: 11,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 3),
+                LText(
+                  '执行步骤',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  ' $stepCount',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
@@ -2140,152 +2271,178 @@ class _MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final user = message.role == AiChatRole.user;
     final colors = Theme.of(context).colorScheme;
-    return Align(
-      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        key: ValueKey('ai-chat-${message.role.name}-message'),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * .88,
-        ),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: user ? colors.primaryContainer : colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(16).copyWith(
-            bottomRight: user ? const Radius.circular(4) : null,
-            bottomLeft: user ? null : const Radius.circular(4),
+    if (user) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          key: const ValueKey('ai-chat-user-message'),
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * .82,
+          ),
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: colors.primaryContainer,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
+              bottomLeft: Radius.circular(20),
+              bottomRight: Radius.circular(6),
+            ),
+          ),
+          child: SelectableText(
+            message.content,
+            style: TextStyle(
+              fontSize: 14.5,
+              height: 1.48,
+              color: colors.onPrimaryContainer,
+            ),
           ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!user) ...[
-              Row(
+      );
+    }
+
+    return Container(
+      key: const ValueKey('ai-chat-assistant-message'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _CattyReplyHeader(stepCount: message.steps.length),
+          const SizedBox(height: 8),
+          for (final step in message.steps) _AgentStepTile(step: step),
+          if (message.steps.isNotEmpty) const SizedBox(height: 4),
+          if (message.content.isNotEmpty) AiMarkdown(message.content),
+          if (message.command?.isNotEmpty == true) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: colors.outlineVariant.withValues(alpha: 0.55),
+                ),
+              ),
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.auto_awesome, size: 15, color: colors.primary),
-                  const SizedBox(width: 6),
-                  LText(
-                    'Catty',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelMedium
-                        ?.copyWith(color: colors.primary),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-            ],
-            for (final step in message.steps) _AgentStepTile(step: step),
-            if (message.steps.isNotEmpty) const SizedBox(height: 4),
-            if (user)
-              SelectableText(message.content)
-            else
-              AiMarkdown(message.content),
-            if (message.command?.isNotEmpty == true) ...[
-              const SizedBox(height: 12),
-              _CommandCode(command: message.command!),
-              const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  if (onSaveSnippet != null)
-                    TextButton.icon(
-                      key: const ValueKey('ai-save-snippet'),
-                      onPressed: onSaveSnippet,
-                      icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                      label: const LText('存片段'),
-                    ),
-                  TextButton.icon(
-                    key: const ValueKey('ai-command-paste'),
-                    onPressed: onPaste,
-                    icon: const Icon(Icons.content_paste_go_outlined, size: 17),
-                    label: const LText('粘贴到终端'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('ai-command-execute'),
-                    onPressed: onExecute,
-                    icon: const Icon(Icons.play_arrow, size: 17),
-                    label: const LText('执行'),
-                  ),
-                ],
-              ),
-            ],
-            if (!user) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: message.content),
-                      );
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: LText('已复制回复'),
-                            duration: Duration(seconds: 1),
-                          ),
-                        );
-                      }
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 3),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.copy_outlined,
-                              size: 13, color: colors.onSurfaceVariant),
-                          const SizedBox(width: 4),
-                          LText(
-                            '复制',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                  _CommandCode(command: message.command!),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      if (onSaveSnippet != null)
+                        TextButton.icon(
+                          key: const ValueKey('ai-save-snippet'),
+                          onPressed: onSaveSnippet,
+                          icon:
+                              const Icon(Icons.bookmark_add_outlined, size: 16),
+                          label: const LText('存片段'),
+                        ),
+                      TextButton.icon(
+                        key: const ValueKey('ai-command-paste'),
+                        onPressed: onPaste,
+                        icon: const Icon(
+                          Icons.content_paste_go_outlined,
+                          size: 17,
+                        ),
+                        label: const LText('粘贴到终端'),
                       ),
-                    ),
+                      FilledButton.icon(
+                        key: const ValueKey('ai-command-execute'),
+                        onPressed: onExecute,
+                        icon: const Icon(Icons.play_arrow, size: 17),
+                        label: const LText('执行'),
+                      ),
+                    ],
                   ),
-                  if (onSaveNote != null)
-                    InkWell(
-                      key: const ValueKey('ai-save-note'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: onSaveNote,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 3),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.note_add_outlined,
-                                size: 13, color: colors.onSurfaceVariant),
-                            const SizedBox(width: 4),
-                            LText(
-                              '存为笔记',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: message.content),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: LText('已复制回复'),
+                        duration: Duration(seconds: 1),
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.copy_outlined,
+                        size: 13.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      LText(
+                        '复制',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
                         ),
                       ),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
+              if (onSaveNote != null)
+                InkWell(
+                  key: const ValueKey('ai-save-note'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onSaveNote,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.note_add_outlined,
+                          size: 13.5,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        LText(
+                          '存为笔记',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2297,37 +2454,64 @@ class _CommandCode extends StatelessWidget {
   final String command;
 
   @override
-  Widget build(BuildContext context) =>
-      AiCodeBlock(code: command, language: 'bash');
+  Widget build(BuildContext context) => AiCodeBlock(
+        code: command,
+        language: 'bash',
+        showHeader: false,
+      );
 }
 
 class _ThinkingBubble extends StatelessWidget {
   const _ThinkingBubble();
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: Container(
-          key: const ValueKey('ai-chat-thinking'),
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('ai-chat-thinking'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _CattyReplyHeader(),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: 0.45),
               ),
-              SizedBox(width: 10),
-              LText('Catty 正在思考…'),
-            ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(
+                  dimension: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: colors.primary,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                LText(
+                  'Catty 正在思考…',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+        ],
+      ),
+    );
+  }
 }
 
 class _AgentRunBubble extends StatelessWidget {
@@ -2348,67 +2532,54 @@ class _AgentRunBubble extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final running =
         steps.any((step) => step.status == AiAgentStepStatus.running);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        key: const ValueKey('ai-agent-run'),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * .92,
-        ),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(16)
-              .copyWith(bottomLeft: const Radius.circular(4)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.auto_awesome, size: 15, color: colors.primary),
-                const SizedBox(width: 6),
-                LText(
-                  'Catty',
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
-                      ?.copyWith(color: colors.primary),
-                ),
-              ],
+    return Container(
+      key: const ValueKey('ai-agent-run'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _CattyReplyHeader(stepCount: steps.length),
+          const SizedBox(height: 8),
+          for (final step in steps)
+            _AgentStepTile(
+              key: ObjectKey(step),
+              step: step,
+              awaiting: identical(step, awaiting),
+              onDecision: onDecision,
+              onAbortStep: onAbortStep,
             ),
-            const SizedBox(height: 8),
-            for (final step in steps)
-              _AgentStepTile(
-                key: ObjectKey(step),
-                step: step,
-                awaiting: identical(step, awaiting),
-                onDecision: onDecision,
-                onAbortStep: onAbortStep,
-              ),
-            if (awaiting == null)
-              Row(
+          if (awaiting == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox.square(
+                  SizedBox.square(
                     dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.primary,
+                    ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 9),
                   LText(
                     running
                         ? '正在执行命令…'
                         : steps.isEmpty
                             ? 'Catty 正在思考…'
                             : '正在分析结果…',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -2531,15 +2702,18 @@ class _AgentStepTileState extends State<_AgentStepTile> {
       key: const ValueKey('ai-agent-step'),
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border, width: widget.awaiting ? 1.4 : 1),
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: border.withValues(alpha: widget.awaiting ? 0.9 : 0.55),
+          width: widget.awaiting ? 1.3 : 1,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(11),
             onTap: widget.awaiting
                 ? null
                 : () => setState(() => _expanded = !_expanded),
@@ -2565,13 +2739,21 @@ class _AgentStepTileState extends State<_AgentStepTile> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  LText(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: LText(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: color,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                   if (!widget.awaiting)

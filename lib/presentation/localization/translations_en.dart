@@ -1,4 +1,8 @@
 const englishTranslations = <String, String>{
+  '说明': 'Note',
+  '提示': 'Tip',
+  '重要': 'Important',
+  '危险': 'Caution',
   'Catty 待确认': 'Catty awaiting approval',
   'Catty 执行中': 'Catty running',
   'Catty 已完成回答': 'Catty finished replying',
