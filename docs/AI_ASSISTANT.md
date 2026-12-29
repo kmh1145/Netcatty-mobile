@@ -61,7 +61,9 @@
 - 服务商、选择状态、历史、迁移标记和风险确认使用 `netcatty.mobile.ai.workspace.*`。**不进入保险库、不触发云同步、不覆盖桌面 AI 配置。**
 - 保留旧领域模型与同步字段用于兼容，不再显示独立旧表单。迁移读取旧配置而不改写保险库。
 
-## 1.7.3-beta.2 升级特性
+## 1.7.3 升级特性
+
+- **现代风聊天 UI 与完整 Markdown 渲染**：`lib/presentation/widgets/ai_markdown.dart` 与 `lib/presentation/widgets/ai_chat_sheet.dart` 重构为参考 ChatGPT / Gemini 的开放式全宽回复与轻量用户胶囊气泡；修复行内代码强制换行问题并支持基线混排及独立长按复制；代码块新增语言标题栏与一键复制反馈，扩展 `diff`/`nginx`/`systemd`/`ini` 等语法高亮；新增左强调条引用块、GitHub Callout 提示框、横向滚动 GFM 宽表格及 `42dp` 单行对齐输入栏。
 
 - **后台驻留与悬浮胶囊**：运行状态托管于 `lib/application/catty_session_controller.dart`，收起面板不会中断任务或关闭 HTTP 连接；终端底部显示悬浮胶囊实时反馈执行秒数、待确认命令与未读完成状态。
 - **流式输出与单步中止**：`SshAgentCommandRunner` 实现 `StreamingAgentCommandRunner`，运行中每 100ms 节流预览最后 5 行输出并支持「中止此步」。
