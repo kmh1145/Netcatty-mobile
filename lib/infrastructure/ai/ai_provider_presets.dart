@@ -88,6 +88,15 @@ const aiProviderPresets = <AiProviderPreset>[
     hint: '硅基流动',
   ),
   AiProviderPreset(
+    id: 'aiapi-network',
+    name: 'AI API (aiapi.network)',
+    endpoint: 'https://api.aiapi.network/v1',
+    defaultModels: ['glm-5.3-flash', 'gpt-6.1-terra'],
+    apiFormat: 'openai',
+    supportsReasoning: true,
+    hint: '聚合多模型接口',
+  ),
+  AiProviderPreset(
     id: 'ollama',
     name: 'Ollama',
     endpoint: 'http://127.0.0.1:11434/v1',

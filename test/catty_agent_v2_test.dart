@@ -85,6 +85,21 @@ void main() {
       );
     });
 
+    test('AI API preset keeps its own endpoint and the OpenAI format', () {
+      final preset =
+          aiProviderPresets.singleWhere((p) => p.id == 'aiapi-network');
+      expect(preset.endpoint, 'https://api.aiapi.network/v1');
+      expect(preset.defaultModels, isNotEmpty);
+      expect(
+        normalizeAiApiFormat(preset.apiFormat, endpoint: preset.endpoint),
+        'openai',
+      );
+      expect(
+        aiProviderPresets.map((p) => p.endpoint).toSet().length,
+        aiProviderPresets.length,
+      );
+    });
+
     test('anthropicRequest & anthropicReply convert tools cleanly', () {
       final req = AiService.anthropicRequest({
         'model': 'claude-sonnet-4-6',

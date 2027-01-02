@@ -71,7 +71,7 @@
 - **审批增强与结果沉淀**：审批卡片支持「编辑后执行」（实时重算风险）与「同类免确认」（非高危安全前缀，仅限当前会话）；回复支持复制与存为 Vault 笔记，建议命令支持存为代码片段。
 - **跨模块一键唤起**：终端选区/备用屏幕复制面板、SFTP 日志查看器、SFTP 编辑器、性能监控面板、Docker 容器与 systemd 服务卡片均支持附带脱敏上下文唤起 Catty。
 - **输入栏减负与技能面板**：顶部 30dp 紧凑控制条集成 searchable/starred 模型选择弹窗、思考强度、上传开关与 `AiContextRing` 上下文用量环；输入 `/` 或点击闪电按钮呼出运维技能与代码片段模板；运行中允许草拟下一条追问并排队发送。
-- **服务商预设与 Anthropic 原生协议**：内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、SiliconFlow、Ollama 一键预设，支持 Anthropic Messages API（含工具调用）及「测试连接」往返耗时检测。
+- **服务商预设与 Anthropic 原生协议**：内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、SiliconFlow、AI API (aiapi.network)、Ollama 一键预设，支持 Anthropic Messages API（含工具调用）及「测试连接」往返耗时检测。
 - **多会话线程与云端 `aiSessions` 互通**：按主机管理多条本机对话线程（无损迁移旧单线程记录），支持搜索、重命名、删除及与桌面端 `aiSessions` 同步互通。
 - **Android 后台通知栏快捷审批**：退至后台等待命令确认时弹出高优先级通知，支持在通知栏直接点击「允许执行 / 拒绝」。
 
